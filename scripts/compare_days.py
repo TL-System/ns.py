@@ -222,22 +222,16 @@ def describe(
 def first_difference(
     expected: Path, actual: Path, scenario: Table | None = None
 ) -> str | None:
-    """Compare bytes, including headers, row order and line endings."""
+    """Compare bytes through the first mismatch, including headers and newlines."""
     for name in PACKET_FILES:
-        left = (expected / name).read_bytes()
-        right = (actual / name).read_bytes()
-        if left == right:
-            continue
-        rows = zip_longest(
-            left.splitlines(keepends=True), right.splitlines(keepends=True)
-        )
-        for number, (a, b) in enumerate(rows, 1):
-            if a != b:
-                return (
-                    f"{name} row {number} differs\n"
-                    f"Days  {describe(expected, name, a, scenario)}\n"
-                    f"ns.py {describe(actual, name, b, scenario)}"
-                )
+        with (expected / name).open("rb") as left, (actual / name).open("rb") as right:
+            for number, (a, b) in enumerate(zip_longest(left, right), 1):
+                if a != b:
+                    return (
+                        f"{name} row {number} differs\n"
+                        f"Days  {describe(expected, name, a, scenario)}\n"
+                        f"ns.py {describe(actual, name, b, scenario)}"
+                    )
     return None
 
 

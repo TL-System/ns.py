@@ -7,7 +7,7 @@ import tomllib
 import pytest
 
 from ns.utils.schedule import seconds
-from scripts.compare_days import first_difference, main, simulate
+from scripts.compare_days import compare, first_difference, main, simulate
 from scripts.days_reference import FIXTURES, PACKET_FILES, flow, line, network, traffic
 
 
@@ -34,6 +34,11 @@ def test_warns_for_a_flow_with_several_shortest_paths(
     warning = capsys.readouterr().out
     assert "several shortest paths" in warning
     assert "may differ" in warning
+
+
+def test_checked_files_cannot_be_the_output(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="separate output"):
+        compare(tmp_path, tmp_path)
 
 
 def test_origin_breaks_a_tie_even_when_the_loser_departed_first(tmp_path: Path) -> None:
@@ -118,6 +123,21 @@ def test_first_difference_gives_both_event_keys_and_preserves_newlines(
     (actual / "departures.csv").write_bytes(header)
     message = first_difference(expected, actual)
     assert message is not None and "EOF" in message
+
+
+def test_arrival_difference_uses_the_receiving_process(tmp_path: Path) -> None:
+    expected, actual = tmp_path / "days", tmp_path / "python"
+    for folder, node in [(expected, 7), (actual, 9)]:
+        folder.mkdir()
+        (folder / "departures.csv").write_bytes(b"payload,time_ns,link,source,target\n")
+        (folder / "arrivals.csv").write_bytes(
+            b"payload,time_ns,disposition,node,link\n"
+            + f"3,8,dropped,{node},5\n".encode()
+        )
+    message = first_difference(expected, actual)
+    assert message is not None and "arrivals.csv row 2" in message
+    assert "time_ns=8 process=7 packet=3" in message
+    assert "time_ns=8 process=9 packet=3" in message
 
 
 def test_descriptor_difference_shows_injection_even_before_departure(
