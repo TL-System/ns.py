@@ -57,7 +57,9 @@ class PFC:
 
     def monitor(self, upstream: Any, priority: Hashable) -> PFCMonitor | None:
         """Start a separate counter for a link that can be paused."""
-        if upstream is None:
+        from ns.host.host import Host
+
+        if upstream is None or (not self.host_links and isinstance(upstream, Host)):
             return None
         if self.by_priority:
             if not isinstance(priority, int) or not (

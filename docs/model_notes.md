@@ -211,6 +211,12 @@ priorities remain eligible, even within the same scheduling class.
 DRR keeps unused bytes, WRR can end a visit, and WFQ retains finish tags
 as its fluid clock advances. Days uses no refresh or expiry timer.
 
+By default a switch monitors only other switches. Set `host_links=True`
+on its PFC option to include [hosts](../ns/host/host.py). The card uses
+flow IDs as priorities by default. For a custom priority function, give
+the host the same option with `Host(env, rate, pfc=control)`. A pause
+applies to the shared transmit queue, including TCP ACKs.
+
 Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
 `reverse_delay` seconds of reverse propagation. For unequal input delays
 pass a function of the upstream transmitter. The forward propagation delay
@@ -233,7 +239,8 @@ Set [`Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`](.
 on the transmitter of each link **into a switch**. For a switch with mixed
 outputs use a list such as `credit=[Credit(8, 512), None]`. The output
 to a host returns input credits but spends none. Each transmitter gets
-its own pool shared by its classes. Use a scheduler as the receiver.
+its own pool shared by its classes. Pass `credit=Credit(8, 512)` to
+`Host` for the first link. Use a scheduler as the receiver.
 
 Service spends `ceil(size / unit_bytes)` whole units. If the winner cannot
 fit, the scheduler waits without spending a grant or searching for a
