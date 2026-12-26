@@ -87,7 +87,7 @@ See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
 ## Scheduling choices
 
-All five schedulers [share a service loop](../ns/scheduler/base.py). Each
+All six schedulers [share a service loop](../ns/scheduler/base.py). Each
 admitted packet has two events. The scheduler chooses after arrivals and timers at
 that instant, then delivers the packet after serialization, rounded up to
 whole nanoseconds. Delivery is an arrival at the next component. Service is
@@ -102,6 +102,9 @@ service starts, including a burst reaching an idle link. Zero and `None`
 mean unlimited. A drop returns `None`. An admission returns an event that
 a SimPy process can yield immediately.
 
+- **FIFO** serves the oldest eligible packet. Use
+  [FIFOServer](../ns/scheduler/fifo.py) for marking or link control and
+  the one-event [Port](../ns/port/port.py) for a plain FIFO.
 - **SP** serves larger priorities first. Equal priorities share one FIFO,
   even across classes. A persistent high-priority backlog can starve others.
 - **DRR** scans a fixed class order. When the cursor wraps, each class
@@ -146,6 +149,105 @@ still returns a get event.
 scheduler per egress this way. Its `buffer_size` limits resident packets,
 including service. The [composition tests](../tests/scheduler/test_composition.py)
 cover all pairs of disciplines, reentrant callbacks and mapped-class counts.
+
+## Marking and link control
+
+Each scheduler accepts `ecn` and either `pfc` or `credit`. Both switches
+pass these options to their egress schedulers. With any option,
+`SimplePacketSwitch` builds a `FIFOServer` behind each resident buffer.
+Connect `ports[i].out` and read resident counts on `egress_ports[i]`.
+A queue rejection takes no buffer slot. Each control message adds one
+arrival event, outside the data queue. A stopped link finishes its current
+transmission, then schedules nothing until a packet can go.
+
+### ECN
+
+[`ECNRamp(kmin, kmax, pmax, capacity, seed=0)`](../ns/scheduler/ecn.py)
+uses the waiting bytes across all classes including the arriving packet,
+excluding the packet in service. Its byte capacity replaces `waiting_limit`.
+An exact fit is allowed. At depth `d` between the thresholds, the marking
+probability is `pmax * (d - kmin) / (kmax - kmin)`. It is zero below
+`kmin` and one at or above `kmax`. Use equal thresholds and `pmax=1`
+for a step. The seed, port origin and transmission ID (`uid`, falling back
+to `packet_id`) determine the draw.
+
+As in Days, every data packet can acquire `ce`, including data from senders
+that ignore ECN. This differs from RFC 3168 §5. ACKs consume space and
+never acquire a mark. An earlier mark survives every downstream hop.
+
+### Priority flow control
+
+[`PFC`](../ns/scheduler/pfc.py) counts waiting bytes separately for each
+incoming link and priority at each egress. For example, this link takes
+1,000-byte packets from 8 Gb/s to 2 Gb/s without dropping them.
+
+```python
+import simpy
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.pfc import PFC
+
+env = simpy.Environment()
+fast = FIFOServer(env, 8e9)
+control = PFC(xoff=2000, xon=1000, buffer_capacity=5000, reverse_delay=36e-9)
+fast.out = slow = FIFOServer(env, 2e9, waiting_limit=5, pfc=control)
+slow.out = sink = PacketSink(env)
+for i in range(10):
+    fast.put(Packet(0, 1000, i))
+env.run()
+assert sink.bytes_received[0] == 10_000
+```
+
+Remove `pfc=control` and the queue drops two packets, delivering 8,000 bytes.
+
+At or above `xoff` the receiver sends PAUSE. At or below `xon` it sends
+RESUME. An arrival exceeding `buffer_capacity` drops before ECN marking.
+Give three integers or three lists indexed by priority. A zero XOFF entry
+disables that priority. A `priority` function can separate PFC priority
+from scheduling class. Use the same classification along the path.
+All receivers holding a priority must resume it before transmission.
+A paused priority also holds packets for other destinations. Other
+priorities remain eligible, even within the same scheduling class.
+DRR keeps unused bytes, WRR can end a visit, and WFQ retains finish tags
+as its fluid clock advances. Days uses no refresh or expiry timer.
+
+Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
+`reverse_delay` seconds of reverse propagation. For unequal input delays
+pass a function of the upstream transmitter. The forward propagation delay
+comes from the connected `Wire`. With maximum frame size `F` bytes,
+rate `R` bits/s, forward propagation `P` ns and total reverse control
+delay `D` ns, Days requires this headroom for each active priority.
+
+```text
+buffer_capacity - xoff >= (F - 1) + ceil(R * (P + D) / 8e9) + F
+```
+
+Allow space for a frame already arriving, the traffic in flight before
+the pause takes effect and a final frame. The queue and resident buffer
+must also fit the contributions of all incoming links. ns.py checks
+`0 <= xon < xoff <= buffer_capacity`. Size headroom when wiring the links.
+
+### Link credits
+
+Set [`Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`](../ns/scheduler/credit.py)
+on the transmitter of each link **into a switch**. For a switch with mixed
+outputs use a list such as `credit=[Credit(8, 512), None]`. The output
+to a host returns input credits but spends none. Each transmitter gets
+its own pool shared by its classes. Use a scheduler as the receiver.
+
+Service spends `ceil(size / unit_bytes)` whole units. If the winner cannot
+fit, the scheduler waits without spending a grant or searching for a
+smaller packet. Starting service at the next queue frees the input units.
+It returns them together when it has at least `coalesce_units` or the last
+packet from that link leaves the waiting queue. A return takes the same
+64-byte serialization and reverse propagation as a PAUSE.
+
+Use lossless links. Each pool must fit its largest packet. For each
+receiving queue, allow at least the sum of incoming pools in packets,
+or that sum times `unit_bytes` for ECN byte capacity. Leave the resident
+buffer unbounded or include room for service. Cyclic dependencies can
+deadlock. The simulator does not detect them.
 
 ## Congestion control and transport
 
