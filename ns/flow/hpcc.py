@@ -21,6 +21,7 @@ class HPCC:
 
     ``base_rtt_ns`` is the unloaded round trip in ns, ``max_rate`` the host link
     rate. Set ``total_bytes`` to skip the completing ACK and later feedback.
+    Set ``min_rate`` on links below 100 Mbit/s, or the window cannot shrink.
     """
 
     def __init__(

@@ -18,6 +18,7 @@ class DCQCN:
     Deliver all marks with ``on_feedback(now_ns)``, then call ``advance(now_ns)``
     before reading the state at that time. Timer intervals must be positive.
     Pass a decimal string for ``g`` to preserve every digit of a long gain.
+    Set ``min_rate`` on links below 100 Mbit/s, or marks cannot slow the flow.
     The methods return the counts of alpha ticks, rate increases and cuts.
     """
 
