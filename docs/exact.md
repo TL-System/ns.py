@@ -81,7 +81,8 @@ Every case forces simultaneous arrivals to contend for a limited queue.
 Longer runs exercise timeouts and repeated backoff.
 
 The `dctcp` reference uses a switch ECN step. The receiver echoes marks
-on the reverse path so the sender can adjust its window.
+on the reverse path so the sender can adjust its window. The switch may mark
+Reno and CUBIC data too, but the receiver echoes marks only for DCTCP.
 
 ## Switch settings
 

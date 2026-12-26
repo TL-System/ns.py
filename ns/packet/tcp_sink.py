@@ -95,7 +95,8 @@ class TCPSink(PacketSink):
         )
 
         acknowledgment.ack = self.next_seq_expected
-        acknowledgment.ece = packet.ce
+        # As in Days, only a sender that asked for marks (DCTCP) hears of them.
+        acknowledgment.ece = packet.ect and packet.ce
         acknowledgment.sent_time = packet.sent_time
 
         self.out.put(acknowledgment)

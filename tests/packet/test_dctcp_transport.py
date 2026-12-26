@@ -38,6 +38,18 @@ def test_echo_is_per_arrival_even_on_duplicates_and_gap_closure() -> None:
     assert sink.bytes_delivered == 200
 
 
+def test_a_mark_is_echoed_only_to_an_ecn_capable_sender() -> None:
+    """Days marks Reno and CUBIC data too, but only DCTCP hears about it."""
+    env = simpy.Environment()
+    sink = TCPSink(env)
+    sink.out = acks = Capture()
+    for seq, capable in [(0, False), (100, True)]:
+        data = Packet(0, 100, seq, flow_id=7)
+        data.ect, data.ce = capable, True
+        sink.put(data)
+    assert [p.ece for p in acks.packets] == [False, True]
+
+
 def test_dctcp_counts_marked_bytes_before_refilling_the_window() -> None:
     env = simpy.Environment()
     cc = DCTCP(mss=1000)
