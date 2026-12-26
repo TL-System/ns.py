@@ -19,8 +19,8 @@ The checker builds hosts, ports and wires from the scenario in the adjacent
 JSON. It computes routes with `ns.topos.routing.shortest_path` before reading
 the expected CSVs. Find the new files in `build/compare_days/fifo/` or set
 `--output DIR`. A mismatch exits with status 1 and shows the first different
-row on each side, counting the header as row 1. For a packet descriptor the
-reported time is the injection time inferred from its position in the flow.
+row on each side, counting the header as row 1. Each packet row shows the
+packet ID. Arrival and departure rows also show the time and process.
 
 With a Days binary, compare a fresh TOML scenario or run 200 seeded incasts.
 

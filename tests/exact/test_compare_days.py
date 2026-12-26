@@ -1,6 +1,5 @@
 """End-to-end comparisons from scenario inputs, without a Days installation."""
 
-import json
 from pathlib import Path
 import tomllib
 
@@ -8,7 +7,7 @@ import pytest
 
 from ns.utils.schedule import seconds
 from scripts.compare_days import compare, first_difference, main, simulate
-from scripts.days_reference import FIXTURES, PACKET_FILES, flow, line, network, traffic
+from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, traffic
 
 
 @pytest.mark.parametrize("name", ["fifo"])
@@ -138,25 +137,3 @@ def test_arrival_difference_uses_the_receiving_process(tmp_path: Path) -> None:
     assert message is not None and "arrivals.csv row 2" in message
     assert "time_ns=8 process=7 packet=3" in message
     assert "time_ns=8 process=9 packet=3" in message
-
-
-def test_descriptor_difference_shows_injection_even_before_departure(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # A synthetic comparison with no completed transmissions on either side.
-    source = tmp_path / "queued"
-    source.mkdir()
-    scenario = tomllib.loads(line() + flow("PacketDistribution", traffic(20, 10, 3, 2)))
-    scenario["duration"] = seconds(5)
-    source.with_suffix(".json").write_text(json.dumps({"scenario": scenario}))
-    (source / "departures.csv").write_bytes(b"payload,time_ns,link,source,target\n")
-    (source / "arrivals.csv").write_bytes(b"payload,time_ns,disposition,node,link\n")
-    (source / "packets.csv").write_bytes(
-        b"payload,flow,kind,size_bytes,route,hop,ecn_marked\n"
-        b"0,0,data,10,0;3;4,0,0\n6,0,data,11,0;3;4,0,0\n"
-    )
-    assert main([str(source), "--output", str(tmp_path / "ns")]) == 1
-    message = capsys.readouterr().out
-    assert "packets.csv row 3" in message
-    assert message.count("time_ns=5 process=0 packet=6") == 2
-    assert "6,0,data,11," in message and "6,0,data,10," in message

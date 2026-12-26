@@ -1,7 +1,6 @@
 """Compare ns.py packet CSVs with a Days reference or a fresh scalar run."""
 
 import argparse
-import csv
 from itertools import pairwise, zip_longest
 import json
 from pathlib import Path
@@ -189,9 +188,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
     return Counts(steps, len(rec.packets), delivered, dropped)
 
 
-def describe(
-    folder: Path, name: str, row: bytes | None, scenario: Table | None
-) -> str:
+def describe(name: str, row: bytes | None) -> str:
     """Give both the literal row and enough context to locate the event."""
     if row is None:
         return "<EOF>"
@@ -199,29 +196,13 @@ def describe(
     packet = fields[0]
     if not packet.isdecimal() or len(fields) < 5:
         return repr(row)
-    time, process = fields[1], fields[3]
     if name == "packets.csv":
-        # Descriptors have no time column. Within each constant flow the IDs
-        # increase in injection order, even for packets still in the host.
-        time, process = "unknown", fields[4].split(";")[0]
-        inputs = scenario.get("flow", []) if scenario is not None else []
-        flows = sorted(map(flow_key, inputs))
-        if fields[1].isdecimal() and int(fields[1]) < len(flows):
-            flow = flows[int(fields[1])]
-            when = flow.start_ns
-            with (folder / name).open(encoding="utf-8") as file:
-                for prior in csv.DictReader(file):
-                    if prior["payload"] == packet:
-                        break
-                    if prior["flow"] == fields[1]:
-                        when += flow.interval_ns
-            time = str(when)
+        return f"packet={packet} {row!r}"
+    time, process = fields[1], fields[3]
     return f"time_ns={time} process={process} packet={packet} {row!r}"
 
 
-def first_difference(
-    expected: Path, actual: Path, scenario: Table | None = None
-) -> str | None:
+def first_difference(expected: Path, actual: Path) -> str | None:
     """Compare bytes through the first mismatch, including headers and newlines."""
     for name in PACKET_FILES:
         with (expected / name).open("rb") as left, (actual / name).open("rb") as right:
@@ -229,8 +210,8 @@ def first_difference(
                 if a != b:
                     return (
                         f"{name} row {number} differs\n"
-                        f"Days  {describe(expected, name, a, scenario)}\n"
-                        f"ns.py {describe(actual, name, b, scenario)}"
+                        f"Days  {describe(name, a)}\n"
+                        f"ns.py {describe(name, b)}"
                     )
     return None
 
@@ -260,7 +241,7 @@ def compare(
                 check=True, stdout=subprocess.DEVNULL,
             )
         counts = simulate(scenario, output)
-        return counts, first_difference(reference, output, scenario)
+        return counts, first_difference(reference, output)
 
 
 def main(argv: list[str] | None = None) -> int:
