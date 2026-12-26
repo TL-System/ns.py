@@ -1,130 +1,131 @@
 """HPCC, Li et al., SIGCOMM 2019, §3.2 Algorithm 1 (aggregate window).
 
-As in Days, utilization starts at one, the default additive step is one MTU
-and the pacing rate has configurable bounds. The first ACK seeds the hop
-counters. Calculations use floating point and assume a fixed path with
-unwrapped counters. The transport supplies telemetry and paces packets.
+Days starts utilization at one, measures it in Q32.32 and defaults the
+additive step to one MTU. It bounds the window before converting it to a
+pacing rate. ACKs and NACKs both carry telemetry, including old ACKs while
+the flow is active. The transport supplies the stamps and paces packets.
 """
 
-import math
 from collections.abc import Sequence
 
-# Queue bytes, timestamp in seconds, cumulative transmitted bytes, link bits/s.
-type Hop = tuple[int, float, int, float]
+Q32_ONE = 1 << 32
+# Convert bytes/ns to bits/s.
+BITS_PER_BYTE_NS = 8 * 1_000_000_000
+
+# Waiting bytes, dequeue time in ns, bytes sent, bits/s, optional link ID.
+type Hop = tuple[int, int, int, int] | tuple[int, int, int, int, int]
 
 
 class HPCC:
     """Control a byte window (``cwnd``) and a ``pacing_rate`` in bits/s.
 
-    ``base_rtt`` is the unloaded round trip in seconds, ``max_rate`` the
-    host link rate. ``target`` is the desired fraction of link capacity.
+    ``base_rtt`` is the unloaded round trip in ns, ``max_rate`` the host link
+    rate. Set ``total_bytes`` to skip the completing ACK and later feedback.
     """
 
     def __init__(
         self,
-        base_rtt: float,
-        max_rate: float,
+        base_rtt: int,
+        max_rate: int,
         *,
         mtu: int = 1000,
-        target: float = 0.95,
+        target_ppm: int = 950_000,
         ai_bytes: int | None = None,
         max_stage: int = 5,
-        min_rate: float = 100e6,
+        min_rate: int | None = None,
+        total_bytes: int | None = None,
     ) -> None:
-        if not 0 < base_rtt < math.inf:
-            raise ValueError("HPCC requires a positive finite base_rtt")
-        if not 0 < min_rate <= max_rate < math.inf:
-            raise ValueError("HPCC requires 0 < min_rate <= max_rate")
-        if not 0 < target <= 1:
-            raise ValueError("HPCC target must be in (0, 1]")
-        if mtu <= 0 or (ai_bytes is not None and ai_bytes < 0) or max_stage < 0:
-            raise ValueError("HPCC requires mtu > 0, ai_bytes >= 0 and max_stage >= 0")
         self.base_rtt = base_rtt
         self.max_rate = max_rate
-        self.min_rate = min_rate
-        self.target = target
+        self.min_rate = min(100_000_000, max_rate) if min_rate is None else min_rate
+        self.target_q32 = target_ppm * Q32_ONE // 1_000_000
         self.ai_bytes = mtu if ai_bytes is None else ai_bytes
         self.max_stage = max_stage
+        self.total_bytes = total_bytes
 
-        # The host bandwidth-delay product in bytes starts us at line rate.
-        self.cwnd = max_rate * base_rtt / 8
-        self.pacing_rate = max_rate
-        self.utilization = 1.0
-        self._committed_window = self.cwnd
-        self._stage = 0
-        self._last_update_seq = 0
-        self._previous: tuple[Hop, ...] = ()
-        self._now = 0.0
+        # Bandwidth-delay products in whole bytes.
+        self.min_window = max(1, self.min_rate * base_rtt // BITS_PER_BYTE_NS)
+        self.max_window = max_rate * base_rtt // BITS_PER_BYTE_NS
+        self.cwnd = self.reference_window_bytes = self.max_window
+        self.smoothed_u_q32 = Q32_ONE
+        self.inc_stage = self.last_update_seq = self.snd_una = 0
+        self._previous: list[Hop] = []
+
+    @property
+    def utilization(self) -> float:
+        """Smoothed peak load as a fraction of link capacity."""
+        return self.smoothed_u_q32 / Q32_ONE
+
+    @property
+    def pacing_rate(self) -> int:
+        """Spread one byte window over the base RTT, within the rate limits."""
+        rate = self.cwnd * BITS_PER_BYTE_NS // self.base_rtt
+        return min(self.max_rate, max(self.min_rate, rate))
 
     def on_ack(
-        self, now: float, ack: int, next_seq: int, hops: Sequence[Hop],
+        self, now: int, ack: int, next_seq: int, hops: Sequence[Hop], *,
+        nack: bool = False,
     ) -> None:
-        """Read an ACK at ``now`` seconds, before sending more data.
+        """Read a cumulative ACK or NACK at ``now`` ns. Sequences are bytes.
 
-        ``ack`` and ``next_seq`` are the cumulative ACK and next send sequence
-        in the same units. Each hop supplies (queue bytes, timestamp in
-        seconds, transmitted bytes, link rate in bits/s), in path order.
-        Missing or stale telemetry leaves the previous snapshot intact.
+        Supply (queue bytes after dequeue, time in ns, transmitted bytes
+        before this packet, bits/s) per hop. Append a link ID on changing
+        paths. The stamps determine the interval, independent of ACK time.
         """
-        if not math.isfinite(now) or now < self._now:
-            raise ValueError("HPCC time must be finite and nondecreasing")
-        self._now = now
+        if ack > self.snd_una or (nack and ack == self.snd_una):
+            self.snd_una = ack
+            next_seq = ack if nack else max(ack, next_seq)
+        if self.total_bytes is not None and self.snd_una >= self.total_bytes:
+            return
         if not hops:
             return
-        if self._previous and len(hops) != len(self._previous):
-            raise ValueError("HPCC requires the same path on successive ACKs")
-        for queue, timestamp, sent, rate in hops:
-            if not 0 < rate < math.inf:
-                raise ValueError("HPCC requires a positive finite link rate")
-            if not math.isfinite(timestamp) or queue < 0 or sent < 0:
-                raise ValueError("HPCC needs finite timestamps and nonnegative bytes")
-        if not self._previous:
-            self._previous = tuple(hops)
-            self._last_update_seq = next_seq
+        if not self._previous and ack > self.last_update_seq:
+            self.last_update_seq = max(self.last_update_seq, next_seq)
+        if len(hops) != len(self._previous):
+            self._previous = list(hops)
             return
 
-        # Algorithm 1 uses the interval of the busiest hop for the EWMA.
-        busiest = -1.0
-        weight = 0.0
-        for old, hop in zip(self._previous, hops, strict=True):
-            old_queue, old_time, old_sent, _ = old
-            queue, timestamp, sent, rate = hop
+        # Compare only the same link in the same position. A backward
+        # counter invalidates the entire sample, so commit history last.
+        history = list(hops)
+        peak = -1
+        weight = 0
+        for i, old in enumerate(self._previous):
+            hop = hops[i]
+            if old[4:] != hop[4:]:
+                continue
+            old_queue, old_time, old_sent = old[:3]
+            queue, timestamp, sent, rate = hop[:4]
             elapsed = timestamp - old_time
-            if elapsed <= 0:
+            if elapsed < 0 or sent < old_sent:
                 return
-            if sent < old_sent:
-                raise ValueError("HPCC transmitted bytes must be cumulative")
-            # Both terms are bytes/s. Compare their sum with link capacity
-            # in bits/s, counting only queue bytes present at both samples.
-            queued = min(old_queue, queue) / self.base_rtt
-            transmitted = (sent - old_sent) / elapsed
-            load = 8 * (queued + transmitted) / rate
-            if load > busiest:
-                busiest = load
-                weight = min(elapsed / self.base_rtt, 1.0)
-        self._previous = tuple(hops)
-        self.utilization = (1 - weight) * self.utilization + weight * busiest
-        # A few clock ulps over one base RTT can move an exact target
-        # sample below the threshold, incorrectly advancing the AI stage.
-        if abs(self.utilization - self.target) <= 4 * math.ulp(now) / self.base_rtt:
-            self.utilization = self.target
+            if elapsed == 0:
+                history[i] = old
+                continue
+            # Floor the persistent queue and transmit terms independently.
+            scale = BITS_PER_BYTE_NS * Q32_ONE
+            load = min(old_queue, queue) * scale // (rate * self.base_rtt)
+            load += (sent - old_sent) * scale // (rate * elapsed)
+            if load > peak:
+                peak = load
+                weight = min(elapsed, self.base_rtt)
+        self._previous = history
+        if peak < 0:
+            return
+        kept = (self.base_rtt - weight) * self.smoothed_u_q32
+        self.smoothed_u_q32 = (kept + weight * peak) // self.base_rtt
         self._update_window(ack, next_seq)
 
     def _update_window(self, ack: int, next_seq: int) -> None:
-        """React on every ACK, but commit the baseline only once per flight."""
-        scale = self.utilization >= self.target or self._stage >= self.max_stage
-        window = self._committed_window
-        if scale:
-            # At zero load the multiplicative increase reaches line rate.
-            if self.utilization > 0:
-                window *= self.target / self.utilization
-            else:
-                window = self.max_rate * self.base_rtt / 8
-        # Convert a byte window to bits/s, then apply the same bounds to both.
-        rate = 8 * (window + self.ai_bytes) / self.base_rtt
-        self.pacing_rate = min(self.max_rate, max(self.min_rate, rate))
-        self.cwnd = self.pacing_rate * self.base_rtt / 8
-        if ack > self._last_update_seq:
-            self._committed_window = self.cwnd
-            self._stage = 0 if scale else self._stage + 1
-            self._last_update_seq = next_seq
+        """React on every sample, committing the reference only once per flight."""
+        load = self.smoothed_u_q32
+        window = self.reference_window_bytes
+        stage = self.inc_stage + 1
+        if load >= self.target_q32 or self.inc_stage >= self.max_stage:
+            window = window * self.target_q32 // load if load else self.max_window
+            stage = 0
+        self.cwnd = min(self.max_window, max(self.min_window, window + self.ai_bytes))
+        if ack > self.last_update_seq:
+            self.reference_window_bytes = self.cwnd
+            self.inc_stage = stage
+            self.last_update_seq = max(self.last_update_seq, next_seq)
