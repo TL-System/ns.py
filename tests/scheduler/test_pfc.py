@@ -212,3 +212,20 @@ def test_fractional_sizes_leave_no_remainder_that_blocks_resume(seed: int) -> No
         fast.put(Packet(0, draw.expovariate(1 / 500), i))
     env.run()
     assert [packet for packet, _ in sink.received] == list(range(200))
+
+
+def test_mapped_classes_need_a_priority_that_the_sender_can_apply() -> None:
+    """Without it the receiver would pause class 0 and the sender flow 0."""
+    env = simpy.Environment()
+
+    def by_parity(packet: Packet) -> int:
+        return packet.packet_id % 2
+
+    with pytest.raises(ValueError, match="priority="):
+        SERVERS["DRR"](
+            env, 8e9, [1, 1], flow_classes=by_parity, pfc=PFC(3000, 1000, 9000)
+        )
+    SERVERS["DRR"](
+        env, 8e9, [1, 1], flow_classes=by_parity,
+        pfc=PFC(3000, 1000, 9000, priority=by_parity),
+    )

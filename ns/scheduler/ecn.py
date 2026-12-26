@@ -1,6 +1,7 @@
 """Byte-based ECN marking as in Days' executor/src/ecn_ramp.rs."""
 
 from fractions import Fraction
+from itertools import count
 
 from ns.packet.packet import Packet
 from ns.utils.splitmix import mix
@@ -13,6 +14,8 @@ class ECNRamp:
     at kmax. Equal thresholds give a step. Above capacity, drop instead.
     Unlike RFC 3168 §5, Days marks even data whose sender ignores ECN.
     ACKs occupy space but never receive a mark.
+
+    Give each run a new ramp to repeat its draws for the same seed.
     """
 
     def __init__(
@@ -30,18 +33,25 @@ class ECNRamp:
         if kmin == kmax and self.pmax != 1:
             raise ValueError("An ECN step needs pmax = 1.")
         self.seed = seed
+        self._draws = count()
 
-    def mark(self, packet: Packet, depth: float, port: int) -> None:
-        """Keep any earlier CE mark and draw only inside the ramp."""
+    def mark(self, packet: Packet, depth: float, port: int | None = None) -> None:
+        """Keep any earlier CE mark and draw only inside the ramp.
+
+        A numbered port draws by port and transmission ID, as in Days. Any
+        other port takes the next number, since its IDs can repeat.
+        """
         if packet.ack is not None or depth < self.kmin:
             return
         if depth >= self.kmax:
             packet.ce = True
             return
 
-        uid = packet.packet_id if packet.uid is None else packet.uid
+        number = packet.uid
+        if port is None or number is None:
+            port, number = 0, next(self._draws)
         # Days' ECN_RAMP domain, port origin, sole queue slot, attempt ID.
-        draw = mix(self.seed ^ 0x45434E5F52414D50, port, 0, uid)
+        draw = mix(self.seed ^ 0x45434E5F52414D50, port, 0, number)
         span = self.pmax.denominator * (self.kmax - self.kmin)
         bound = self.pmax.numerator * (Fraction(depth) - self.kmin)
         if draw * span < bound * (1 << 64):

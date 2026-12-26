@@ -75,8 +75,8 @@ class Scheduler:
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
-        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "pfc",
-        "_paused", "_priorities", "_monitors", "credit", "available_credits",
+        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_ecn_port",
+        "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
         "_returns", "__dict__", "__weakref__",
     )
 
@@ -89,6 +89,10 @@ class Scheduler:
     ) -> None:
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
+        if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
+            raise ValueError(
+                "Give PFC priority= so that the sender pauses the same packets."
+            )
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
         if waiting_limit is not None and (
@@ -102,6 +106,7 @@ class Scheduler:
         self.waiting_limit = 0 if ecn is not None else (waiting_limit or 0)
         self._has_policy = ecn is not None or pfc is not None or credit is not None
         self.ecn = ecn
+        self._ecn_port = origin.number if origin is not None else None
         self.pfc = pfc
         self._paused: Counter[Hashable] = Counter()
         self._priorities: dict[Packet, tuple[Hashable, PFCMonitor | None]] = {}
@@ -239,7 +244,7 @@ class Scheduler:
         # Class validation must precede any marking or PAUSE side effects.
         self._enqueue(packet, class_id, now)
         if self.ecn is not None:
-            self.ecn.mark(packet, depth, self.origin.number)
+            self.ecn.mark(packet, depth, self._ecn_port)
         if self.pfc is not None:
             self._priorities[packet] = priority, monitor
             if monitor is not None:
