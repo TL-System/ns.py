@@ -153,7 +153,7 @@ class Scheduler:
 
     def total_packets(self) -> int:
         """Return the number of packets waiting for local service."""
-        return self._waiting.packets
+        return self._waiting.packet_count
 
     def packet_in_service(self) -> Packet | None:
         """Return the packet being serialized, if any."""
@@ -176,7 +176,7 @@ class Scheduler:
         """Release one receiver's hold, waking only on the last release."""
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
-        elif self._paused.pop(cls, 0) and self._waiting.packets:
+        elif self._paused.pop(cls, 0) and self._waiting.packet_count:
             self._schedule_choice(to_ns(self.env.now))
 
     def refund(self, units: int) -> None:
@@ -184,7 +184,7 @@ class Scheduler:
         if self.credit is None:
             raise ValueError("This link has no credits.")
         self.available_credits = self.credit.refund(self.available_credits, units)
-        if self._waiting.packets:
+        if self._waiting.packet_count:
             self._schedule_choice(to_ns(self.env.now))
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
@@ -233,7 +233,7 @@ class Scheduler:
         if not limit and not self._has_policy:
             # An unlimited queue needs only the packet total between choices.
             self._enqueue(packet, class_id, now)
-            self._waiting.packets += 1
+            self._waiting._packets += 1
             return True
         if limit and self._waiting.packets_for_arrival(now) >= limit:
             return False
@@ -362,7 +362,7 @@ class Scheduler:
         if self._has_policy or self.waiting_limit:
             self._waiting.depart(packet.size, now)
         else:
-            self._waiting.packets -= 1
+            self._waiting._packets -= 1
         if self._has_policy or self._returns:
             self._start(packet, now)
         if self.debug:
@@ -394,7 +394,7 @@ class Scheduler:
             self.out.put(packet)
 
         # A reentrant put may have already requested this choice.
-        if self._waiting.packets:
+        if self._waiting.packet_count:
             self._schedule_choice(now)
 
     def retain(

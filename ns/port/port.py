@@ -43,22 +43,14 @@ class PortStats(Occupancy):
         self._accepted = processed(env)
 
     @property
-    def byte_size(self) -> float:
-        return self.bytes
-
-    @property
-    def packet_count(self) -> int:
-        return self.packets
-
-    @property
     def _packets_removed(self) -> int:
         return self.packets_received - self.packets_dropped - self.packet_count
 
     def put(self, packet: Packet) -> simpy.Event | None:
         """A tap can forward a packet without returning its admission event."""
-        before = self.packets
+        before = self._packets
         event = self.out.put(packet)
-        return self._accepted if event is None and self.packets > before else event
+        return self._accepted if event is None and self._packets > before else event
 
     def update(self, packet: Packet) -> None:
         """Account for a packet removed from the retained store downstream."""
