@@ -12,7 +12,7 @@ from ns.port.port import Port
 from ns.utils.schedule import seconds
 from scripts import compare_days
 from scripts.compare_days import compare, first_difference, main, simulate
-from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, traffic
+from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, traffic
 
 
 @pytest.mark.parametrize("name", ["fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic"])
@@ -66,6 +66,30 @@ def test_tcp_flow_ids_use_zero_interval_then_reno_before_cubic(tmp_path: Path) -
         "0,0,tcp_data,100,0;3;4,0,0", "6,1,tcp_data,100,0;3;4,0,0",
         "12,2,data,100,0;3;4,0,0", "18,0,tcp_data,100,0;3;4,0,0",
     ]
+
+
+@pytest.mark.parametrize("cc", ["TCPReno", "TCPCubic"])
+@pytest.mark.parametrize("extra_ns", [-1, 0, 1])
+def test_feedback_at_timeout_through_two_hosts_and_switches(
+    tmp_path: Path, cc: str, extra_ns: int,
+) -> None:
+    # Three links per direction at 1 ns/byte and four host propagations
+    # leave the two middle-link delays to complete the initial 1 s RTO.
+    delay = (1_000_000_000 - 3 * (1000 + 40) - 4 * 1000) // 2 + extra_ns
+    topology = network(
+        "edges = [[0, 1]]\nhosts = [0, 1]",
+        link=f"""[link]
+propagation_ns = 1000
+edge_attributes = [{{ propagation_ns = {delay}, rate_bps = 8000000000 }}]""",
+    )
+    scenario = tomllib.loads(topology + flow("TCP", tcp(1000, cc)))
+    scenario["duration"] = 2.1
+    counts = simulate(scenario, tmp_path)
+    attempts = 2 if extra_ns > 0 else 1
+    assert counts.packets == 2 * attempts
+    assert counts.delivered == attempts
+    feedback = (tmp_path / "arrivals.csv").read_text().splitlines()
+    assert f"1,{1_000_000_000 + 2 * extra_ns},feedback,0,2" in feedback
 
 
 def test_warns_for_a_flow_with_several_shortest_paths(

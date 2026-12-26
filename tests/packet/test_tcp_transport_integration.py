@@ -272,7 +272,7 @@ def test_application_arrival_at_exclusive_finish_sends_no_data(sender_type):
 
 
 def test_one_timeout_repairs_three_losses_in_a_window(
-    sender_type: type[TCPPacketGenerator] | type[BBRPacketGenerator],
+    sender_type: type[TCPPacketGenerator | BBRPacketGenerator],
 ) -> None:
     env, sender, receiver = connection(sender_type, size=900, cwnd=900)
     data = ExplicitPath(env, receiver, lambda _, i: () if i < 3 else (0.01,))
