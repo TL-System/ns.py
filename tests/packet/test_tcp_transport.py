@@ -101,7 +101,7 @@ def test_application_arrival_at_finish_generates_no_new_data():
     )
     env.run(until=0.3)
     assert output.records == []
-    assert not sender.action.is_alive
+    assert sender.action.triggered
 
 
 def test_window_blocked_generator_finishes_but_emitted_bytes_still_retransmit():
@@ -110,7 +110,7 @@ def test_window_blocked_generator_finishes_but_emitted_bytes_still_retransmit():
         env, 1024, cc=TransportCC(cwnd=512), finish_time=0.25
     )
     env.run(until=1.1)
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert [(t, p.packet_id) for t, p in output.records] == [(0, 0), (1, 0)]
     sender.put(ack(512))
     env.run(until=4)
@@ -433,15 +433,30 @@ def test_synchronous_ack_chain_recovers_large_loss_burst_without_recursion():
     assert len(output.records) == 512 + 509
 
 
+def retry_with_feedback(
+    sender: TCPPacketGenerator, output: Attempts, partial: int, final: int | None
+) -> None:
+    """Send two notifications inside the first retry, before put returns."""
+    class Feedback:
+        def put(self, packet: Packet) -> None:
+            output.put(packet)
+            if packet.packet_id == 0:
+                sender.put(ack(partial))
+                if final is None:
+                    sender.timeout_callback(partial)
+                else:
+                    sender.put(ack(final))
+
+    sender.out = Feedback()
+    for _ in range(3):
+        sender.put(ack(0))
+
+
 def test_pending_partial_recovery_retransmission_skips_completed_data():
     env = simpy.Environment()
     sender, output = sender_for(env, 2048)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(512))
-    # Feedback completes the flow before the next SimPy turn can send its hole.
-    sender.put(ack(2048))
+    retry_with_feedback(sender, output, 512, 2048)
     env.run(until=4)
     assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0]
     assert sender.segment_state == sender.timers == {}
@@ -452,12 +467,7 @@ def test_pending_partial_recovery_retransmits_only_latest_trimmed_suffix():
     env = simpy.Environment()
     sender, output = sender_for(env, 1024)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(128))
-    sender.put(ack(256))
-    # The same logical state was trimmed twice before either deferred turn;
-    # only the request for the current missing frontier may be forwarded.
+    retry_with_feedback(sender, output, 128, 256)
     env.run(until=0.02)
     assert [(p.packet_id, p.size) for _, p in output.records] == [
         (0, 512), (512, 512), (0, 512), (256, 256)
@@ -472,12 +482,7 @@ def test_timeout_supersedes_pending_partial_recovery_attempt():
     env = simpy.Environment()
     sender, output = sender_for(env, 2048)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(512))
-    # Exercise the public callback as a timeout notification before the pending
-    # request is forwarded. Its attempt owns recovery and replaces that request.
-    sender.timeout_callback(512)
+    retry_with_feedback(sender, output, 512, None)
     env.run(until=0.02)
     assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0, 512]
     assert sender.segment_state[512].retransmit_count == 1

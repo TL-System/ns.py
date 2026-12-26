@@ -145,7 +145,7 @@ def test_data_loss_retransmits_gap_after_new_data_deadline(sender_type):
     assert retransmission is not original
     assert original.time == retransmission.time == 0
     assert sender.congestion_control.events.count("timeout") == 1
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 601)
 
 
@@ -226,7 +226,7 @@ def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data(sender_
     sender.out = data
     receiver.out = feedback
     env.run(until=0.6)
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert sender.next_seq == 300
     assert receiver.bytes_delivered == 0
     env.run(until=1.1)
@@ -245,7 +245,7 @@ def test_ack_at_exclusive_finish_cannot_release_new_application_bytes(sender_typ
     env.run(until=0.6)
     assert [p.packet_id for _, p in data.attempts] == [0]
     assert sender.last_ack == 300
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 300)
 
 
@@ -262,5 +262,5 @@ def test_application_arrival_at_exclusive_finish_sends_no_data(sender_type):
     receiver.out = sender
     env.run(until=0.6)
     assert data.attempts == []
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 0)

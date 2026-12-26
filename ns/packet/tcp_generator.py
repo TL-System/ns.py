@@ -6,7 +6,7 @@ neither TCP timestamps nor SACK, so ambiguous ACKs cannot supply RTT samples.
 """
 
 import math
-from collections.abc import Generator, Hashable
+from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +14,7 @@ import simpy
 
 from ns.flow.flow import Flow
 from ns.packet.packet import Packet
+from ns.utils.schedule import ScheduledEvent, call_at, seconds, to_ns
 from ns.utils.timer import Timer
 
 
@@ -59,7 +60,6 @@ class TCPPacketGenerator:
         ):
             raise ValueError("TCP flow size must be a nonnegative integer byte count.")
 
-        self.last_arrival = env.now
         self.next_seq = 0       # SND.NXT: next new byte to transmit
         self.send_buffer = 0    # application byte frontier (sent or waiting)
         self.last_ack = 0       # SND.UNA: oldest unacknowledged byte
@@ -71,7 +71,6 @@ class TCPPacketGenerator:
         self.last_rtt_sample = 0.0
         # Zero-delay compositions can measure RTT=0; zero is not a sentinel.
         self._rtt_initialized = False
-        self.cwnd_available = simpy.Store(env)
 
         self.segment_state: dict[int, SegmentState] = {}
         # Retain the latest physical attempt for inspection; logical state above
@@ -80,7 +79,73 @@ class TCPPacketGenerator:
         self.timer: Timer | None = None
         # Compatibility view: at most one entry, keyed by the oldest byte range.
         self.timers: dict[int, Timer] = {}
-        self.action = env.process(self.run())
+        self._action = env.event()
+        self._deadline: ScheduledEvent | None = None
+        self._finish_ns = None if flow.finish_time is None else to_ns(flow.finish_time)
+        self._last_arrival_ns = max(to_ns(env.now), to_ns(flow.start_time or 0))
+        self._write_ns: int | None = None
+        self._sending = self._again = False
+        self._retry: int | None = None
+        self._schedule(self._last_arrival_ns)
+
+    @property
+    def last_arrival(self) -> float:
+        return seconds(self._last_arrival_ns)
+
+    @property
+    def action(self) -> simpy.Event:
+        """Wait for the last new byte or the exclusive new-data deadline."""
+        # A blocked sender needs no finish wakeup unless someone waits for it.
+        if (self._finish_ns is not None and not self._action.triggered
+                and self._deadline is None):
+            if to_ns(self.env.now) >= self._finish_ns:
+                self._action.succeed()
+            else:
+                self._deadline = call_at(
+                    self.env, self._finish_ns, self._action.succeed, None
+                )
+        return self._action
+
+    def _schedule(self, when: int) -> None:
+        """Wait for start or a future write. ACKs can still request retries."""
+        self._waiting = True
+        if self._finish_ns is None or when < self._finish_ns:
+            call_at(self.env, when, self._wake, None)
+
+    def _wake(self, _: None) -> None:
+        self._waiting = False
+        self._send()
+
+    def _send(self, *, retry: bool = False, fill: bool = True) -> None:
+        """Finish each put before acting on any ACK it returned inline."""
+        if retry:
+            self._retry = self.last_ack
+        self._fill = fill
+        if self._sending:
+            self._again = True
+            return
+        self._sending = True
+        try:
+            while True:
+                self._again = False
+                if self._retry is not None:
+                    seq, self._retry = self._retry, None
+                    if seq == self.last_ack:
+                        self._retransmit(self.segment_state[seq])
+                if not self._again and self._fill and not self._waiting:
+                    self._fill_window()
+                if not self._again:
+                    break
+        finally:
+            self._sending = False
+        if self.next_seq == self.flow.size and not self._action.triggered:
+            if self._deadline is not None:
+                self._deadline.cancel()
+            self._action.succeed()
+        # An ACK may have emptied and immediately refilled the window. Keep
+        # the same timer process across that transition.
+        if not self.segment_state and self.timer is not None and not self.timer.stopped:
+            self.timer.stop()
 
     @property
     def bytes_in_flight(self) -> int:
@@ -102,11 +167,9 @@ class TCPPacketGenerator:
         """Arm one deadline from now for the oldest outstanding byte range."""
         self.timers.clear()
         if not self.segment_state:
-            if self.timer is not None:
-                self.timer.stop()
             return
 
-        oldest = min(self.segment_state)
+        oldest = self.last_ack
         if self.timer is None:
             self.timer = Timer(self.env, oldest, self.timeout_callback, self.rto)
         else:
@@ -145,100 +208,49 @@ class TCPPacketGenerator:
             )
         self.out.put(packet)
 
-    def _retransmit_after_ack(
-        self, state: SegmentState, sequence: int, retransmit_count: int
-    ) -> Generator[simpy.Event, Any, None]:
-        """Yield one turn so synchronous partial ACKs cannot recurse unboundedly."""
-        yield self.env.timeout(0)
-        # Feedback may retire/trim the range, or another attempt may supersede
-        # this recovery request before its turn. Only a still-missing hole sends.
-        if (
-            self.segment_state.get(sequence) is state
-            and self.last_ack == sequence
-            and self.recovery_high_sequence is not None
-            and state.retransmit_count == retransmit_count
-        ):
-            self._retransmit(state)
-
-    def _wake_sender(self) -> None:
-        """Coalesce window notifications; the run loop rechecks byte credit."""
-        if not self.cwnd_available.items:
-            self.cwnd_available.put(True)
-
     def _before_control(self) -> None:
         """Supply pre-feedback flight size to controllers that accept context."""
         hook = getattr(self.congestion_control, "set_before_control", None)
         if hook is not None:
             hook(self.env.now, self.bytes_in_flight)
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
-        """Wait for application data or ACK credit, bounded by new-data finish."""
-        start = self.flow.start_time
-        finish = self.flow.finish_time
-        if start is not None and start > self.env.now:
-            # A start beyond finish cannot create new application data.
-            wake = start if finish is None else min(start, finish)
-            yield self.env.timeout(max(0, wake - self.env.now))
-        self.last_arrival = self.env.now
-
-        while finish is None or self.env.now < finish:
-            if self.flow.size is not None and self.next_seq >= self.flow.size:
-                return
-
-            if self.next_seq >= self.send_buffer:
+    def _fill_window(self) -> None:
+        """Use buffered bytes and due writes until the window or app blocks."""
+        if self._action.triggered:
+            return
+        now = to_ns(self.env.now)
+        if self._finish_ns is not None and now >= self._finish_ns:
+            return
+        while not self._again and self.next_seq != self.flow.size:
+            if self.next_seq == self.send_buffer:
                 if self.flow.arrival_dist is not None:
-                    interval = self.flow.arrival_dist()
-                    if not math.isfinite(interval) or interval < 0:
-                        raise ValueError("TCP application intervals must be nonnegative.")
-                    # Preserve the application's arrival clock while blocked on
-                    # a window; past arrivals can be consumed without extra delay.
-                    arrival = self.last_arrival + interval
-                    if finish is not None and arrival >= finish:
-                        yield self.env.timeout(finish - self.env.now)
+                    if self._write_ns is None:
+                        interval = self.flow.arrival_dist()
+                        if not math.isfinite(interval) or interval < 0:
+                            raise ValueError("TCP intervals must be nonnegative.")
+                        self._write_ns = self._last_arrival_ns + to_ns(interval)
+                    if self._write_ns > now:
+                        self._schedule(self._write_ns)
                         return
-                    yield self.env.timeout(max(0, arrival - self.env.now))
-                    self.last_arrival = arrival
-                    if finish is not None and self.env.now >= finish:
-                        return
-
-                amount = (
-                    self.mss if self.flow.size_dist is None
-                    else self.flow.size_dist()
-                )
-                if not math.isfinite(amount) or amount < 1:
-                    # Zero-byte, zero-time application bursts would otherwise
-                    # make a non-yielding loop. Sources supply at least one byte.
+                    self._last_arrival_ns, self._write_ns = self._write_ns, None
+                size = self.mss if self.flow.size_dist is None else self.flow.size_dist()
+                if not math.isfinite(size) or size < 1:
                     raise ValueError("TCP application bursts must contain a byte.")
-                # Application distributions may be continuous; TCP transmits
-                # whole bytes, rounding each burst down rather than inventing data.
-                amount = int(amount)
+                # Round each continuous application draw down once to whole bytes.
+                self.send_buffer += int(size)
                 if self.flow.size is not None:
-                    amount = min(amount, self.flow.size - self.send_buffer)
-                self.send_buffer += amount
+                    self.send_buffer = min(self.send_buffer, int(self.flow.size))
 
-            # All quantities here are bytes. Fractional controller credit is
-            # retained in cwnd but cannot become a fractional sequence or packet.
-            credit = max(
-                0, math.floor(self.congestion_control.cwnd) - self.bytes_in_flight
-            )
+            credit = math.floor(self.congestion_control.cwnd) - self.bytes_in_flight
+            if credit <= 0:
+                return
             amount = min(self.mss, self.send_buffer - self.next_seq, credit)
-            if amount > 0:
-                self._send_new_packet(int(amount))
-            else:
-                notification = self.cwnd_available.get()
-                if finish is None:
-                    yield notification
-                else:
-                    yield notification | self.env.timeout(finish - self.env.now)
-                    # Remove a parked Store.get if the deadline won the race.
-                    if not notification.triggered:
-                        notification.cancel()
+            self._send_new_packet(amount)
 
     def timeout_callback(self, packet_id: int = 0) -> None:
         """Retransmit only the oldest outstanding range and double the RTO."""
         if not self.segment_state or packet_id not in self.timers:
             return
-        state = self.segment_state[packet_id]
         self._before_control()
         self.congestion_control.timer_expired()
         self.dupack = 0
@@ -247,7 +259,7 @@ class TCPPacketGenerator:
         # Match Days's 60-second maximum (permitted by RFC 6298 §2.5).
         self.rto = min(60.0, self.rto * 2)
         self._restart_timer()
-        self._retransmit(state)
+        self._send(retry=True, fill=False)
 
     def _update_rtt(self, sample: float) -> None:
         """RFC 6298 estimator: update variance using the previous SRTT."""
@@ -289,11 +301,11 @@ class TCPPacketGenerator:
                 self._before_control()
                 self.congestion_control.consecutive_dupacks_received()
                 self._restart_timer()
-                self._retransmit(self.segment_state[sequence])
+                self._send(retry=True, fill=False)
             elif self.recovery_high_sequence is not None:
                 self._before_control()
                 self.congestion_control.more_dupacks_received()
-                self._wake_sender()
+                self._send()
             return
 
         previous_ack = self.last_ack
@@ -314,16 +326,14 @@ class TCPPacketGenerator:
 
         # Retire complete ranges; trim a partially ACKed range to its outstanding
         # suffix. Physical attempts already downstream remain untouched.
-        for seq, state in list(self.segment_state.items()):
-            end = seq + state.size
-            if end <= sequence:
-                del self.segment_state[seq]
-                del self.sent_packets[seq]
-            elif seq < sequence:
-                del self.segment_state[seq]
-                attempt = self.sent_packets.pop(seq)
+        seq = previous_ack
+        while seq < sequence:
+            state = self.segment_state.pop(seq)
+            attempt = self.sent_packets.pop(seq)
+            seq += state.size
+            if seq > sequence:
                 state.seq = sequence
-                state.size = end - sequence
+                state.size = seq - sequence
                 state.rtt_eligible = False
                 self.segment_state[sequence] = state
                 # The last physical attempt may also contain ACKed prefix bytes;
@@ -331,6 +341,7 @@ class TCPPacketGenerator:
                 self.sent_packets[sequence] = attempt
 
         self._restart_timer()
+        retry = False
         if self.recovery_high_sequence is not None:
             if sequence < self.recovery_high_sequence:
                 # A NewReno partial ACK signals another hole: stay in recovery
@@ -338,12 +349,7 @@ class TCPPacketGenerator:
                 hook = getattr(self.congestion_control, "partial_ack_received", None)
                 if hook is not None:
                     hook(sequence - previous_ack, self.env.now)
-                state = self.segment_state[sequence]
-                # Keep ACK processing synchronous, but let its forwarding stack
-                # unwind before the next hole can synchronously produce an ACK.
-                self.env.process(
-                    self._retransmit_after_ack(state, sequence, state.retransmit_count)
-                )
+                retry = True
             else:
                 self.recovery_high_sequence = None
                 self.congestion_control.dupack_over()
@@ -364,4 +370,4 @@ class TCPPacketGenerator:
                 f"TCP {self.element_id} ACK={self.last_ack}, "
                 f"cwnd={self.congestion_control.cwnd:.1f} at {self.env.now:.4f}."
             )
-        self._wake_sender()
+        self._send(retry=retry)
