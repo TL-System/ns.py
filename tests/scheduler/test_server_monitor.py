@@ -11,6 +11,7 @@ from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.sp import SPServer
 from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
+from ns.scheduler.wrr import WRRServer
 
 
 @pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf")])
@@ -22,7 +23,9 @@ def test_invalid_sampling_interval_fails_without_livelock(interval):
             env.step()
 
 
-@pytest.mark.parametrize("kind", [SPServer, DRRServer, WFQServer, VirtualClockServer])
+@pytest.mark.parametrize(
+    "kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer]
+)
 def test_class_mapping_and_downstream_retention_are_counted_once(kind):
     env = simpy.Environment()
     port = Port(env, 0, qlimit=2, zero_downstream_buffer=True)
