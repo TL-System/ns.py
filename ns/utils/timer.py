@@ -2,9 +2,10 @@
 
 import math
 from collections.abc import Callable, Generator
-from typing import Any
 
 import simpy
+
+from ns.utils.schedule import TIMER, ScheduledEvent
 
 
 class Timer:
@@ -41,18 +42,25 @@ class Timer:
         self.timer_started = self.env.now
         self.timer_expiry = self.timer_started + rto
         self.stopped = False
+        self._pending: ScheduledEvent | None = None
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
-        """Wait for the deadline, or wake early on restart/cancellation."""
+    def run(self) -> Generator[simpy.Event, None, None]:
+        """Check the current deadline after arrivals, before service selection."""
         while not self.stopped:
+            # Even an elapsed deadline waits for the timer phase at this instant.
+            when = max(self.env.now, self.timer_expiry)
+            self._pending = ScheduledEvent(self.env, when, TIMER)
             try:
-                # Past deadlines expire on a new SimPy turn at the current time;
-                # even a zero timeout yields before invoking user code.
-                yield self.env.timeout(max(0, self.timer_expiry - self.env.now))
+                yield self._pending
             except simpy.Interrupt:
-                # A restart may move the deadline in either direction. Re-read
-                # it rather than allowing the previous wait to fire a callback.
+                if self._pending is not None:  # Direct interrupt of timer.action.
+                    self._pending.cancel()
+                continue
+
+            self._pending = None
+            if self.env.now < self.timer_expiry:
+                # Later restarts share the original wakeup until it runs.
                 continue
 
             # Disarm before invoking the callback. Only an explicit restart
@@ -60,12 +68,18 @@ class Timer:
             self.stopped = True
             self.timeout_callback(self.timer_id)
 
+    def _cancel_wait(self) -> None:
+        """Wake a waiting process once, even across several synchronous restarts."""
+        if self._pending is not None:
+            self._pending.cancel()
+            self._pending = None
+            self.action.interrupt()
+
     def stop(self) -> None:
         """Cancel the callback and wake a waiting process so it can finish."""
         self.stopped = True
         self.timer_expiry = self.env.now
-        if self.action.is_alive and self.env.active_process is not self.action:
-            self.action.interrupt()
+        self._cancel_wait()
 
     def restart(self, revised_rto: float, start_time: float | None = None) -> None:
         """Rearm relative to now, or to an explicit start time in seconds."""
@@ -78,10 +92,7 @@ class Timer:
         self.timer_started = self.env.now if start_time is None else start_time
         self.timer_expiry = self.timer_started + revised_rto
         self.stopped = False
-        if self.action.is_alive:
-            # TCP callbacks restart their own timer. A SimPy process cannot
-            # interrupt itself; after the callback it will wait again normally.
-            if self.env.active_process is not self.action:
-                self.action.interrupt()
-        else:
+        if not self.action.is_alive:
             self.action = self.env.process(self.run())
+        elif self._pending is not None and self.timer_expiry < self._pending.time:
+            self._cancel_wait()
