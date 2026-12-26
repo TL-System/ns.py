@@ -1,5 +1,8 @@
 """Swift sender windows in Q16.16 packets, integer nanosecond delays and gaps."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from ns.flow.swift import Swift
@@ -157,3 +160,21 @@ def test_days_trace_includes_stale_duplicate_and_completing_acks() -> None:
     cc.on_ack(910000, 25000, ack=13500, rtt=30003, rx_level=29)
     assert (cc.fcwnd_q16, cc.ncwnd_q16, cc.gap) == (327746, 231897, 0)
     assert (cc.smoothed_rtt_ns, cc.smoothed_delay_ns) == (26312, 21807)
+
+
+def test_days_scalar_swift_feedback() -> None:
+    path = Path(__file__).parents[1] / "reference/days/swift.json"
+    observed = json.loads(path.read_text())["observed"]
+    packets = {p["payload"]: p for p in observed["packets"]}
+    cc = Swift(total_bytes=5000, base_target=1500, hop=0, initial_cwnd=2, min_rto=30000)
+    # ACKs depart immediately and the NIC stays below target in this fixture.
+    for row in observed["feedback"]:
+        packet = packets[row["payload"]]
+        now = row["time_ns"]
+        cc.on_ack(now, now - packet["t1_ns"], ack=packet["acknowledgment"])
+        assert cc.snd_una == row["snd_una"]
+        assert cc.fcwnd_q16 == row["fcwnd_q16"]
+        assert cc.ncwnd_q16 == row["ncwnd_q16"]
+        assert cc.gap == row["inter_packet_gap_ns"]
+        assert cc.smoothed_rtt_ns == row["smoothed_rtt_ns"]
+        assert cc.smoothed_delay_ns == row["smoothed_delay_ns"]

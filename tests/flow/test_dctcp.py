@@ -1,5 +1,8 @@
 """DCTCP observation windows and Reno responses, in bytes."""
 
+import json
+from pathlib import Path
+
 from ns.flow.dctcp import DCTCP
 
 
@@ -158,3 +161,27 @@ def test_days_flushes_the_last_quantum_of_alpha() -> None:
     assert cc.alpha_q16 == 15
     cc.on_ack(140, 140, 140, False)
     assert cc.alpha_q16 == cc.alpha == 0
+
+
+def test_days_scalar_dctcp_acks() -> None:
+    path = Path(__file__).parents[1] / "reference/days/dctcp.json"
+    observed = json.loads(path.read_text())["observed"]
+    acks = [p for p in observed["packets"] if p["kind"] == "tcp_ack"]
+    cc = DCTCP(mss=1000)
+    for packet, row in zip(acks, observed["tcp"], strict=True):
+        ack = packet["acknowledgment"]
+        nxt = ack - row["acked_bytes"] + row["flight_bytes"]
+        assert cc.cwnd == row["before_cwnd_bytes"]
+        now = packet["arrivals_ns"][-1]
+        assert not cc.on_ack(now, ack, nxt, bool(packet["ecn_marked"]))
+        assert cc.cwnd == row["after_cwnd_bytes"]
+        assert cc.ssthresh == row["after_ssthresh_bytes"]
+        assert cc.ca_credit == row["after_ca_credit"]
+        assert cc.alpha_q16 == row["after_alpha"]
+        assert cc.window_end == row["after_window_end"]
+        assert cc.bytes_acked == row["after_bytes_acked"]
+        assert cc.bytes_marked == row["after_bytes_marked"]
+        assert cc.duplicate_acks == row["after_dupacks"]
+        assert cc.recovery_high_sequence == row["after_recovery_high"]
+        phase = "slow_start" if cc.cwnd < cc.ssthresh else "congestion_avoidance"
+        assert phase == row["after_phase"]

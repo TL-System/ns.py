@@ -1,13 +1,14 @@
 """Mellanox DCQCN rates and an independent, event-by-event timer trace."""
 
+import json
 from collections import Counter
 from heapq import heapify, heappop, heappush
+from pathlib import Path
 from random import Random
 
 import pytest
 
 from ns.flow.dcqcn import DCQCN
-
 
 GBPS = 1_000_000_000
 ONE = 1 << 63
@@ -217,3 +218,26 @@ def test_lazy_updates_match_scheduled_timers_on_seeded_feedback(
         cc.advance(t)
         actual = cc.alpha_q63, cc.rate, cc.target_rate, cc.stage
         assert actual == state
+
+
+def test_days_scalar_dcqcn_feedback_ticks_and_freeze() -> None:
+    path = Path(__file__).parents[1] / "reference/days/dcqcn.json"
+    rows = json.loads(path.read_text())["observed"]["dcqcn"]
+    cc = DCQCN(
+        8 * GBPS, min_rate=GBPS, g=0.25, ai_rate=125_000_000, hai_rate=500_000_000,
+        alpha_resume_interval=2000, rate_decrease_interval=2000, rp_timer=2000,
+    )
+    for row in rows:
+        if row["kind"] == "feedback":
+            counts = cc.on_feedback(row["time_ns"])
+        elif row["frozen"]:
+            counts = cc.advance(row["time_ns"])
+        else:
+            counts = cc.materialize(row["bound_ns"])
+        assert counts == (
+            row["alpha_ticks"], row["increase_fires"], row["decrease_cuts"],
+        )
+        assert cc.alpha_q63 == row["after_alpha_q63"]
+        assert cc.rate == row["after_current_rate_bps"]
+        assert cc.target_rate == row["after_target_rate_bps"]
+        assert cc.stage == row["after_stage"]

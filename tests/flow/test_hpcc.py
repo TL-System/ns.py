@@ -1,5 +1,8 @@
 """HPCC Algorithm 1. The example link carries one byte per nanosecond."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from ns.flow.hpcc import HPCC
@@ -182,3 +185,30 @@ def test_days_trace_includes_zero_nack_old_acks_and_per_hop_floors() -> None:
         hops = [(*a, 8_000_000_001, 21), (*b, 9_000_000_047, second_id)]
         cc.on_ack(max(a[1], b[1]), ack, nxt, hops, nack=ack == 0)
         assert (cc.cwnd, cc.pacing_rate, cc.smoothed_u_q32) == state
+
+
+def test_days_scalar_hpcc_telemetry() -> None:
+    path = Path(__file__).parents[1] / "reference/days/hpcc.json"
+    fixture = json.loads(path.read_text())
+    observed = fixture["observed"]
+    packets = {p["payload"]: p for p in observed["packets"]}
+    data = [p for p in packets.values() if p["kind"] == "hpcc_data"]
+    # Only switch egresses stamp telemetry.
+    rates = [fixture["links"][i]["rate_bps"] for i in data[0]["route"][1:]]
+    cc = HPCC(5000, LINK, total_bytes=8000, ai_bytes=100, target_ppm=900000)
+    for row in observed["feedback"]:
+        now = row["time_ns"]
+        nxt = max(
+            p["psn"] + p["payload_bytes"] for p in data if p["sent_time_ns"] < now
+        )
+        hops = [
+            (h["qlen_bytes"], h["ts_ns"], h["tx_bytes"], rate)
+            for h, rate in zip(row["hops"], rates, strict=True)
+        ]
+        cc.on_ack(now, packets[row["payload"]]["acknowledgment"], nxt, hops)
+        assert cc.snd_una == row["snd_una"]
+        assert cc.cwnd == row["window_bytes"]
+        assert cc.reference_window_bytes == row["reference_window_bytes"]
+        assert cc.pacing_rate == row["current_rate_bps"]
+        assert cc.smoothed_u_q32 == row["smoothed_u_q32"]
+        assert cc.inc_stage == row["inc_stage"]
