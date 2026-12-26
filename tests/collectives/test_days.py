@@ -4,9 +4,13 @@ Rows follow flow ID. Omit the external start and finish compute groups.
 Local predecessors come first, then inbound predecessors.
 """
 
+import pytest
+
 from ns.collectives import (
+    double_tree_all_reduce,
     halving_doubling_all_reduce,
     hierarchical_all_reduce,
+    nvls_all_reduce,
     ring_all_gather,
     ring_all_reduce,
     ring_broadcast,
@@ -80,3 +84,43 @@ def test_days_recursive_and_hierarchical_exchanges() -> None:
             (10, 3, 1000, 500, (3, 7)),
             (11, 0, 1000, 1000, (10, 14)),
         ]
+
+
+def test_days_odd_tree_joins() -> None:
+    # Five ranks from Days tests/tree_all_reduce.rs, with flow IDs from
+    # the scalar run. Rank 0 is the first root and a relay on channel 1.
+    messages = double_tree_all_reduce(5, 2001)
+    assert [(m.src, m.dst, m.after) for m in messages] == [
+        (1, 2, ()), (2, 4, (0, 2)), (3, 2, ()), (4, 0, (1,)),
+        (0, 1, (6,)), (2, 3, ()), (3, 0, (5, 7)), (4, 3, ()),
+        (0, 4, (3,)), (2, 3, (11,)), (2, 1, (11,)), (4, 2, (8,)),
+        (0, 3, (13,)), (1, 0, (4,)), (3, 4, (12,)), (3, 2, (12,)),
+    ]
+    assert [m.size for m in messages] == ([1000] * 4 + [1001] * 4) * 2
+
+
+def test_days_nvls_heads_and_tail() -> None:
+    # Days tests/nvls.rs. Each private reduction timer joins one stripe's
+    # contributions. Its completion enables all three deliveries together.
+    messages = nvls_all_reduce(4, 151073, heads=[2, 0], chunk_bytes=65536)
+    slots = [(2, 0, 65536), (0, 65536, 65536), (2, 131072, 16384), (0, 147456, 3617)]
+    assert len(messages) == 24
+    for i, (head, offset, width) in enumerate(slots):
+        peers = [rank for rank in range(4) if rank != head]
+        stripe = [m for m in messages if m.channel == 4 + i]
+        assert all((m.offset, m.size) == (offset, width) for m in stripe)
+        up, down = stripe[:3], stripe[3:]
+        assert [m.src for m in up] == [m.dst for m in down] == peers
+        assert all(m.dst == head and m.reduce and not m.after for m in up)
+        for m in down:
+            assert m.src == head and not m.reduce
+            assert m.after == tuple(p.id for p in up)
+
+
+@pytest.mark.parametrize(
+    "size, stripes",
+    [(1, 1), (16384, 1), (16385, 2), (40000, 2), (131072, 2), (131073, 3), (151073, 4)],
+)
+def test_days_nvls_omits_empty_slots(size: int, stripes: int) -> None:
+    messages = nvls_all_reduce(4, size, heads=[2, 0], chunk_bytes=65536)
+    assert len(messages) == stripes * 6

@@ -195,12 +195,15 @@ def test_double_tree(ranks: int, size: int) -> None:
     messages = double_tree_all_reduce(ranks, size)
     check_all_reduce(messages, ranks, size)
     assert len(messages) == 2 * (ranks - 1) * min(2, size)
-    # No rank relays both halves. A parent sends its result to at most two children.
+    # An odd tree's rotation lets rank 0 relay both stripes. Siblings
+    # still send in parallel and no rank has more than two sends down.
     for rank in range(ranks):
         down = [m for m in messages if m.src == rank and not m.reduce]
         assert len(down) <= 2
-        assert len({m.offset for m in down}) <= 1
-        assert len({m.after for m in down}) <= 1
+        stripes = {m.offset for m in down}
+        assert len(stripes) <= 1 or (rank == 0 and ranks % 2 == 1)
+        for offset in stripes:
+            assert len({m.after for m in down if m.offset == offset}) == 1
 
 
 def test_mirrored_tree_edges_and_bytes() -> None:
@@ -231,6 +234,23 @@ def test_odd_tree_rotates_the_second_stripe() -> None:
     assert second == {((src + 1) % 5, (dst + 1) % 5) for src, dst in first}
 
 
+def test_tree_server_chains_and_repeated_pairs() -> None:
+    messages = double_tree_all_reduce(6, 23, channels=4, gpus_per_server=2)
+    check_all_reduce(messages, 6, 23)
+    for channel in range(4):
+        up = [m for m in messages if m.channel == channel and m.reduce]
+        assert [(m.src, m.dst) for m in up if m.src % 2] == [(1, 0), (3, 2), (5, 4)]
+        assert all(m.offset == 5 * channel for m in up)
+        assert all(m.size == (8 if channel == 3 else 5) for m in up)
+        assert all(messages[p].channel == channel for m in up for p in m.after)
+
+
+@pytest.mark.parametrize("channels", [0, 1, 3, -2])
+def test_tree_channels_come_in_pairs(channels: int) -> None:
+    with pytest.raises(ValueError, match="channels"):
+        double_tree_all_reduce(4, 100, channels=channels)
+
+
 @pytest.mark.parametrize("ranks, head", [(1, 0), (2, 1), (5, 2)])
 @pytest.mark.parametrize("size", [0, 1, 17])
 def test_nvls(ranks: int, head: int, size: int) -> None:
@@ -246,6 +266,19 @@ def test_nvls(ranks: int, head: int, size: int) -> None:
     for m in down:
         assert m.src == head
         assert set(m.after) == {u.id for u in up}
+
+
+@pytest.mark.parametrize("heads", [[], [1, 1], [1, 4], [-1, 0]])
+def test_nvls_needs_distinct_heads(heads: list[int]) -> None:
+    with pytest.raises(ValueError, match="head"):
+        nvls_all_reduce(4, 101, heads=heads)
+
+
+def test_nvls_several_rounds() -> None:
+    messages = nvls_all_reduce(5, 35, heads=[4, 0, 2], chunk_bytes=4)
+    check_all_reduce(messages, 5, 35)
+    with pytest.raises(ValueError, match="chunk"):
+        nvls_all_reduce(5, 35, chunk_bytes=0)
 
 
 def test_send_recv() -> None:
@@ -350,6 +383,8 @@ def test_invalid_dimensions() -> None:
         ring_broadcast(3, 10, root=3)
     with pytest.raises(ValueError, match="head"):
         nvls_all_reduce(3, 10, head=-1)
+    with pytest.raises(ValueError, match="gpus_per_server"):
+        double_tree_all_reduce(4, 10, gpus_per_server=0)
     with pytest.raises(ValueError, match="power of two"):
         halving_doubling_all_reduce(3, 10)
     for gpus in (0, 3):
