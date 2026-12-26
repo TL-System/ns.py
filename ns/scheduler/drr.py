@@ -83,7 +83,7 @@ class DRRServer(Scheduler):
         queue.append(packet)
 
     def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
-        if self.total_packets() == 1 and not self._paused and not peek:
+        if self._waiting.packets == 1 and not self._paused and not peek:
             # The only head must win, and draining it erases any new credit.
             self._cursor = self._active.pop()
             key = self._order[self._cursor]
@@ -91,9 +91,10 @@ class DRRServer(Scheduler):
             return key, self.downstream_stores[key].popleft()
 
         active = self._active
-        positions: dict[int, int] = {}
+        positions: dict[int, int] | None = None
         if self._paused:
             # Paused priorities neither compete nor earn new grants.
+            positions = {}
             for rank in active:
                 key = self._order[rank]
                 index = self._head(key, self.downstream_stores[key])
@@ -111,14 +112,15 @@ class DRRServer(Scheduler):
                 for rank in active:
                     key = self._order[rank]
                     queue = self.downstream_stores[key]
-                    if queue[positions.get(rank, 0)].size > deficit[key]:
+                    index = 0 if positions is None else positions[rank]
+                    if queue[index].size > deficit[key]:
                         deficit[key] += self.quantum[key]
                 pos = 0
 
             rank = active[pos]
             key = self._order[rank]
             queue = self.downstream_stores[key]
-            index = positions.get(rank, 0)
+            index = 0 if positions is None else positions[rank]
             packet = queue[index]
             if packet.size <= deficit[key]:
                 if not peek:
@@ -127,6 +129,9 @@ class DRRServer(Scheduler):
                     deficit[key] -= packet.size
                     if not queue:
                         deficit[key] = 0
-                        self._active.remove(rank)
+                        if positions is None:
+                            self._active.pop(pos)
+                        else:
+                            self._active.remove(rank)
                 return key, packet
             pos += 1
