@@ -116,7 +116,7 @@ def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
     assert buffer.packets_received == 5
     assert buffer._packets_removed == 4
     assert buffer.byte_size == resident.sizes[-1] == resident.sizes_byte[-1] == 0
-    assert not buffer.store.items and not buffer.downstream_store.items
+    assert not buffer.store.items and not buffer.busy
     for scheduler in (aggregate, priority):
         assert not scheduler.upstream_stores and not scheduler.upstream_updates
         assert all(not store.items for store in scheduler.stores.values())

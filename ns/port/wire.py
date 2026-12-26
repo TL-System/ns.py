@@ -2,14 +2,13 @@
 
 import random
 from collections.abc import Callable
-from math import inf, nextafter
 from typing import Any
 
 import simpy
 
 from ns.packet.packet import Packet
 from ns.port.port import Transmissions
-from ns.utils.schedule import Origin, call_at, processed, seconds, to_ns
+from ns.utils.schedule import Origin, call_at, processed, to_ns
 
 
 class Wire:
@@ -17,13 +16,11 @@ class Wire:
 
     At entry, test loss using loss_dist(packet_id=...) if supplied, then draw
     delay_dist() in seconds for survivors. Earlier versions drew these when
-    the wire's process reached each packet. A seeded run with loss can differ
-    from v0.5.0 when several components share Python's random generator.
+    the wire's process reached each packet. A seeded run with random loss or delay
+    can differ from v0.5.0 when components share Python's random generator.
 
     Pass origin=port.origin to order events with the upstream port. The wire
-    reads out at delivery. An entry between nanoseconds starts propagation at
-    the next whole nanosecond. One floating-point step past a grid point counts
-    as that grid point to absorb roundoff from a SimPy timeout.
+    rounds entry time and delay to the nearest nanosecond and reads out at delivery.
     """
 
     def __init__(
@@ -62,11 +59,7 @@ class Wire:
                 )
             return None
 
-        # Preserve the link delay for paced senders without turning ordinary
-        # floating-point addition (e.g. 0.1 + 0.2) into a full extra nanosecond.
         start = to_ns(self.env.now)
-        if self.env.now > nextafter(seconds(start), inf):
-            start += 1
         delivery = start + max(0, to_ns(self.delay_dist()))
         if self.store:
             delivery = max(delivery, self.store[-1][0])

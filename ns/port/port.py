@@ -20,11 +20,14 @@ class Transmissions(deque[tuple[int, Packet]]):
 
 
 class Port:
-    """Serialize packets in FIFO order, reading rate on arrival and out on delivery.
+    """A FIFO packet's departure time is known when it arrives
+    (``max(now, end of the previous service) + size / rate``).
 
-    Rate is in bits/s. Zero delivers inside put() without an event. Share the
-    port's origin with its wire to order ties. An element_id records entry
-    times in packet.perhop_time.
+    The formula uses size in bits and rate in bits/s. The port reads rate on
+    arrival and out on delivery. At rate 0, put() delivers immediately.
+    Set rate to 0 only while the port is idle, because later packets would
+    overtake the queue. Share the port's origin with its wire to order ties.
+    An element_id records entry times in packet.perhop_time.
 
     qlimit bounds resident packets (bytes if limit_bytes), including service,
     downstream retention and departures at this instant. None is unlimited.
@@ -62,9 +65,9 @@ class Port:
         self._accepted = processed(env)
         self._instant: int | None = None
         self._waiting = 0
-        self.downstream_store = Transmissions()
+        self._queue = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None
-        self.store = self._retained or self.downstream_store
+        self.store = self._retained if self._retained is not None else self._queue
 
     @property
     def byte_size(self) -> float:
@@ -80,12 +83,11 @@ class Port:
 
     @property
     def busy(self) -> int:
-        queue = self.downstream_store
-        return int(bool(queue) and queue[0][0] > to_ns(self.env.now))
+        return int(bool(self._queue))
 
     @property
     def busy_packet_size(self) -> float:
-        return self.downstream_store[0][1].size if self.busy else 0
+        return self._queue[0][1].size if self.busy else 0
 
     def update(self, packet: Packet) -> None:
         """Account for a packet removed from the retained store downstream."""
@@ -96,7 +98,7 @@ class Port:
         # Every admission then counts through this instant, even a zero-time one.
         if now != self._instant:
             self._instant = now
-            self._waiting = max(0, len(self.downstream_store) - 1)
+            self._waiting = max(0, len(self._queue) - 1)
 
     def _drop(self, depth: float, increment: float) -> bool:
         return (
@@ -129,21 +131,22 @@ class Port:
         if self.waiting_limit:
             self._waiting += 1
         if self.rate:
-            queue = self.downstream_store
-            start = queue[-1][0] if queue else now
+            start = self._queue[-1][0] if self._queue else now
             # Convert packet bytes to link bits and round each service up to ns.
             end = start + serialization_ns(packet.size, self.rate)
-            queue.append((end, packet))
+            self._queue.append((end, packet))
             call_at(self.env, end, self._deliver, end, key=self.origin.draw())
         else:
-            self._deliver(now, packet)
+            self._forward(packet, now)
         return self._accepted
 
-    def _deliver(self, now: int, packet: Packet | None = None) -> None:
-        if packet is None:  # Rate zero supplies the packet directly.
-            if self.waiting_limit:
-                self._count_waiting(now)
-            _, packet = self.downstream_store.popleft()
+    def _deliver(self, now: int) -> None:
+        if self.waiting_limit:
+            self._count_waiting(now)
+        _, packet = self._queue.popleft()
+        self._forward(packet, now)
+
+    def _forward(self, packet: Packet, now: int) -> None:
         # Finish local service before out.put() can re-enter this port.
         if self._retained is not None:
             self.out.put(packet, upstream_update=self.update, upstream_store=self.store)

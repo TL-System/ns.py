@@ -8,7 +8,7 @@ from math import isfinite
 import simpy
 
 from ns.port.port import Port
-from ns.utils.schedule import ARRIVAL, ScheduledEvent, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, to_ns
 
 
 class PortMonitor:
@@ -42,7 +42,7 @@ class PortMonitor:
         self.pkt_in_service_included = pkt_in_service_included
 
     def run(self) -> Generator[simpy.Event, None, None]:
-        """Wait one sampling interval before each instantaneous occupancy reading."""
+        """Sample at each interval after deliveries at the same instant."""
         while True:
             interval = self.dist()
             delay = to_ns(interval) if isfinite(interval) else 0
@@ -51,7 +51,7 @@ class PortMonitor:
                     "Sampling interval must be positive and finite and round to "
                     "at least one nanosecond."
                 )
-            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, ARRIVAL)
+            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, TIMER)
 
             total_byte = self.port.byte_size
             total = self.port.packet_count

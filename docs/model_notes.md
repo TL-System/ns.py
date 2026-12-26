@@ -40,9 +40,10 @@ shows pending packets, including local service and downstream retention.
   service while a second packet joins the queue. As in Days, zero means
   unlimited here. Both limits apply when set together.
 
-`PortMonitor` reads current occupancy, including retention until release. By
-default it subtracts local service. Sampling intervals in seconds must round
-to at least one nanosecond. A drained port reports zero packets and bytes.
+`PortMonitor` samples occupancy after deliveries at the same instant. It counts
+retained packets until release and subtracts local service by default. Sampling
+intervals in seconds must round to at least one nanosecond. A drained port
+reports zero packets and bytes.
 
 Scheduler `size()`/`byte_size()` describe only work waiting for that scheduler's
 local service. `ServerMonitor` optionally adds its
@@ -56,12 +57,10 @@ explicit observation boundary and inspect outstanding work. Samples at an exact
 completion timestamp can reflect whichever event SimPy processes first.
 
 `Wire` tests loss on entry, then draws a delay in seconds for each survivor.
-It rounds the delay to the nearest nanosecond. An entry between nanoseconds
-starts propagation at the next whole nanosecond. A single floating-point step
-past a grid point, as in `0.1 + 0.2`, counts as the grid point. Delays overlap,
-but packets cannot overtake one another. Each survivor schedules one delivery.
+It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
+packets cannot overtake one another. Each survivor schedules one delivery.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
-With a shared random generator, a seeded run with loss can now differ.
+With a shared random generator, a seeded run with random loss or delay can now differ.
 
 For packet admission, `put(packet)` returns `None` on a drop and any other
 value on acceptance. A demux passes through the selected output's result
