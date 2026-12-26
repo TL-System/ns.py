@@ -166,8 +166,10 @@ excluding the packet in service. Its byte capacity replaces `waiting_limit`.
 An exact fit is allowed. At depth `d` between the thresholds, the marking
 probability is `pmax * (d - kmin) / (kmax - kmin)`. It is zero below
 `kmin` and one at or above `kmax`. Use equal thresholds and `pmax=1`
-for a step. The seed, port origin and transmission ID (`uid`, falling back
-to `packet_id`) determine the draw.
+for a step. For a port with an explicit `Origin`, the seed, the origin's
+number and the transmission ID `uid` determine the draw, as in Days. Other
+ports take successive draws from the ramp, so give each run a new `ECNRamp`
+to repeat its marks.
 
 As in Days, every data packet can acquire `ce`, including data from senders
 that ignore ECN. This differs from RFC 3168 §5. ACKs consume space and
