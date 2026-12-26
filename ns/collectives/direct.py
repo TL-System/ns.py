@@ -4,8 +4,9 @@ from bisect import bisect_right, insort
 from collections.abc import Iterable, Sequence
 from itertools import accumulate, repeat
 
+from ns.utils.splitmix import mix, stream
+
 from .message import Message, check, send
-from .splitmix import mix, stream
 
 
 def send_recv(ranks: int, size: int) -> list[Message]:

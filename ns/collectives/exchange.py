@@ -96,7 +96,8 @@ def ring_all_reduce(
     """Patarasuk and Yuan's ring with Days' remainder in the last block.
 
     Explicit channels are independent rank permutations. As in Days, each
-    carries equal chunks of size // ranks // len(channels) bytes.
+    carries equal chunks of size // ranks // len(channels) bytes, and any
+    remainder is not sent.
     """
     return _rings(ranks, size, channels, scatter=True, gather=True)
 

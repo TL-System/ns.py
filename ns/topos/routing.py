@@ -7,7 +7,7 @@ from math import isqrt
 
 import networkx as nx
 
-from ns.collectives.splitmix import mix
+from ns.utils.splitmix import mix
 
 
 def shortest_path(graph: nx.Graph, src: int, dst: int) -> list[int]:
