@@ -57,8 +57,9 @@ completion timestamp can reflect whichever event SimPy processes first.
 
 `Wire` tests loss on entry, then draws a delay in seconds for each survivor.
 It rounds the delay to the nearest nanosecond. An entry between nanoseconds
-starts propagation at the next whole nanosecond. Delays overlap, but a shorter
-delay cannot overtake an earlier packet. Each survivor schedules one delivery.
+starts propagation at the next whole nanosecond. A single floating-point step
+past a grid point, as in `0.1 + 0.2`, counts as the grid point. Delays overlap,
+but packets cannot overtake one another. Each survivor schedules one delivery.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with loss can now differ.
 For both `Port` and `Wire`, `put()` returns `None` on a drop. On admission it

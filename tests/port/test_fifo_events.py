@@ -192,6 +192,15 @@ def test_fractional_entry_cannot_shorten_propagation(start: float) -> None:
     assert env.now == seconds(3)
 
 
+def test_wire_does_not_add_a_nanosecond_for_float_addition_error() -> None:
+    env = simpy.Environment(initial_time=0.1 + 0.2)
+    wire = Wire(env, lambda: seconds(100))
+    wire.out = Sink(env)
+    wire.put(Packet(env.now, 1, 0))
+    env.run()
+    assert env.now == seconds(300_000_100)
+
+
 def test_wire_shares_port_origin_and_preserves_order_at_zero_delay() -> None:
     env = simpy.Environment()
     sink = Sink(env)
