@@ -228,6 +228,9 @@ def check_dispatch(messages: list[Message], rows: list[list[int]]) -> None:
     """Row i lists the bytes from i to each destination, including local data."""
     assert [m.id for m in messages] == list(range(len(messages)))
     assert all(not m.after and not m.reduce for m in messages)
+    # Days orders stages by source and then forward distance around the ring.
+    order = [(m.src, (m.dst - m.src) % len(rows)) for m in messages]
+    assert order == sorted(order)
     received = {(m.dst, m.src): (m.offset, m.size) for m in messages}
     assert len(received) == len(messages)
     for src, row in enumerate(rows):
@@ -235,28 +238,50 @@ def check_dispatch(messages: list[Message], rows: list[list[int]]) -> None:
         assert sum(m.size for m in sent) == sum(row) - row[src]
         for dst, count in enumerate(row):
             if dst != src and count:
-                assert received.pop((dst, src)) == (sum(row[:dst]), count)
+                assert received.pop((dst, src)) == (0, count)
     assert not received
 
 
 @pytest.mark.parametrize("ranks", [1, 2, 4, 5])
-@pytest.mark.parametrize("size", [0, 1, 3, 20, 23])
+@pytest.mark.parametrize("size", [0, 1, 3, 20, 23, 8002])
 def test_all_to_all(ranks: int, size: int) -> None:
     messages = all_to_all(ranks, size)
+    # Days tests/collective_operations.rs sends 2,000 per pair for 8,002
+    # bytes on four ranks. Below one byte per rank, retain the ns.py tail.
     width, extra = divmod(size, ranks)
-    row = [width] * (ranks - 1) + [width + extra]
+    row = [width] * ranks
+    if not width:
+        row[-1] = extra
     check_dispatch(messages, [row] * ranks)
     assert len(messages) == (ranks - 1) * sum(n > 0 for n in row)
-    assert sum(m.size for m in messages) == (ranks - 1) * size
+    assert sum(m.size for m in messages) == (ranks - 1) * sum(row)
 
 
 def test_seeded_expert_routes() -> None:
-    # Two tokens, two distinct experts each. The first of four copies has 5 bytes.
-    # With seed 7, rank 0 selects (2, 0) and (3, 2), so rank 2 gets 9 bytes.
+    # Days scalar, Zipf1, seed 7, matrix/group 0. The extra byte follows
+    # the first draw (the same one as a one-token, topk=1 dispatch).
     messages = expert_all_to_all(4, 17, seed=7, tokens=2, experts_per_rank=1)
-    check_dispatch(messages, [[4, 0, 9, 4], [9, 4, 0, 4], [9, 4, 4, 0], [9, 4, 0, 4]])
+    check_dispatch(messages, [[4, 8, 0, 5], [9, 4, 4, 0], [4, 0, 4, 9], [4, 0, 8, 5]])
     assert messages == expert_all_to_all(4, 17, seed=7, tokens=2, experts_per_rank=1)
     assert messages != expert_all_to_all(4, 17, seed=10, tokens=2, experts_per_rank=1)
+
+
+@pytest.mark.parametrize(
+    "skew, rows",
+    [
+        ("uniform", [[2, 4, 4, 2], [4, 4, 0, 4], [2, 4, 2, 4], [4, 4, 0, 4]]),
+        ("zipf1", [[4, 6, 0, 2], [6, 2, 4, 0], [2, 6, 4, 0], [4, 4, 2, 2]]),
+    ],
+)
+def test_days_expert_matrix_and_combine(skew: str, rows: list[list[int]]) -> None:
+    # Days executor/tests/seeded_experts.rs, two bytes per copy. Restore
+    # local counts from the 12-byte row totals to check wire conservation.
+    dispatch = partial(
+        expert_all_to_all, 4, 12, seed=11, matrix=3, group=1, tokens=2, topk=3,
+        skew=skew,
+    )
+    check_dispatch(dispatch(), rows)
+    check_dispatch(dispatch(transpose=True), [list(row) for row in zip(*rows)])
 
 
 def test_expert_copies_coalesce_by_destination() -> None:
@@ -267,11 +292,13 @@ def test_expert_copies_coalesce_by_destination() -> None:
     assert expert_all_to_all(4, 0, seed=7) == []
     tiny = expert_all_to_all(4, 1, seed=7, tokens=2, experts_per_rank=1)
     assert {(m.src, m.dst, m.size) for m in tiny} == {
-        (0, 2, 1), (1, 0, 1), (2, 0, 1), (3, 0, 1)
+        (0, 3, 1), (1, 0, 1), (2, 3, 1)
     }
 
 
 def test_invalid_expert_routing() -> None:
+    with pytest.raises(ValueError, match="skew"):
+        expert_all_to_all(4, 32, seed=7, skew="unknown")
     with pytest.raises(ValueError, match="tokens"):
         expert_all_to_all(4, 32, seed=7, tokens=0)
     with pytest.raises(ValueError, match="experts_per_rank"):
