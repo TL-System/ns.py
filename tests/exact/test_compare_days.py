@@ -5,17 +5,19 @@ import tomllib
 from pathlib import Path
 
 import pytest
-import simpy
 
-from ns.packet.packet import Packet
-from ns.port.port import Port
 from ns.utils.schedule import seconds
-from scripts import compare_days
 from scripts.compare_days import compare, first_difference, main, simulate
 from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, traffic
 
 
-@pytest.mark.parametrize("name", ["fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic", "dctcp",
+        "ecn_step", "ecn_ramp", "pfc", "link_credits",
+    ],
+)
 def test_days_bytes(
     name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -29,25 +31,13 @@ def test_days_bytes(
         assert (tmp_path / file).read_bytes() == (reference / file).read_bytes()
 
 
-def test_dctcp_bytes_with_a_test_only_step_marker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_dctcp_bytes_with_the_switch_step_marker(tmp_path: Path) -> None:
     reference = FIXTURES / "dctcp"
     scenario = json.loads(reference.with_suffix(".json").read_text())["scenario"]
-    step = scenario["switch"].pop("ecn")
+    step = scenario["switch"]["ecn"]
     threshold = step["kmin_bytes"]
     assert threshold == step["kmax_bytes"] and step["pmax"] == 1
 
-    class StepPort(Port):
-        """This case has a single input to each port and no drops."""
-
-        def put(self, packet: Packet) -> simpy.Event | None:
-            waiting = self.byte_size - self.busy_packet_size + packet.size
-            if packet.ect and waiting >= threshold:
-                packet.ce = True
-            return super().put(packet)
-
-    monkeypatch.setattr(compare_days, "Port", StepPort)
     simulate(scenario, tmp_path)
     assert first_difference(reference, tmp_path) is None
 

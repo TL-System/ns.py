@@ -9,13 +9,15 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all five queues plus Reno and CUBIC with pytest. These commands work without
-a Days installation.
+or check all twelve cases with pytest. These commands work without a Days
+installation.
 
 ```sh
 uv run --locked python scripts/compare_days.py tests/reference/days/wfq
 uv run --locked python scripts/compare_days.py tests/reference/days/reno
 uv run --locked python scripts/compare_days.py tests/reference/days/cubic
+uv run --locked python scripts/compare_days.py tests/reference/days/dctcp
+uv run --locked python scripts/compare_days.py tests/reference/days/pfc
 uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
 
@@ -40,6 +42,11 @@ do
 done
 uv run --locked python tests/exact/random_tcp.py --days "$DAYS" \
     --seed 20261226 --cases 200
+for mechanism in ecn pfc credit
+do
+    uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
+        --mechanism "$mechanism" --seed 20261226 --cases 200
+done
 ```
 
 Days writes into a temporary directory. The [incasts](../tests/exact/random_fifo.py)
@@ -49,6 +56,14 @@ port number wins the first waiting slot, even when its packet left later.
 Each scenario must have a tie where some packets enter and others drop.
 Omitting `--discipline` selects FIFO. The four scheduled runs use more
 flows than classes and include packets larger than DRR's base quantum.
+
+The [fabric cases](../tests/exact/random_fabric.py) rotate through all five
+disciplines. Add `--discipline DRR` to run every case with DRR, for example.
+Each sender has two constant flows sharing a card and a trunk to different
+destinations. Rates and delays vary per edge. PFC cases alternate host
+control on and off. Some runs combine marking with PFC or credits. Each
+run must drain, and a mismatch prints the seed, scenario and first differing
+record.
 
 ## TCP flows
 
@@ -65,9 +80,8 @@ controllers' traffic toward a common host while that host sends data back.
 Every case forces simultaneous arrivals to contend for a limited queue.
 Longer runs exercise timeouts and repeated backoff.
 
-The checker also accepts unmarked DCTCP. The recorded DCTCP case needs ECN
-marking in the switch. A [test-only threshold queue](../tests/exact/test_compare_days.py)
-checks that case separately.
+The `dctcp` reference uses a switch ECN step. The receiver echoes marks
+on the reverse path so the sender can adjust its window.
 
 ## Switch settings
 
@@ -89,6 +103,26 @@ See [scheduling choices](model_notes.md#scheduling-choices) for credit,
 virtual finish tags and tie breaking. The [port replay](../tests/scheduler/test_days_scalar.py)
 can isolate a scheduling decision using the recorded arrivals at one port.
 The full-network check generates those arrivals from the source traffic.
+
+## Marking and flow control
+
+The checker uses the same [queue options](model_notes.md#marking-and-link-control)
+as a simulation written directly in Python.
+
+| Reference | Settings and behavior |
+| --- | --- |
+| `ecn_step` | Equal ECN thresholds mark data at the threshold and above. |
+| `ecn_ramp` | A seeded draw uses the port and transmission ID. The CSV records the resulting CE bit. |
+| `pfc` | `link.mode = "Pfc"` monitors each input and priority. `host_links = true` extends pauses to hosts. |
+| `link_credits` | `link.mode = "Credit"` reserves whole units on each link into a switch. Starting service frees units for return. |
+
+Use `switch.ecn` for one ramp or `switch.ecn_by_rate` for a ramp per
+egress rate. Both use `switch.ecn_capacity_bytes` in place of the packet
+limit. A flow's PFC priority is independent of its scheduling class. A zero
+XOFF or zero pause quanta disables the priority. Reverse control messages
+use the corresponding link's rate and propagation delay. They each cost
+one event and have no packet rows. Their effects appear in the data
+departures, arrivals and delivery order.
 
 ## Record a link without Days
 
@@ -126,8 +160,9 @@ rec.write("build/trace")
 
 ## Coverage
 
-The seven references cover constant `PacketDistribution` flows, Reno and
-CUBIC with TailDrop. Fresh runs support explicit flows on custom graphs with a unique
+The twelve references cover constant `PacketDistribution` flows, Reno,
+CUBIC, DCTCP, marking and link control with TailDrop. Fresh runs support
+explicit flows on custom graphs with a unique
 shortest path, including per-edge delays and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
 when a flow has a choice, then compares the actual routes. Each link rounds
@@ -137,8 +172,7 @@ can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
-- Marking and link control include `ecn_step`, `ecn_ramp`, `pfc` and `link_credits`.
-- Transport and routing include `dctcp`, `dcqcn`, `roce_go_back_n`,
+- Transport and routing include `dcqcn`, `roce_go_back_n`,
   `roce_selective`, `hpcc`, `swift`, `ecmp_fat_tree`, `ecmp_rail`, `spray_random`
   and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
