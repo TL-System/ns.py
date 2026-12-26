@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Hashable
 from heapq import heapify, heappop, heappush
 from itertools import count
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import simpy
 
@@ -21,13 +21,17 @@ from ns.utils.schedule import (
     to_ns,
 )
 
+if TYPE_CHECKING:
+    from ns.packet.roce_generator import RoCEPacketGenerator
+
 
 class Host:
     """Connect local senders and receivers to one link of `rate` bits/s.
 
     Register each endpoint by flow ID in ``senders`` or ``receivers``. Connect
-    their outputs, including the output of a receiver sending ACKs, to
-    ``host.tx``. Connect ``host.out`` to the wire. Incoming packets go to
+    their outputs, including a receiver's replies, to ``host.tx``. A RoCE
+    sender registers for turns instead and builds a frame only when chosen.
+    Connect ``host.out`` to the wire. Incoming packets go to
     ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
 
     Each transmission gets a unique ``uid`` without changing the sender's
@@ -108,14 +112,23 @@ type _Entry = tuple[int, int, Hashable, int, Packet]
 
 
 class _TransmitQueue:
-    """Hold outgoing packets until the card can start another transmission."""
+    """Serve RoCE feedback first, then senders and the queued traffic in turn."""
 
     def __init__(self, host: Host) -> None:
         self.host = host
         self._waiting: list[_Entry] = []
+        self._senders: list[RoCEPacketGenerator] = []
+        self._next = 0
         self._free_ns = 0
         self._accepted = processed(host.env)
         self._choice: ScheduledEvent | None = None
+
+    def register(self, sender: RoCEPacketGenerator) -> None:
+        """Give a sender its permanent place in the host's generator order."""
+        credit = self.host.credit
+        if credit and credit.units(sender.frame_bytes) > credit.initial_credits:
+            raise ValueError("Even the initial credits cannot cover this frame.")
+        self._senders.append(sender)
 
     def assign_uid(self, packet: Packet) -> int:
         """Number an attempt once, even if a source tap sees it first."""
@@ -148,20 +161,43 @@ class _TransmitQueue:
         return priority not in host._paused
 
     def _head(self) -> _Entry | None:
+        if not self._waiting:
+            return None
         head = self._waiting[0]
         if self._open(head[-1]):
             return head
         # Skip paused priorities without changing their original queue order.
         return min((row for row in self._waiting if self._open(row[-1])), default=None)
 
-    def reconsider(self) -> None:
-        """Keep one pending choice exactly when a queued packet can start."""
-        if not self._waiting:
-            return
-        host = self.host
+    def _choose(self) -> int | _Entry | None:
+        """Preview one sender's place or the first eligible queued packet."""
         head = self._head()
-        if head is None or (
-            host.credit and host.credit.units(head[-1].size) > host.available_credits
+        if not self._senders or (head is not None and head[0] == 0):
+            return head
+        # The shared queue takes the last place in the round (Days' card.rs).
+        count = len(self._senders)
+        for offset in range(count + 1):
+            place = (self._next + offset) % (count + 1)
+            if place == count:
+                if head is not None:
+                    return head
+            else:
+                sender = self._senders[place]
+                if sender.waiting and sender.priority not in self.host._paused:
+                    return place
+        return None
+
+    def _size(self, choice: int | _Entry) -> float:
+        if isinstance(choice, int):
+            return self._senders[choice].frame_bytes
+        return choice[-1].size
+
+    def reconsider(self) -> None:
+        """Keep one service event only if the winner has enough credit."""
+        host = self.host
+        choice = self._choose()
+        if choice is None or (
+            host.credit and host.credit.units(self._size(choice)) > host.available_credits
         ):
             if self._choice is not None:
                 self._choice.cancel()
@@ -176,19 +212,25 @@ class _TransmitQueue:
         """Wait for arrivals and timers, then spend credit only on the winner."""
         host = self.host
         self._choice = None
-        head = self._head()
-        assert head is not None
-        if head is self._waiting[0]:
-            heappop(self._waiting)
+        choice = self._choose()
+        assert choice is not None
+        # Convert frame bytes to link bits and round up for each transmission.
+        self._free_ns = start + serialization_ns(self._size(choice), host.rate)
+        if isinstance(choice, int):
+            self._next = choice + 1
+            packet = self._senders[choice].next_frame(self._free_ns)
         else:
-            self._waiting.remove(head)
-            heapify(self._waiting)
-        packet = head[-1]
+            if choice is self._waiting[0]:
+                heappop(self._waiting)
+            else:
+                self._waiting.remove(choice)
+                heapify(self._waiting)
+            packet = choice[-1]
+            if not packet.is_roce_control:
+                self._next = 0
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)
         setattr(packet, "upstream", host)
-        # Convert packet bytes to link bits and round up for each transmission.
-        self._free_ns = start + serialization_ns(packet.size, host.rate)
         call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
-        if self._waiting:
+        if self._waiting or self._senders:
             self.reconsider()

@@ -35,6 +35,7 @@ class RoCESink(PacketSink):
         if nack_interval < 0:
             raise ValueError("nack_interval must be nonnegative.")
         super().__init__(env, rec_arrivals=rec_arrivals, rec_waits=rec_waits)
+        self.host = host
         self.out: Any = host.tx
         self.size = size
         self.ack_every_packets = ack_every_packets

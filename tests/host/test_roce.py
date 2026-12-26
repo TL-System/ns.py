@@ -1,10 +1,14 @@
 """What a shared card puts on the link, including simultaneous requests."""
 
+import pytest
 import simpy
 
+from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.utils.schedule import TIMER, call_at, to_ns
+from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.scheduler.credit import Credit
+from ns.utils.schedule import TIMER, call_at, seconds, to_ns
 
 
 class Link:
@@ -58,3 +62,65 @@ def test_paused_feedback_keeps_its_place_on_resume() -> None:
     call_at(env, 10, host.resume, 3)
     env.run()
     assert link.rows == [(10, 1, 0), (20, 3, 0), (30, 2, 0)]
+
+
+def test_queue_takes_one_turn_and_control_does_not_reset_the_round() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9)
+    host.out = link = Link(env)
+    # Order comes from registration, even when flow IDs run backwards.
+    for fid in (7, 2):
+        flow = Flow(fid, "a", "b", size=200)
+        RoCEPacketGenerator(env, flow, host=host, mtu=100, rto=0)
+    for i in range(2):
+        host.tx.put(Packet(0, 10, i, flow_id=0))
+    reply = Packet(0, 10, 0, flow_id=3)
+    reply.kind = "roce_ack"
+    reply.ack = 100
+    call_at(env, 30, host.tx.put, reply)
+    env.run()
+    assert link.rows == [
+        (100, 7, 0), (110, 3, 0), (210, 2, 0), (220, 0, 0),
+        (320, 7, 100), (420, 2, 100), (430, 0, 1),
+    ]
+
+
+def test_tied_start_beats_wrap_and_paused_senders_keep_their_places() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9)
+    host.out = link = Link(env)
+    for fid, start, priority in [(0, 0, 2), (1, 100, 1), (2, 0, 2)]:
+        flow = Flow(fid, "a", "b", size=200, start_time=seconds(start))
+        RoCEPacketGenerator(env, flow, host=host, mtu=100, rto=0, priority=priority)
+    call_at(env, 50, host.pause, 2)
+    call_at(env, 300, host.resume, 2)
+    env.run()
+    assert link.rows == [
+        (100, 0, 0), (200, 1, 0), (300, 1, 100),
+        (400, 2, 0), (500, 0, 100), (600, 2, 100),
+    ]
+
+
+def test_credit_is_for_the_chosen_frame_even_if_another_packet_fits() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9, credit=Credit(3, 100))
+    host.out = link = Link(env)
+    for fid in (0, 1):
+        flow = Flow(fid, "a", "b", size=200)
+        RoCEPacketGenerator(env, flow, host=host, mtu=200, rto=0)
+    host.tx.put(Packet(0, 100, 0, flow_id=2))
+    env.run()
+    assert link.rows == [(200, 0, 0)]
+    assert host.senders[1].bytes_emitted == 0
+    assert host.available_credits == 1
+    host.refund(2)
+    env.run()
+    assert link.rows == [(200, 0, 0), (400, 1, 0), (500, 2, 0)]
+
+
+def test_impossible_credit_pool_is_rejected_before_the_first_tick() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9, credit=Credit(1, 100))
+    with pytest.raises(ValueError, match="credit"):
+        RoCEPacketGenerator(env, Flow(0, 0, 1, size=101), host=host, mtu=500, rto=0)
+    assert env.peek() == float("inf")
