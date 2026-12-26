@@ -39,8 +39,9 @@ class WFQServer(Scheduler):
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
             origin, waiting_limit,
         )
+        # Through str, 0.1 means 1/10 and a numpy integer cannot overflow.
         self.weights = {
-            key: Fraction(weight)
+            key: Fraction(str(weight))
             for key, weight in class_values(weights, "weights").items()
         }
         self._queue: list[tuple[Fraction, int, QueuedPacket]] = []
@@ -50,7 +51,8 @@ class WFQServer(Scheduler):
 
     def _advance(self, now: int) -> None:
         """Spend elapsed link bits, changing the shares at each fluid finish."""
-        work = Fraction(now - self._last_update, NS_PER_SECOND) * Fraction(self.rate)
+        rate = Fraction(float(self.rate))
+        work = rate * Fraction(now - self._last_update, NS_PER_SECOND)
         while work:
             active = [key for key, end in self._finish.items() if end > self._vtime]
             if not active:
@@ -77,7 +79,7 @@ class WFQServer(Scheduler):
 
         start = max(self._vtime, self._finish.get(class_id, self._vtime))
         # Convert packet bytes to bits before sharing by class weight.
-        tag = start + 8 * Fraction(packet.size) / weight
+        tag = start + 8 * Fraction(float(packet.size)) / weight
         self._finish[class_id] = tag
         heappush(self._queue, (tag, self.packets_received, (class_id, packet)))
 

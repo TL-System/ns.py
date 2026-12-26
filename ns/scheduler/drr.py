@@ -57,11 +57,13 @@ class DRRServer(Scheduler):
         self.downstream_stores: dict[Hashable, FIFO[Packet]] = defaultdict(FIFO)
         self.deficit: dict[Hashable, float] = dict.fromkeys(classes, 0)
         self.base_quantum = max(self.MIN_QUANTUM, mtu_bytes)
-        minimum = Fraction(min(classes.values()))
+        # Through str, a weight of 0.1 means exactly 1/10.
+        shares = {key: Fraction(str(weight)) for key, weight in classes.items()}
+        minimum = min(shares.values())
         # Days multiplies first and rounds the grant down to whole bytes.
         self.quantum = {
-            key: self.base_quantum * Fraction(weight) // minimum
-            for key, weight in classes.items()
+            key: self.base_quantum * share // minimum
+            for key, share in shares.items()
         }
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:

@@ -371,3 +371,8 @@ def test_last_waiting_packet_clears_credit_before_the_next_burst() -> None:
     enqueue_at(env, server, 0.75, *later)
     env.run()
     assert_departures(server, [*first, *later], [0.5, 1, 2, 3, 4])
+
+
+def test_decimal_weights_mean_the_written_ratio() -> None:
+    server = DRRServer(simpy.Environment(), 8, [0.1, 0.3])
+    assert server.quantum == {0: 1500, 1: 4500}

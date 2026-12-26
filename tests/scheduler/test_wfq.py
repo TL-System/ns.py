@@ -1,5 +1,8 @@
 """WFQ selection and timing from independently calculated finish tags."""
 
+from typing import Any
+
+import numpy as np
 import pytest
 import simpy
 
@@ -275,3 +278,21 @@ def test_weights_must_be_nonempty_finite_positive(weights):
 def test_link_rate_must_be_positive(rate):
     with pytest.raises(ValueError):
         WFQServer(simpy.Environment(), rate=rate, weights=[1])
+
+
+def test_numpy_sizes_weights_and_rate_give_the_same_departures_as_integers() -> None:
+    """Drawing sizes with rng.integers() must not overflow the exact tags."""
+    rng = np.random.default_rng(1)
+    sizes = rng.integers(64, 1501, 3000)
+    flows = rng.integers(0, 3, 3000).tolist()
+    departures = []
+    kinds: list[Any] = [int, np.int64]
+    for number in kinds:
+        env = simpy.Environment()
+        server = WFQServer(env, number(1_000_000_007), [number(w) for w in (3, 7, 11)])
+        server.out = sink = CaptureSink(env)
+        for i, (size, flow) in enumerate(zip(sizes, flows)):
+            arrive(env, server, i * 7e-6, packet(i, flow, number(size)))
+        env.run()
+        departures.append(sink.observed)
+    assert departures[0] == departures[1]
