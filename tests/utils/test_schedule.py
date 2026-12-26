@@ -3,11 +3,13 @@
 from collections.abc import Generator
 import math
 from random import Random
+from weakref import ref
 
 import pytest
 import simpy
 from simpy.events import NORMAL
 
+from ns.packet.packet import Packet
 from ns.utils.schedule import (
     ARRIVAL, SERVICE, TIMER, Origin, call_at, processed, seconds,
     serialization_ns, to_ns,
@@ -113,6 +115,53 @@ def test_simpy_queue_layout_and_step_contract() -> None:
     env.step()
     assert calls == [("expiry", 0.29)]
     assert event.processed and env.peek() == math.inf
+
+
+def test_calls_share_one_simpy_callback_but_keep_their_own_arguments() -> None:
+    env = simpy.Environment()
+    calls: list[str] = []
+    first = call_at(env, 1, calls.append, "first")
+    second = call_at(env, 1, calls.append, "second")
+    # A fresh closure for each hop would defeat the allocation saving.
+    assert first.callbacks[0] is second.callbacks[0]
+
+    env.run(until=seconds(1))
+    assert not calls and env.peek() == seconds(1)
+    env.run(until=first)
+    assert calls == ["first"]
+    env.run()
+    assert calls == ["first", "second"]
+    assert second.processed and env.peek() == math.inf
+
+
+def test_call_exception_reaches_run_and_leaves_other_calls_pending() -> None:
+    env = simpy.Environment()
+    calls: list[int] = []
+    error = ValueError("failed delivery")
+
+    def fail(exc: ValueError) -> None:
+        raise exc
+
+    call_at(env, 1, fail, error)
+    call_at(env, 2, calls.append, 2)
+    with pytest.raises(ValueError) as caught:
+        env.run()
+    assert caught.value is error
+    assert env.now == seconds(1) and env.peek() == seconds(2)
+    env.run()
+    assert calls == [2]
+
+
+def test_keeping_a_processed_call_does_not_keep_the_packet_alive() -> None:
+    env = simpy.Environment()
+    received = env.event()
+    packet = Packet(0, 100, 1)
+    receiver_ref, packet_ref = ref(received), ref(packet)
+    handle = call_at(env, 1, received.succeed, packet)
+    del received, packet
+    env.run()
+    assert handle.processed
+    assert receiver_ref() is None and packet_ref() is None
 
 
 def test_same_time_phases_include_user_processes_and_preserve_order() -> None:
