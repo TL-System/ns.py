@@ -1,0 +1,484 @@
+{
+  "protocol": "double_tree",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        4
+      ],
+      [
+        1,
+        4
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "hosts": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 32,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 100
+    },
+    "compute": [
+      {
+        "name": "start",
+        "hosts": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "duration_ns": 1
+      },
+      {
+        "name": "done",
+        "hosts": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "duration_ns": 1,
+        "after": "exchange"
+      }
+    ],
+    "collective": [
+      {
+        "name": "exchange",
+        "after": "start",
+        "collective_type": "TreeAllReduce",
+        "flow_type": "TCP",
+        "flow_count": 4,
+        "sources": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "tree_channels": 2,
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 1001,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          },
+          "tcp": {
+            "cc_algorithm": "TCPReno"
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "host": 2,
+      "egress_link": 2
+    },
+    {
+      "id": 3,
+      "host": 3,
+      "egress_link": 3
+    },
+    {
+      "id": 4,
+      "switch": 0,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 0,
+      "egress_link": 5,
+      "queue_id": 0
+    },
+    {
+      "id": 6,
+      "switch": 1,
+      "egress_link": 6,
+      "queue_id": 0
+    },
+    {
+      "id": 7,
+      "switch": 1,
+      "egress_link": 7,
+      "queue_id": 0
+    },
+    {
+      "id": 8,
+      "switch": 2,
+      "egress_link": 8,
+      "queue_id": 0
+    },
+    {
+      "id": 9,
+      "switch": 2,
+      "egress_link": 9,
+      "queue_id": 0
+    },
+    {
+      "id": 10,
+      "switch": 3,
+      "egress_link": 10,
+      "queue_id": 0
+    },
+    {
+      "id": 11,
+      "switch": 3,
+      "egress_link": 11,
+      "queue_id": 0
+    },
+    {
+      "id": 12,
+      "switch": 4,
+      "egress_link": 12,
+      "queue_id": 0
+    },
+    {
+      "id": 13,
+      "switch": 4,
+      "egress_link": 13,
+      "queue_id": 0
+    },
+    {
+      "id": 14,
+      "switch": 4,
+      "egress_link": 14,
+      "queue_id": 0
+    },
+    {
+      "id": 15,
+      "switch": 4,
+      "egress_link": 15,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 6,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 8,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 10,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 12,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 6,
+      "source_lp": 6,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 7,
+      "source_lp": 7,
+      "target_lp": 13,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 8,
+      "source_lp": 8,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 9,
+      "source_lp": 9,
+      "target_lp": 14,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 10,
+      "source_lp": 10,
+      "target_lp": 3,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 11,
+      "source_lp": 11,
+      "target_lp": 15,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 12,
+      "source_lp": 12,
+      "target_lp": 5,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 13,
+      "source_lp": 13,
+      "target_lp": 7,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 14,
+      "source_lp": 14,
+      "target_lp": 9,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 15,
+      "source_lp": 15,
+      "target_lp": 11,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "85f712cfd7fc5837034f5f875bbacf03eca72417a7e5dbd94f566f1206d33556",
+    "arrivals.csv": "da3b4c4800e12c8a761beb29d779110560d18d485cabea1632c8d1ee99084614",
+    "packets.csv": "d137217bd8b7d538860494e364e972c17147ff13bec7af8f167693f68ce39f9f"
+  },
+  "observed": {
+    "sourced_packets": 24,
+    "sourced_bytes": 6486,
+    "received_packets": 12,
+    "received_bytes": 6006,
+    "dropped_packets": 0,
+    "dropped_bytes": 0,
+    "stages": [
+      {
+        "start_ns": 1,
+        "source": 0,
+        "target": 1,
+        "flow_id": 3,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 1,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 1,
+        "source": 1,
+        "target": 2,
+        "flow_id": 0,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 1,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 1,
+        "source": 2,
+        "target": 1,
+        "flow_id": 5,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 3,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 1,
+        "source": 3,
+        "target": 2,
+        "flow_id": 2,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 3,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 2901,
+        "source": 2,
+        "target": 0,
+        "flow_id": 1,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 2,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 2906,
+        "source": 1,
+        "target": 3,
+        "flow_id": 4,
+        "stage_kind": "tcp",
+        "collective_phase": "reduce",
+        "step": 2,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 5301,
+        "source": 0,
+        "target": 2,
+        "flow_id": 6,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 2,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 5310,
+        "source": 3,
+        "target": 1,
+        "flow_id": 11,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 2,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 7741,
+        "source": 2,
+        "target": 3,
+        "flow_id": 7,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 1,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 7741,
+        "source": 2,
+        "target": 1,
+        "flow_id": 8,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 3,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 500,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 7754,
+        "source": 1,
+        "target": 2,
+        "flow_id": 9,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 1,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      },
+      {
+        "start_ns": 7754,
+        "source": 1,
+        "target": 0,
+        "flow_id": 10,
+        "stage_kind": "tcp",
+        "collective_phase": "broadcast",
+        "step": 3,
+        "channel": 1,
+        "chunk_offset_bytes": 500,
+        "chunk_bytes": 501,
+        "duration_ns": 0
+      }
+    ],
+    "completion_ns": [
+      10659,
+      11219,
+      11241,
+      10221
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+payload,flow,kind,size_bytes,route,hop,ecn_marked
+8,0,tcp_data,1000,0;3;7;4,4,0
+9,0,tcp_ack,40,1;5;6;2,4,0
+16,0,tcp_data,250,0;3;7;4,4,0
+17,0,tcp_ack,40,1;5;6;2,4,0

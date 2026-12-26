@@ -1,0 +1,440 @@
+{
+  "protocol": "roce_go_back_n",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        1
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 1,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 100,
+      "edge_attributes": [
+        {
+          "propagation_ns": 100,
+          "rate_bps": 4000000000
+        }
+      ]
+    },
+    "flow": [
+      {
+        "flow_type": "RoCE",
+        "graph": [
+          [
+            0,
+            1
+          ]
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 4000,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          },
+          "roce": {
+            "congestion_control": "none",
+            "retransmit_timeout_ns": 30000,
+            "ack_size_bytes": 64
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 5,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 3,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "4c84011fbce58d14326f85276eb918cfb8a09f6e9962dd2c8d36146d64680cd8",
+    "arrivals.csv": "7acee2cc787e79199a274537a8b70b54805b07ab63f49851a00f64ebda5416b7",
+    "packets.csv": "322b3bb5b8d97995a2f952243135dde1c0b9e4db5c7b1bc0a285425bc92dc214"
+  },
+  "observed": {
+    "sourced_packets": 11,
+    "sourced_bytes": 6320,
+    "received_packets": 5,
+    "received_bytes": 5000,
+    "dropped_packets": 1,
+    "dropped_bytes": 1000,
+    "packets": [
+      {
+        "payload": 6,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 0,
+        "sent_time_ns": 0,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          1000,
+          3100,
+          4200
+        ],
+        "arrivals_ns": [
+          1100,
+          3200,
+          4300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 12,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 1000,
+        "sent_time_ns": 1000,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          2000,
+          5100,
+          6200
+        ],
+        "arrivals_ns": [
+          2100,
+          5200,
+          6300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 18,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 2000,
+        "sent_time_ns": 2000,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          3000
+        ],
+        "arrivals_ns": [
+          3100
+        ],
+        "disposition": "dropped"
+      },
+      {
+        "payload": 24,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 3000,
+        "sent_time_ns": 3000,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          4000,
+          7100,
+          8200
+        ],
+        "arrivals_ns": [
+          4100,
+          7200,
+          8300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 1,
+        "flow": 0,
+        "kind": "roce_ack",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "acknowledgment": 1000,
+        "echoed_sent_time_ns": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          4364,
+          4592,
+          4756
+        ],
+        "arrivals_ns": [
+          4464,
+          4692,
+          4856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 7,
+        "flow": 0,
+        "kind": "roce_ack",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "acknowledgment": 2000,
+        "echoed_sent_time_ns": 1000,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          6364,
+          6592,
+          6756
+        ],
+        "arrivals_ns": [
+          6464,
+          6692,
+          6856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 13,
+        "flow": 0,
+        "kind": "roce_nack",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "acknowledgment": 2000,
+        "echoed_sent_time_ns": 3000,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          8364,
+          8592,
+          8756
+        ],
+        "arrivals_ns": [
+          8464,
+          8692,
+          8856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 30,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 2000,
+        "sent_time_ns": 8856,
+        "retransmission": true,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          9856,
+          11956,
+          13056
+        ],
+        "arrivals_ns": [
+          9956,
+          12056,
+          13156
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 36,
+        "flow": 0,
+        "kind": "roce_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "psn": 3000,
+        "sent_time_ns": 9856,
+        "retransmission": true,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          10856,
+          13956,
+          15056
+        ],
+        "arrivals_ns": [
+          10956,
+          14056,
+          15156
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 19,
+        "flow": 0,
+        "kind": "roce_ack",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "acknowledgment": 3000,
+        "echoed_sent_time_ns": 8856,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          13220,
+          13448,
+          13612
+        ],
+        "arrivals_ns": [
+          13320,
+          13548,
+          13712
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 25,
+        "flow": 0,
+        "kind": "roce_ack",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "acknowledgment": 4000,
+        "echoed_sent_time_ns": 9856,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          15220,
+          15448,
+          15612
+        ],
+        "arrivals_ns": [
+          15320,
+          15548,
+          15712
+        ],
+        "disposition": "feedback"
+      }
+    ],
+    "last_ack_ns": [
+      15712
+    ]
+  }
+}
