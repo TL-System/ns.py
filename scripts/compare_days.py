@@ -17,10 +17,12 @@ from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
-from ns.flow.flow import Flow as TCPFlow
+from ns.flow.flow import Flow as Stream
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.packet import Packet
+from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_sink import RoCESink
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
@@ -43,12 +45,26 @@ type Cable = tuple[Endpoint, Endpoint]
 
 
 class Transport(IntEnum):
-    """Final tie breaker in the Days traffic key."""
+    """Order of transports in the Days traffic key."""
 
     CONSTANT = 0
     RENO = 1
     CUBIC = 2
     DCTCP = 3
+    ROCE = 4
+
+
+class RoCE(NamedTuple):
+    """Fixed-rate Go-back-N settings, in Days' RoceTrafficKey order."""
+
+    feedback_priority: int
+    retransmit_timeout_ns: int
+    ack_every_packets: int = 1
+    nack_interval_ns: int = 500_000
+    duplicate_ack: bool = True
+    ack_size_bytes: int = 64
+    window_bytes: int = 0
+    variable_window: bool = False
 
 
 class Flow(NamedTuple):
@@ -62,6 +78,7 @@ class Flow(NamedTuple):
     packet_size: int
     termination: tuple[str, int]
     transport: Transport
+    roce: RoCE | None = None
 
 
 class Counts(NamedTuple):
@@ -77,9 +94,34 @@ def constant(dist: Table) -> float:
     return dist["low"]
 
 
+def roce_key(traffic: Table, priority: int) -> RoCE:
+    """A controller-free queue pair paces at the host's line rate."""
+    if "duration" in traffic or traffic.get("size", 0) <= 0:
+        raise ValueError("RoCE requires a positive byte size.")
+    if {"tcp", "dcqcn", "swift", "hpcc"} & traffic.keys():
+        raise ValueError("Fixed-rate RoCE takes no controller table.")
+    options = traffic.get("roce", {}).copy()
+    if "retransmit_timeout_ns" not in options:
+        raise ValueError("RoCE needs retransmit_timeout_ns, or 0 for no timer.")
+    if options.pop("congestion_control", "dcqcn") != "none":
+        raise ValueError('Only RoCE with congestion_control = "none" is supported.')
+    if options.pop("recovery", "go_back_n") != "go_back_n":
+        raise ValueError('Only RoCE recovery = "go_back_n" is supported.')
+    if {"reorder_packets", "retry_limit"} & options.keys():
+        raise ValueError("reorder_packets and retry_limit require selective recovery.")
+    feedback = options.pop("feedback_priority", priority)
+    if not 0 <= feedback <= 7:
+        raise ValueError("feedback_priority must be between 0 and 7.")
+    if unknown := options.keys() - RoCE._fields:
+        raise ValueError(f"Unknown RoCE option {min(unknown)!r}.")
+    return RoCE(feedback, **options)
+
+
 def flow_key(flow: Table) -> Flow:
     ((src, dst),) = flow["graph"]
     traffic = flow["traffic"]
+    priority = flow.get("priority", 0)
+    roce = None
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
@@ -96,11 +138,15 @@ def flow_key(flow: Table) -> Flow:
         if name not in ("RENO", "CUBIC", "DCTCP"):
             raise ValueError(f"Unsupported TCP congestion control {name!r}.")
         transport = Transport[name]
+    elif flow["flow_type"] == "RoCE":
+        interval = 0
+        transport = Transport.ROCE
+        roce = roce_key(traffic, priority)
     else:
-        raise ValueError("Only PacketDistribution and TCP flows are supported.")
+        raise ValueError("Only PacketDistribution, TCP and RoCE flows are supported.")
     return Flow(
-        src, dst, flow.get("priority", 0), to_ns(traffic.get("initial_delay", 0)),
-        interval, int(constant(traffic["pkt_size_dist"])), bound, transport,
+        src, dst, priority, to_ns(traffic.get("initial_delay", 0)),
+        interval, int(constant(traffic["pkt_size_dist"])), bound, transport, roce,
     )
 
 
@@ -137,7 +183,10 @@ def pause_policy(policy: Table, flows: list[Flow], delays: list[float]) -> PFC:
     """The priority comes from the flow, independently of its scheduling class."""
     def priority(packet: Packet) -> int:
         assert isinstance(packet.flow_id, int)
-        return flows[packet.flow_id].priority
+        flow = flows[packet.flow_id]
+        if flow.roce is not None and packet.is_roce_control:
+            return flow.roce.feedback_priority
+        return flow.priority
 
     xoff = list(policy["xoff"])
     for i, quanta in enumerate(policy.get("pause_quanta", [])):
@@ -287,6 +336,26 @@ def simulate(scenario: Table, output: Path) -> Counts:
         kind, limit = flow.termination
         if flow.transport != Transport.CONSTANT:
             reverse = connect(fid, path[::-1], feedback=True)
+            stream = Stream(
+                fid, flow.source, flow.target, size=limit, start_time=seconds(flow.start_ns)
+            )
+            if flow.roce is not None:
+                pair = flow.roce
+                receiver = RoCESink(
+                    env, host=destination, size=limit,
+                    ack_every_packets=pair.ack_every_packets,
+                    nack_interval=seconds(pair.nack_interval_ns),
+                    duplicate_ack=pair.duplicate_ack, ack_size=pair.ack_size_bytes,
+                    rec_arrivals=False, rec_waits=False,
+                )
+                roce = RoCEPacketGenerator(
+                    env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
+                    rto=seconds(pair.retransmit_timeout_ns), window=pair.window_bytes,
+                    variable_window=pair.variable_window, priority=flow.priority,
+                )
+                roce.on_frame = rec.source(route=route).put
+                receiver.out = rec.source(destination.tx, route=reverse)
+                continue
             mss = flow.packet_size
             if flow.transport == Transport.CUBIC:
                 cc = TCPCubic(mss=mss, cwnd=mss)
@@ -294,9 +363,6 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 cc = DCTCP(mss=mss)
             else:
                 cc = TCPReno(mss=mss, cwnd=2 * mss)
-            stream = TCPFlow(
-                fid, flow.source, flow.target, size=limit, start_time=seconds(flow.start_ns)
-            )
             tcp = TCPPacketGenerator(env, stream, cc, host=sender)
             sink = TCPSink(env, rec_arrivals=False, rec_waits=False, host=destination)
             destination.receivers[fid] = sink

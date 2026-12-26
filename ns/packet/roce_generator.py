@@ -1,6 +1,6 @@
 """Go-back-N with one pacing tick and one retransmission timer per sender."""
 
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 
 import simpy
 
@@ -61,6 +61,7 @@ class RoCEPacketGenerator:
         self.rto_ns, self.window = to_ns(rto), window
         self.priority = flow.fid if priority is None else priority
         self.action = env.event()
+        self.on_frame: Callable[[Packet], None] | None = None
         self.snd_una = 0        # First unacknowledged byte.
         self.next_psn = 0       # Next byte to send, possibly a retry.
         self.bytes_emitted = 0  # First byte never sent.
@@ -127,6 +128,8 @@ class RoCEPacketGenerator:
         self._decide(end_ns)
         if idle:
             self._restart()
+        if self.on_frame is not None:
+            self.on_frame(packet)
         return packet
 
     def _restart(self) -> None:

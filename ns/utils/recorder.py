@@ -73,9 +73,9 @@ class Recorder:
         return record
 
     def source(
-        self, out: Any, *, route: Sequence[int], kind: str | None = None,
+        self, out: Any = None, *, route: Sequence[int], kind: str | None = None,
     ) -> Tap:
-        """Observe the complete path before the packet enters the host queue."""
+        """Record a route at creation. Omit out for a card-built frame."""
         assign_uid = getattr(out, "assign_uid", None)
 
         def put(packet: Packet, **kwargs: Any) -> Any:
@@ -88,7 +88,8 @@ class Recorder:
             if kind is not None:
                 record.kind = kind
             record.route = list(route)
-            return out.put(packet, **kwargs)
+            if out is not None:
+                return out.put(packet, **kwargs)
 
         return Tap(put)
 
