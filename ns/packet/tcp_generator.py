@@ -16,6 +16,7 @@ import simpy
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
+from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.utils.schedule import NS_PER_SECOND, ScheduledEvent, call_at, seconds, to_ns
 from ns.utils.timer import Timer
@@ -49,7 +50,7 @@ class _Sender(ABC):
 
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: Any,
-        element_id: Hashable | None, debug: bool,
+        element_id: Hashable | None, debug: bool, host: Host | None,
     ) -> None:
         self.env = env
         self.flow = flow
@@ -57,6 +58,15 @@ class _Sender(ABC):
         self.element_id = element_id
         self.debug = debug
         self.out: Any = None
+        self.origin = host.origin if host is not None else None
+        self._ack_id = flow.fid if host is not None else flow.fid + 10000
+        self._first_uid: int | None = None
+        if host is not None:
+            host.senders[flow.fid] = self
+            self.out = host.tx
+            # Days reserves the first attempt in flow order, before any starts.
+            if flow.size != 0:
+                self._first_uid = host.next_packet_id()
         self.next_seq = 0       # SND.NXT: next new byte to transmit
         self.send_buffer = 0    # application byte frontier (sent or waiting)
         self.last_ack = 0       # SND.UNA: oldest unacknowledged byte
@@ -120,7 +130,8 @@ class _Sender(ABC):
         """Wait for start, a write or pacing. ACKs can still request retries."""
         self._waiting = True
         if self._finish_ns is None or when < self._finish_ns:
-            call_at(self.env, when, self._wake, None)
+            key = self.origin.draw() if self.origin is not None else None
+            call_at(self.env, when, self._wake, None, key=key)
 
     def _wake(self, _: None) -> None:
         self._waiting = False
@@ -179,7 +190,9 @@ class _Sender(ABC):
 
         oldest = self.last_ack
         if self._timer is None:
-            self._timer = Timer(self.env, oldest, self.timeout_callback, self.rto)
+            self._timer = Timer(
+                self.env, oldest, self.timeout_callback, self.rto, origin=self.origin
+            )
         else:
             self._timer.timer_id = oldest
             self._timer.restart(self.rto)
@@ -206,11 +219,14 @@ class TCPPacketGenerator(_Sender):
     to be acknowledged or retransmitted. An omitted finish time is unbounded.
     The maximum data segment size follows ``cc.mss`` (512 for older controllers
     without that attribute). Public sequence/window fields are measured in bytes.
+    An optional host registers the sender by flow ID, supplies the transmit
+    queue and orders timers. Pair it with a TCPSink on the destination host.
     """
 
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: Any,
         element_id: Hashable | None = None, debug: bool = False,
+        *, host: Host | None = None,
     ) -> None:
         self.mss = getattr(cc, "mss", 512)
         if isinstance(self.mss, bool) or not isinstance(self.mss, int) or self.mss <= 0:
@@ -221,7 +237,7 @@ class TCPPacketGenerator(_Sender):
         ):
             raise ValueError("TCP flow size must be a nonnegative integer byte count.")
 
-        super().__init__(env, flow, cc, element_id, debug)
+        super().__init__(env, flow, cc, element_id, debug, host)
         self._cubic = isinstance(cc, TCPCubic)
         self._dctcp = cc if isinstance(cc, DCTCP) else None
         self.in_fast_recovery = False
@@ -267,6 +283,7 @@ class TCPPacketGenerator(_Sender):
         """Register the whole send transition before synchronous downstream put."""
         state = SegmentState(self.next_seq, packet_size, now, now)
         packet = self._build_packet(state)
+        packet.uid, self._first_uid = self._first_uid, None
         self.segment_state[state.seq] = state
         self.sent_packets[state.seq] = packet
         self.next_seq += packet_size
@@ -384,7 +401,7 @@ class TCPPacketGenerator(_Sender):
         """Accept only this flow's cumulative ACKs within transmitted bytes."""
         sequence = ack.ack
         if (
-            ack.flow_id != self.flow.fid + 10000
+            ack.flow_id != self._ack_id
             or not isinstance(sequence, int)
             or isinstance(sequence, bool)
             or sequence < self.last_ack

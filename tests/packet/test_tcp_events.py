@@ -5,6 +5,7 @@ import pytest
 import simpy
 
 from ns.flow.flow import AppType, Flow
+from ns.host.host import Host
 from ns.packet.bbr_generator import BBRPacketGenerator
 from ns.packet.packet import Packet
 from ns.packet.tcp_generator import TCPPacketGenerator
@@ -58,6 +59,20 @@ def test_last_send_completes_action_before_the_last_ack(sender_type: type[Sender
     env.run()
     assert sender.last_ack == 1200
     assert env.now < 5
+
+
+def test_sender_and_sink_share_host_queues(sender_type: type[Sender]) -> None:
+    env = simpy.Environment()
+    a, b = Host(env, 8e9), Host(env, 8e9)
+    a.out, b.out = b, a
+    flow = Flow(5, "a", "b", size=600)
+    sender = sender_type(env, flow, DummyCC(cwnd=512), host=a, debug=False)
+    b.receivers[5] = sink = TCPSink(env, host=b)
+    env.run(until=sender.action)
+    assert sender.timer is not None and sender.timer.origin is a.origin
+    env.run()
+    assert sender.last_ack == sink.bytes_delivered == 600
+    assert a.next_packet_id() == b.next_packet_id() == 2
 
 
 def test_finish_can_be_awaited_while_blocked(sender_type: type[Sender]) -> None:

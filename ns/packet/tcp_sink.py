@@ -7,6 +7,7 @@ from typing import Any
 
 import simpy
 
+from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 
@@ -21,6 +22,8 @@ class TCPSink(PacketSink):
     contiguous application prefix. No receive-window or delayed-ACK model is used.
     Days echoes each packet's CE on its immediate ACK, including duplicates
     and out-of-order arrivals. ACKs themselves are never ECN-capable.
+    With a host, put this sink in ``host.receivers[fid]``. ACKs join its
+    transmit queue under the data flow ID. Standalone ACKs use fid + 10000.
     """
 
     def __init__(
@@ -32,6 +35,8 @@ class TCPSink(PacketSink):
         rec_flow_ids: bool = True,
         debug: bool = False,
         element_id: int = 0,
+        *,
+        host: Host | None = None,
     ) -> None:
         super().__init__(
             env, rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids, debug
@@ -39,7 +44,8 @@ class TCPSink(PacketSink):
         self.recv_buffer = []
         # RCV.NXT is the first missing byte, also the application-delivery frontier.
         self.next_seq_expected = 0
-        self.out: Any = None
+        self.out: Any = host.tx if host is not None else None
+        self._ack_offset = 0 if host is not None else 10000
         self.ele_id = element_id
 
     @property
@@ -85,7 +91,7 @@ class TCPSink(PacketSink):
             packet.time,
             size=40,  # default size of the ack packet
             packet_id=packet.packet_id,
-            flow_id=packet.flow_id + 10000,
+            flow_id=packet.flow_id + self._ack_offset,
         )
 
         acknowledgment.ack = self.next_seq_expected

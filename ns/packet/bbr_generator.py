@@ -8,6 +8,7 @@ from typing import Any
 import simpy
 
 from ns.flow.flow import AppType, Flow
+from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.rate_sample import Connection, RateSample
 from ns.packet.tcp_generator import SegmentState as TCPSegment
@@ -40,12 +41,15 @@ class BBRPacketGenerator(_Sender):
     Sizes, sequences and windows count bytes; BBR's pacing rate is bytes/second.
     ``finish_time`` is an exclusive deadline for new data. Already emitted bytes
     remain reliable after that deadline; ``None`` imposes no deadline.
+    An optional host registers the sender by flow ID, supplies the transmit
+    queue and orders timers. Pair it with a TCPSink on the destination host.
     """
 
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: Any,
         element_id: Hashable | None = None, rtt_estimate: float = 0.14,
         granularity: float = 0.001, debug: bool = True,
+        *, host: Host | None = None,
     ) -> None:
         self.granularity = granularity
         cc.rs = RateSample()
@@ -57,7 +61,7 @@ class BBRPacketGenerator(_Sender):
             raise ValueError("rtt_estimate must be finite and positive")
         if not math.isfinite(granularity) or granularity <= 0:
             raise ValueError("granularity must be finite and positive")
-        super().__init__(env, flow, cc, element_id, debug)
+        super().__init__(env, flow, cc, element_id, debug, host)
         self.max_ack = 0
         self._departure_ns = to_ns(cc.next_departure_time)
         self.rtt_estimate = rtt_estimate
@@ -119,6 +123,7 @@ class BBRPacketGenerator(_Sender):
             tx_in_flight=self.packet_in_flight + packet_size,
         )
         packet = self._build_packet(state)
+        packet.uid, self._first_uid = self._first_uid, None
         self._check_application_limited(
             self.next_seq + packet_size, self.packet_in_flight + packet_size,
         )
@@ -246,7 +251,7 @@ class BBRPacketGenerator(_Sender):
     def put(self, ack: Packet) -> None:
         """Consume valid cumulative ACK bytes; ignore stale or unrelated ACKs."""
         frontier = ack.ack
-        if (ack.flow_id != self.flow.fid + 10000
+        if (ack.flow_id != self._ack_id
                 or isinstance(frontier, bool) or not isinstance(frontier, int)
                 or frontier < self.last_ack or frontier > self.next_seq
                 or not self.sent_packets):
