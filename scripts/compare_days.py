@@ -123,7 +123,7 @@ def flow_key(flow: Table) -> Flow:
     ((src, dst),) = flow["graph"]
     traffic = flow["traffic"]
     priority = flow.get("priority", 0)
-    roce = None
+    roce = roce_key(traffic, priority) if flow["flow_type"] == "RoCE" else None
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
@@ -140,10 +140,9 @@ def flow_key(flow: Table) -> Flow:
         if name not in ("RENO", "CUBIC", "DCTCP"):
             raise ValueError(f"Unsupported TCP congestion control {name!r}.")
         transport = Transport[name]
-    elif flow["flow_type"] == "RoCE":
+    elif roce is not None:
         interval = 0
         transport = Transport.ROCE
-        roce = roce_key(traffic, priority)
     else:
         raise ValueError("Only PacketDistribution, TCP and RoCE flows are supported.")
     return Flow(

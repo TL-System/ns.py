@@ -95,6 +95,13 @@ def test_nack_only_recovery_requires_an_explicit_zero_timeout(tmp_path: Path) ->
         simulate(scenario, tmp_path)
 
 
+def test_roce_requires_a_byte_size_even_without_a_duration(tmp_path: Path) -> None:
+    scenario = tomllib.loads(line() + pair(""))
+    del scenario["flow"][0]["traffic"]["size"]
+    with pytest.raises(ValueError, match="size"):
+        simulate(scenario, tmp_path)
+
+
 def test_separate_feedback_priority_does_not_hide_invalid_data_priority(
     tmp_path: Path,
 ) -> None:
