@@ -17,6 +17,7 @@ from ns.scheduler.base import (
     FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_order, class_values,
 )
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.pfc import PFC
 from ns.utils.schedule import Origin
 
 
@@ -44,10 +45,11 @@ class DRRServer(Scheduler):
         waiting_limit: int | None = None,
         *,
         ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn,
+            origin, waiting_limit, ecn, pfc,
         )
         if not isfinite(mtu_bytes) or mtu_bytes <= 0:
             raise ValueError("mtu_bytes must be finite and positive.")
@@ -78,32 +80,51 @@ class DRRServer(Scheduler):
             insort(self._active, self._rank[class_id])
         queue.append(packet)
 
-    def _dequeue(self) -> QueuedPacket:
-        if self.total_packets() == 1:
+    def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
+        if self.total_packets() == 1 and not self._paused and not peek:
             # The only head must win, and draining it erases any new credit.
             self._cursor = self._active.pop()
             key = self._order[self._cursor]
             self.deficit[key] = 0
             return key, self.downstream_stores[key].popleft()
 
-        pos = bisect_left(self._active, self._cursor)
+        active = self._active
+        positions: dict[int, int] = {}
+        if self._paused:
+            # Paused priorities neither compete nor earn new grants.
+            for rank in active:
+                key = self._order[rank]
+                index = self._head(key, self.downstream_stores[key])
+                if index is not None:
+                    positions[rank] = index
+            if not positions:
+                return None
+            active = list(positions)
+
+        deficit = self.deficit.copy() if peek else self.deficit
+        pos = bisect_left(active, self._cursor)
         while True:
-            if pos == len(self._active):
+            if pos == len(active):
                 # Wrap and grant bytes to every head that needs more credit.
-                for rank in self._active:
+                for rank in active:
                     key = self._order[rank]
-                    if self.downstream_stores[key][0].size > self.deficit[key]:
-                        self.deficit[key] += self.quantum[key]
+                    queue = self.downstream_stores[key]
+                    if queue[positions.get(rank, 0)].size > deficit[key]:
+                        deficit[key] += self.quantum[key]
                 pos = 0
 
-            self._cursor = self._active[pos]
-            key = self._order[self._cursor]
+            rank = active[pos]
+            key = self._order[rank]
             queue = self.downstream_stores[key]
-            if queue[0].size <= self.deficit[key]:
-                packet = queue.popleft()
-                self.deficit[key] -= packet.size
-                if not queue:
-                    self.deficit[key] = 0
-                    self._active.pop(pos)
+            index = positions.get(rank, 0)
+            packet = queue[index]
+            if packet.size <= deficit[key]:
+                if not peek:
+                    self._cursor = rank
+                    del queue[index]
+                    deficit[key] -= packet.size
+                    if not queue:
+                        deficit[key] = 0
+                        self._active.remove(rank)
                 return key, packet
             pos += 1

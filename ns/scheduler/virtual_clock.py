@@ -1,13 +1,14 @@
 """VirtualClock, L. Zhang, ACM Transactions on Computer Systems (1991), §3.1."""
 
 from collections.abc import Hashable
-from heapq import heappop, heappush
+from heapq import heappush
 
 import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import Classifier, QueuedPacket, Scheduler, by_flow, class_values
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.pfc import PFC
 from ns.utils.schedule import Origin, seconds
 
 
@@ -34,10 +35,11 @@ class VirtualClockServer(Scheduler):
         waiting_limit: int | None = None,
         *,
         ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn,
+            origin, waiting_limit, ecn, pfc,
         )
         self.vticks = class_values(vticks, "vticks")
         self.aux_vc = dict.fromkeys(self.vticks, 0.0)
@@ -55,5 +57,5 @@ class VirtualClockServer(Scheduler):
         self.aux_vc[class_id] = tag
         heappush(self._queue, (tag, self.packets_received, (class_id, packet)))
 
-    def _dequeue(self) -> QueuedPacket:
-        return heappop(self._queue)[2]
+    def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
+        return self._from_heap(self._queue, peek)

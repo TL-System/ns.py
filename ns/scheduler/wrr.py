@@ -13,6 +13,7 @@ from ns.scheduler.base import (
     FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_order, class_values,
 )
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.pfc import PFC
 from ns.utils.schedule import Origin
 
 
@@ -36,10 +37,11 @@ class WRRServer(Scheduler):
         waiting_limit: int | None = None,
         *,
         ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn,
+            origin, waiting_limit, ecn, pfc,
         )
         self.weights = class_values(weights, "weights")
         if any(not weight.is_integer() for weight in self.weights.values()):
@@ -52,12 +54,21 @@ class WRRServer(Scheduler):
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
         self.downstream_stores[class_id].append(packet)
 
-    def _dequeue(self) -> QueuedPacket:
-        while True:
-            key = self._order[self._cursor]
+    def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
+        cursor, sent = self._cursor, self._sent
+        # An exhausted visit can wrap back to the same class. An entirely
+        # paused queue must stop instead of scanning indefinitely.
+        for _ in range(len(self._order) + 1):
+            key = self._order[cursor]
             queue = self.downstream_stores[key]
-            if queue and self._sent < self.weights[key]:
-                self._sent += 1
-                return key, queue.popleft()
-            self._sent = 0
-            self._cursor = (self._cursor + 1) % len(self._order)
+            if queue and sent < self.weights[key]:
+                index = self._head(key, queue) if self._paused else 0
+                if index is not None:
+                    packet = queue[index]
+                    if not peek:
+                        self._cursor, self._sent = cursor, sent + 1
+                        del queue[index]
+                    return key, packet
+            sent = 0
+            cursor = (cursor + 1) % len(self._order)
+        return None

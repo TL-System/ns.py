@@ -10,6 +10,7 @@ from ns.scheduler.base import (
     FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_values,
 )
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.pfc import PFC
 from ns.utils.schedule import Origin
 
 
@@ -33,10 +34,11 @@ class SPServer(Scheduler):
         waiting_limit: int | None = None,
         *,
         ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn,
+            origin, waiting_limit, ecn, pfc,
         )
         self.element_id = uuid.uuid1()
         self.prio = class_values(priorities, "priorities", positive=False)
@@ -48,8 +50,10 @@ class SPServer(Scheduler):
         packet.prio[self.element_id] = priority
         self.downstream_stores[priority].append((class_id, packet))
 
-    def _dequeue(self) -> QueuedPacket:
+    def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
         for queue in self.downstream_stores.values():
             if queue:
-                return queue.popleft()
-        raise RuntimeError("No waiting packet.")
+                winner = self._from_fifo(queue, peek)
+                if winner is not None:
+                    return winner
+        return None

@@ -1,7 +1,9 @@
 """Nonpreemptive service shared by the packet schedulers."""
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Hashable
+from fractions import Fraction
+from heapq import heapify, heappop
 from math import isfinite
 from typing import Any
 
@@ -9,6 +11,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
@@ -71,7 +74,8 @@ class Scheduler:
     def __init__(
         self, env: simpy.Environment, rate: float, flow_classes: Classifier,
         zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
-        origin: Origin | None, waiting_limit: int | None, ecn: ECNRamp | None = None,
+        origin: Origin | None, waiting_limit: int | None,
+        ecn: ECNRamp | None = None, pfc: PFC | None = None,
     ) -> None:
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
@@ -85,6 +89,10 @@ class Scheduler:
         self.origin = origin if origin is not None else Origin()
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
         self.ecn = ecn
+        self.pfc = pfc
+        self._paused: Counter[Hashable] = Counter()
+        self._priorities: dict[Packet, Hashable] = {}
+        self._monitors: dict[tuple[object, Hashable], PFCMonitor | None] = {}
         self.debug = debug
         self.out: Any = None
         self.packets_received = 0
@@ -94,7 +102,7 @@ class Scheduler:
         self.flow_queue_count: defaultdict[Hashable, int] = defaultdict(int)
         self.byte_sizes: defaultdict[Hashable, float] = defaultdict(int)
         self._waiting = Occupancy()
-        self._busy = False
+        self._choice: ScheduledEvent | None = None
         self._admitted = processed(env)
 
         self.zero_buffer = zero_buffer
@@ -126,9 +134,59 @@ class Scheduler:
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
         raise NotImplementedError
 
-    def _dequeue(self) -> QueuedPacket:
-        """Return the class chosen at admission and the packet to serve."""
+    def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
+        """Choose among unpaused packets. A preview changes no state."""
         raise NotImplementedError
+
+    def pause(self, cls: Hashable) -> None:
+        """Block the next transmission of this priority, leaving service alone."""
+        self._paused[cls] += 1
+        if self._choice is not None and self._dequeue(peek=True) is None:
+            self._choice.cancel()
+            self._choice = None
+
+    def resume(self, cls: Hashable) -> None:
+        """Release one receiver's hold, waking only on the last release."""
+        if self._paused[cls] > 1:
+            self._paused[cls] -= 1
+        elif self._paused.pop(cls, 0) and self._waiting.packets:
+            self._schedule_choice(to_ns(self.env.now))
+
+    def _open(self, class_id: Hashable, packet: Packet) -> bool:
+        return self._priorities.get(packet, class_id) not in self._paused
+
+    def _from_fifo(
+        self, queue: deque[QueuedPacket], peek: bool,
+    ) -> QueuedPacket | None:
+        if not self._paused:
+            return queue[0] if peek else queue.popleft()
+        for i, item in enumerate(queue):
+            if self._open(*item):
+                if not peek:
+                    del queue[i]
+                return item
+        return None
+
+    def _from_heap[T: (float, Fraction)](
+        self, queue: list[tuple[T, int, QueuedPacket]], peek: bool,
+    ) -> QueuedPacket | None:
+        if not self._paused or self._open(*queue[0][2]):
+            return queue[0][2] if peek else heappop(queue)[2]
+        # A paused head stays in the heap with its original tag and tie order.
+        winner = min((row for row in queue if self._open(*row[2])), default=None)
+        if winner is None:
+            return None
+        if not peek:
+            queue.remove(winner)
+            heapify(queue)
+        return winner[2]
+
+    def _head(self, key: Hashable, queue: deque[Packet]) -> int | None:
+        """First eligible packet within one round-robin scheduling class."""
+        for index, packet in enumerate(queue):
+            if self._open(key, packet):
+                return index
+        return None
 
     def put(
         self, packet: Packet,
@@ -140,7 +198,18 @@ class Scheduler:
             raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
         class_id = self.flow_classes(packet)
-        if self.ecn is None:
+        monitor = None
+        priority = class_id
+        if self.pfc is not None:
+            if self.pfc.priority is not None:
+                priority = self.pfc.priority(packet)
+            link = getattr(packet, "upstream", None), priority
+            if link not in self._monitors:
+                self._monitors[link] = self.pfc.monitor(*link)
+            monitor = self._monitors[link]
+        if monitor is not None and monitor.waiting + packet.size > monitor.capacity:
+            full = True
+        elif self.ecn is None:
             limit = self.waiting_limit
             full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
         else:
@@ -167,21 +236,31 @@ class Scheduler:
         self.flow_queue_count[class_id] += 1
         self.byte_sizes[class_id] += packet.size
         self._waiting.admit(packet.size)
+        if self.pfc is not None:
+            self._priorities[packet] = priority
+            if monitor is not None:
+                monitor.change(packet.size, now, self.origin)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
-        if not self._busy:
-            self._busy = True
+        if self.current_packet is None and priority not in self._paused:
             self._schedule_choice(now)
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
-        event = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
-        event.callbacks.append(self._choose)
+        if self._choice is not None or self.current_packet is not None:
+            return
+        if self._paused and self._dequeue(peek=True) is None:
+            return
+        self._choice = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
+        self._choice.callbacks.append(self._choose)
 
     def _choose(self, event: ScheduledEvent) -> None:
         """Start service only after all arrivals and timers of this instant."""
         now = event.time_ns
-        class_id, packet = self._dequeue()
+        self._choice = None
+        winner = self._dequeue()
+        assert winner is not None
+        class_id, packet = winner
         self.current_packet = packet
         self.current_class = class_id
         self.flow_queue_count[class_id] -= 1
@@ -190,6 +269,11 @@ class Scheduler:
         else:
             self.byte_sizes[class_id] = 0
         self._waiting.depart(packet.size, now)
+        if self.pfc is not None:
+            priority = self._priorities.pop(packet)
+            monitor = self._monitors[getattr(packet, "upstream", None), priority]
+            if monitor is not None:
+                monitor.change(-packet.size, now, self.origin)
         if self.debug:
             print(
                 f"At {self.env.now} started packet {packet.packet_id} "
@@ -206,6 +290,7 @@ class Scheduler:
         assert packet is not None
         self.current_packet = None
         self.current_class = None
+        setattr(packet, "upstream", self)
         if self.zero_downstream_buffer:
             self.out.put(
                 packet, upstream_update=self.update,
@@ -215,11 +300,9 @@ class Scheduler:
             self.update(packet)
             self.out.put(packet)
 
-        # Stay busy through callbacks so reentrant puts cannot wake us twice.
+        # A reentrant put may have already requested this choice.
         if self._waiting.packets:
             self._schedule_choice(event.time_ns)
-        else:
-            self._busy = False
 
     def update(self, packet: Packet) -> None:
         """Propagate a downstream release once, in actual service order."""
