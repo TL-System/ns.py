@@ -1,11 +1,13 @@
 """Check switch fabrics and their explicit host attachments."""
 
 from collections import Counter
+from itertools import combinations, product
+from math import comb
 
 import networkx as nx
 import pytest
 
-from ns.topos import leaf_spine, rail
+from ns.topos import dragonfly, leaf_spine, rail, torus
 
 
 def check_counts(graph: nx.Graph, switches: int, hosts: int, links: int) -> None:
@@ -89,3 +91,57 @@ def test_rail_requires_whole_servers_and_segments(
 ) -> None:
     with pytest.raises(ValueError, match=reason):
         rail.build(*args)
+
+
+@pytest.mark.parametrize("dim", [1, 2, 3])
+@pytest.mark.parametrize("n", [1, 2, 3, 5])
+def test_torus_cables_and_wraparound(dim: int, n: int) -> None:
+    graph = torus.build(dim, n)
+    routers = n**dim
+    check_counts(graph, routers, routers, dim * routers + routers)
+    distances = nx.single_source_shortest_path_length(graph, 0)
+    for switch, point in enumerate(product(range(n), repeat=dim)):
+        assert graph.nodes[switch]["type"] == "switch"
+        assert graph.degree[switch] == 2 * dim + 1
+        assert distances[switch] == sum(min(i, n - i) for i in point)
+        if n == 1:
+            assert graph.number_of_edges(switch, switch) == dim
+        if n == 2:
+            for axis in range(dim):
+                assert graph.number_of_edges(switch, switch ^ (1 << axis)) == 2
+
+
+@pytest.mark.parametrize("dim,n", [(0, 3), (4, 3), (2, 0), (3, -1)])
+def test_torus_requires_supported_dimensions(dim: int, n: int) -> None:
+    with pytest.raises(ValueError, match="dim|positive"):
+        torus.build(dim, n)
+
+
+@pytest.mark.parametrize("a,h,p", [(2, 1, 1), (3, 2, 4), (4, 2, 2)])
+def test_dragonfly_router_ports_and_group_pairs(a: int, h: int, p: int) -> None:
+    # Kim et al. (ISCA 2008), section 3.1. The last case is their Figure 5.
+    graph = dragonfly.build(a, h, p)
+    groups = a * h + 1
+    routers = groups * a
+    hosts = routers * p
+    links = groups * comb(a, 2) + comb(groups, 2) + hosts
+    check_counts(graph, routers, hosts, links)
+
+    pairs = Counter()
+    for router, data in graph.nodes(data=True):
+        if data["type"] == "host":
+            continue
+        group = data["group"]
+        neighbors = [v for v in graph[router] if graph.nodes[v]["type"] == "switch"]
+        peers = [graph.nodes[v]["group"] for v in neighbors]
+        assert graph.degree[router] == a - 1 + h + p
+        assert len(peers) == a - 1 + h
+        assert peers.count(group) == a - 1
+        pairs.update((group, peer) for peer in peers if group < peer)
+    assert pairs == Counter(combinations(range(groups), 2))
+
+
+@pytest.mark.parametrize("args", [(1, 1, 1), (4, 0, 1), (4, 1, -1)])
+def test_dragonfly_requires_routers_ports_and_hosts(args: tuple[int, int, int]) -> None:
+    with pytest.raises(ValueError, match="routers_per_group|positive"):
+        dragonfly.build(*args)
