@@ -49,8 +49,11 @@ A packet that replaces a finishing packet immediately counts only when the
 sample includes service. The monitor uses the class assigned at admission
 and excludes downstream retention. As with `PortMonitor`, the sampling
 interval must round to at least one nanosecond.
-`SimplePacketSwitch` and `FairPacketSwitch` use the same resident-capacity rule.
-Both return the selected output's admission result or `None` on a drop.
+
+On both packet switches, `buffer_size` limits resident packets per output,
+including the packet in service. An exact fit is accepted, zero admits
+nothing and `None` is unlimited. A departure in the arrival's nanosecond
+still counts for admission. Both switches return `None` on a drop.
 
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
 can drain with `env.run()` if no monitor or source runs forever; otherwise use an
@@ -141,19 +144,23 @@ until the final consumer releases that exact object, even after reordering.
 A custom consumer calls [`remove_packet`](../ns/utils/retained_store.py)
 with `upstream_store` and `packet`, then calls `upstream_update(packet)`.
 A scheduler's `RetainedStore` returns the packet immediately. A SimPy store
-still returns a get event.
+still returns a get event. The [composition tests](../tests/scheduler/test_composition.py)
+show how to connect pairs of disciplines.
 
-[FairPacketSwitch](../ns/switch/fair.py) pairs a rate-zero port with one
-scheduler per egress this way. Its `buffer_size` limits resident packets,
-including service. The [composition tests](../tests/scheduler/test_composition.py)
-cover all pairs of disciplines, reentrant callbacks and mapped-class counts.
+[FairPacketSwitch](../ns/switch/fair.py) routes directly to one scheduler
+per output. The scheduler counts residents from admission through delivery.
+Connect `ports[i].out` and use `ServerMonitor` on `ports[i]` for per-class
+waiting counts. The `PortStats` at `egress_ports[i]` exposes resident counts
+and drops without keeping a second copy of the queue.
+On a scheduled output, `PortMonitor` on these counters includes service even
+with its default settings. For example, with one packet waiting and one in
+service, the monitors report one waiting and two resident packets.
 
 ## Marking and link control
 
-Each scheduler accepts `ecn` and either `pfc` or `credit`. Both switches
-pass these options to their egress schedulers. With any option,
-`SimplePacketSwitch` builds a `FIFOServer` behind each resident buffer.
-Connect `ports[i].out` and read resident counts on `egress_ports[i]`.
+Each scheduler accepts `ecn` and either `pfc` or `credit`. With any of these
+options, `SimplePacketSwitch` uses a `FIFOServer` per output with the same
+counters as `FairPacketSwitch`. Otherwise each output is a one-event `Port`.
 A queue rejection takes no buffer slot. Each control message adds one
 arrival event, outside the data queue. A stopped link finishes its current
 transmission, then schedules nothing until a packet can go.

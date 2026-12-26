@@ -1,43 +1,27 @@
 """Packet switches with bounded FIFO or scheduled egress queues."""
 
-from typing import Any
-
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
-from ns.packet.packet import Packet
-from ns.port.port import Port
+from ns.port.port import Port, PortStats
 from ns.scheduler.base import Classifier, by_flow
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.pfc import PFC
 from ns.switch.fair import (
-    EgressBuffer, FairPacketSwitch as FairPacketSwitch, PortCredits, port_credits,
+    FairPacketSwitch as FairPacketSwitch, PortCredits, port_credits,
 )
 
 
 class SimplePacketSwitch:
-    """Implements a packet switch with a FIFO bounded buffer on each of the outgoing ports.
+    """Route by flow ID to one FIFO per output at port_rate bits/s.
 
-    Parameters
-    ----------
-    env: simpy.Environment
-        the simulation environment.
-    nports: int
-        the total number of ports on this switch.
-    port_rate: float
-        the bit rate of the port.
-    buffer_size: int
-        Resident packet capacity per port, including the packet in service.
-        None is unlimited; zero admits nothing; an exact fit is accepted.
-    element_id: str
-        The (optional) element ID of this component.
-    debug: bool
-        If True, prints more verbose debug information.
-    ecn, pfc, credit:
-        With any of these options, connect outputs on ports[i] and read
-        resident counts on egress_ports[i] as for FairPacketSwitch.
-        A credit list uses None for links to hosts.
+    Each of the nports outputs holds up to buffer_size packets including
+    service. None allows unlimited residency and zero admits nothing.
+    Connect ports[i].out and read resident counts on egress_ports[i].
+
+    With ECN, PFC or credits, a FIFOServer chooses when to start service.
+    Give a credit list with None for host-facing outputs.
     """
 
     def __init__(
@@ -56,25 +40,22 @@ class SimplePacketSwitch:
     ) -> None:
         self.env = env
         self.ports: list[Port | FIFOServer] = []
-        self.egress_ports: list[Port] = []
+        self.egress_ports: list[PortStats] = []
         plain = ecn is None and pfc is None and credit is None
         for port, pool in enumerate(port_credits(credit, nports)):
             name = f"{element_id}_{port}"
             if plain:
-                buffer = Port(
+                output = Port(
                     env, port_rate, qlimit=buffer_size, element_id=name, debug=debug,
                 )
-                self.ports.append(buffer)
+                buffer = output
             else:
-                scheduler = FIFOServer(
+                output = FIFOServer(
                     env, port_rate, flow_classes, zero_buffer=True, debug=debug,
                     ecn=ecn, pfc=pfc, credit=pool,
                 )
-                buffer = EgressBuffer(scheduler, buffer_size, name)
-                self.ports.append(scheduler)
+                buffer = output.set_buffer(buffer_size, name)
+            self.ports.append(output)
             self.egress_ports.append(buffer)
-        self.demux = FIBDemux(outs=self.ports if plain else self.egress_ports)
-
-    def put(self, packet: Packet) -> Any:
-        """Return the selected output's admission result or None on a drop."""
-        return self.demux.put(packet)
+        self.demux = FIBDemux(outs=self.ports)
+        self.put = self.demux.put
