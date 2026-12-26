@@ -12,6 +12,11 @@ import simpy
 from ns.packet.packet import Packet
 from ns.utils.schedule import to_ns
 
+_ID_HINT = (
+    "Share one Host to number packets across ConstantSource flows. "
+    "DistPacketGenerator and TCP will get unique IDs in the next step."
+)
+
 
 @dataclass
 class Tap:
@@ -53,7 +58,9 @@ class Recorder:
             self.packets[payload] = _Record(packet.flow_id, size)
         record = self.packets[payload]
         if record.flow != packet.flow_id:
-            raise ValueError(f"Packet ID {payload} is shared by multiple flows.")
+            raise ValueError(
+                f"Packet ID {payload} is shared by multiple flows. {_ID_HINT}"
+            )
         if link is not None and len(record.route) == record.hop:
             record.route.append(link)
         record.marked |= getattr(packet, "ce", False) or getattr(packet, "ece", False)
@@ -64,7 +71,7 @@ class Recorder:
 
         def put(packet: Packet, **kwargs: Any) -> Any:
             if packet.packet_id in self.packets:
-                raise ValueError(f"Packet ID {packet.packet_id} has already been used.")
+                raise ValueError(f"Packet ID {packet.packet_id} was reused. {_ID_HINT}")
             record = self._observe(packet)
             record.kind = kind
             record.route = list(route)

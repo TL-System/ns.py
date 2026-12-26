@@ -153,5 +153,35 @@ def test_reusing_a_source_id_cannot_merge_two_transmissions() -> None:
     env = simpy.Environment()
     source = Recorder(env).source(PacketSink(env), route=[0])
     source.put(Packet(0, 64, 0))
-    with pytest.raises(ValueError, match="Packet ID"):
+    with pytest.raises(ValueError, match="Packet ID 0.*Host"):
         source.put(Packet(1, 64, 0))
+
+
+def test_shared_id_explains_how_to_number_several_flows() -> None:
+    env = simpy.Environment()
+    tap = Recorder(env).arrival(PacketSink(env), link=0, node=1)
+    tap.put(Packet(0, 64, 0, flow_id=0))
+    with pytest.raises(ValueError, match="Packet ID 0.*Host.*DistPacketGenerator.*TCP"):
+        tap.put(Packet(1, 64, 0, flow_id=1))
+
+
+def test_recording_example_in_exact_docs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = Path(__file__).resolve().parents[2] / "docs/exact.md"
+    code = doc.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    monkeypatch.chdir(tmp_path)
+    exec(code, {})
+
+    trace = tmp_path / "build/trace"
+    assert (trace / "departures.csv").read_text().splitlines()[1:] == [
+        "0,200,0,0,1", "1,300,0,0,1", "2,1200,0,0,1", "3,1300,0,0,1",
+    ]
+    assert (trace / "arrivals.csv").read_text().splitlines()[1:] == [
+        "0,300,delivered,1,0", "1,400,delivered,1,0",
+        "2,1300,delivered,1,0", "3,1400,delivered,1,0",
+    ]
+    assert (trace / "packets.csv").read_text().splitlines()[1:] == [
+        "0,0,data,100,0,1,0", "1,1,data,100,0,1,0",
+        "2,0,data,100,0,1,0", "3,1,data,100,0,1,0",
+    ]

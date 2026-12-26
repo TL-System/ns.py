@@ -34,10 +34,34 @@ times and arrange for packets from different senders to reach the same port in
 the same nanosecond. The lower sending port number wins the first waiting slot,
 even when its packet left later.
 
-To observe your own simulation without Days, wrap a wire's input and output
-with [Recorder](../ns/utils/recorder.py) departure and arrival taps. Use
-unique packet IDs and call `recorder.write(directory)` after the run. A source
-tap also captures the full route for packets still queued at the cutoff.
+## Record a link without Days
+
+Several `ConstantSource` flows need a shared `Host` to number their packets
+uniquely, and `DistPacketGenerator` and TCP will get this numbering in the
+next step. Each transmission, including a retry, needs its own ID.
+
+```python
+import simpy
+from ns.host.host import Host
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.port.wire import Wire
+from ns.utils.recorder import Recorder
+
+env = simpy.Environment()
+host = Host(env, rate=8e9)
+for flow_id in (0, 1):
+    ConstantSource(host, 100, 1e-6, size=200, flow_id=flow_id)
+host.out = port = Port(env, rate=8e9)
+wire = Wire(env, lambda: 1e-7, origin=port.origin)
+sink = PacketSink(env)
+rec = Recorder(env)
+port.out = rec.departure(wire, link=0, source=0, target=1)
+wire.out = rec.arrival(sink, link=0, node=1, disposition="delivered")
+env.run()
+rec.write("build/trace")
+```
 
 ## Coverage
 
