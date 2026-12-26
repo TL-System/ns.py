@@ -1,5 +1,6 @@
 """Switch admission and the choice of ordinary or controllable egress."""
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -75,25 +76,39 @@ def test_replacement_red_port_sees_every_arrival(kind: str) -> None:
     assert sink.bytes_received == {0: 20}
 
 
-@pytest.mark.parametrize("kind", ["FIFO", "DRR"])
-def test_stage_before_switch_scheduler_delivers_once(kind: str) -> None:
+@pytest.mark.parametrize("stage_first", [True, False])
+@pytest.mark.parametrize("kind", ["FIFO", *SERVERS])
+def test_chained_stage_shares_the_switch_buffer(kind: str, stage_first: bool) -> None:
     env = simpy.Environment()
     switch = (
-        SimplePacketSwitch(env, 1, 8e9, 1, credit=[None])
+        SimplePacketSwitch(env, 1, 8e9, 2, credit=[None])
         if kind == "FIFO"
-        else FairPacketSwitch(env, 1, 8e9, 1, [1], "DRR")
+        else FairPacketSwitch(env, 1, 8e9, 2, [1], kind)
     )
     switch.demux.fib = {0: 0}
+    buffer, scheduler = switch.egress_ports[0], switch.ports[0]
     stage = SPServer(env, 4e9, [1], zero_buffer=True)
-    switch.egress_ports[0].out = stage
-    stage.out = switch.ports[0]
-    switch.ports[0].out = sink = PacketSink(env)
-    switch.put(Packet(0, 10, 0))
-    switch.put(Packet(0, 10, 1))
-    # The stage holds both packets outside the one-slot switch buffer.
-    env.run(until=seconds(51))
+    if stage_first:
+        stage.zero_downstream_buffer = True
+        buffer.out, stage.out, scheduler.out = stage, scheduler, PacketSink(env)
+        sink = scheduler.out
+    else:
+        scheduler.zero_downstream_buffer = True
+        scheduler.out, stage.out = stage, PacketSink(env)
+        sink = stage.out
+
+    # At 10 bytes, the switch takes 10 ns and the slower stage 20 ns.
+    accepted = [switch.put(Packet(0, 10, i)) is not None for i in range(3)]
+    assert accepted == [True, True, False]
+    env.run(until=seconds(29))
+    # The first stage has finished one packet, which still holds its place.
+    assert buffer.packet_count == 2 and switch.put(Packet(0, 10, 3)) is None
+    env.run(until=seconds(60))
     assert sink.arrivals[0] == [seconds(30), seconds(50)]
-    assert switch.egress_ports[0].packet_count == 0
+    assert (buffer.packet_count, buffer.byte_size) == (0, 0)
+    assert (buffer.packets_received, buffer.packets_dropped) == (4, 2)
+    # Every place is free again.
+    assert [switch.put(Packet(60, 10, i)) is not None for i in (4, 5)] == [True, True]
 
 
 @pytest.mark.parametrize("return_event", [True, False])
@@ -105,9 +120,12 @@ def test_plain_fair_switch_preserves_the_egress_port_hooks(return_event: bool) -
     seen: list[Packet] = []
 
     class Tap:
-        def put(self, packet: Packet) -> simpy.Event | None:
+        def put(
+            self, packet: Packet, upstream_update: Callable[[Packet], None],
+            upstream_store: Any,
+        ) -> simpy.Event | None:
             seen.append(packet)
-            event = switch.ports[0].put(packet)
+            event = switch.ports[0].put(packet, upstream_update, upstream_store)
             return event if return_event else None
 
     switch.egress_ports[0].out = Tap()
