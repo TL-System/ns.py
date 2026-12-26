@@ -104,7 +104,7 @@ class Host:
             self.senders[flow].put(packet)
 
 
-type _Entry = tuple[int, Hashable, int, Packet]
+type _Entry = tuple[int, int, Hashable, int, Packet]
 
 
 class _TransmitQueue:
@@ -130,8 +130,10 @@ class _TransmitQueue:
         if credit and credit.units(packet.size) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(host.env.now)
-        # Data and TCP ACKs share a rank in Days' scalar/source.rs.
-        heappush(self._waiting, (now, packet.flow_id, self.assign_uid(packet), packet))
+        # Only RoCE feedback goes before data and TCP ACKs (Days' scalar/source.rs).
+        rank = 0 if packet.is_roce_control else 1
+        entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
+        heappush(self._waiting, entry)
         if credit or (self._choice is None and self._open(packet)):
             self.reconsider()
         return self._accepted
@@ -147,10 +149,10 @@ class _TransmitQueue:
 
     def _head(self) -> _Entry | None:
         head = self._waiting[0]
-        if self._open(head[3]):
+        if self._open(head[-1]):
             return head
         # Skip paused priorities without changing their original queue order.
-        return min((row for row in self._waiting if self._open(row[3])), default=None)
+        return min((row for row in self._waiting if self._open(row[-1])), default=None)
 
     def reconsider(self) -> None:
         """Keep one pending choice exactly when a queued packet can start."""
@@ -159,7 +161,7 @@ class _TransmitQueue:
         host = self.host
         head = self._head()
         if head is None or (
-            host.credit and host.credit.units(head[3].size) > host.available_credits
+            host.credit and host.credit.units(head[-1].size) > host.available_credits
         ):
             if self._choice is not None:
                 self._choice.cancel()
@@ -181,7 +183,7 @@ class _TransmitQueue:
         else:
             self._waiting.remove(head)
             heapify(self._waiting)
-        packet = head[3]
+        packet = head[-1]
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)
         setattr(packet, "upstream", host)

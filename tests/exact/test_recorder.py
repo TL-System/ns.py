@@ -157,6 +157,24 @@ def test_reusing_a_source_id_cannot_merge_two_transmissions() -> None:
         source.put(Packet(1, 64, 0))
 
 
+def test_roce_echo_is_separate_from_the_feedback_packets_own_mark(
+    tmp_path: Path,
+) -> None:
+    env = simpy.Environment()
+    recorder = Recorder(env)
+    source = recorder.source(PacketSink(env), route=[1])
+    for uid, kind in enumerate(("roce_ack", "roce_nack")):
+        reply = Packet(0, 64, uid)
+        reply.kind = kind
+        reply.ack = 100
+        reply.ece = True
+        source.put(reply)
+    recorder.write(tmp_path)
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        "0,0,roce_ack,64,1,0,0", "1,0,roce_nack,64,1,0,0",
+    ]
+
+
 def test_two_distributions_can_share_local_packet_numbers(tmp_path: Path) -> None:
     env = simpy.Environment()
     host = Host(env, rate=8e9)
