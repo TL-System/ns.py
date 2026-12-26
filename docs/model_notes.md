@@ -365,19 +365,59 @@ ACK can leave the flow incomplete. Disabling duplicate ACKs also requires
 ### DCQCN
 
 Give each sender its own [controller](../ns/flow/dcqcn.py) with
-`cc=DCQCN(max_rate=host.rate)`. A RoCE sender uses the ECN echo on each ACK
-or NACK, even a stale reply. The final ACK freezes the controller before
-any tied timer fires. With `variable_window=True`, the sender scales a
-positive `window` by the current rate divided by the maximum rate, rounding
-down to whole bytes with a minimum of one. For unreliable delivery, pair
-[`DCQCNSource` and `DCQCNSink`](../ns/packet/dcqcn_source.py) using the same
-`host`, `mtu` and `sink` wiring. Each `pacing_interval` (default 1 µs) earns
-credit at the current rate, starting at the first tick. A tick sends at
-most one packet and carries unused credit forward. The sink answers marked
-packets with 64-byte congestion notifications spaced by at least
-`cnp_interval` seconds per flow (default zero). The source freezes its rate
-and completes `action` when it queues the last packet or reaches its last
-allowed tick. It never retries losses.
+`cc=DCQCN(max_rate=host.rate)`. Switch ports need `ecn=ECNRamp(...)` to
+mark packets, or DCQCN never slows down.
+
+In this incast, two 8 Gbit/s senders share one 8 Gbit/s switch port. At
+4,000 queued bytes the port starts marking packets. The sink returns a
+64-byte congestion notification packet (CNP) for each mark.
+
+```python
+import simpy
+from ns.demux.fib_demux import FIBDemux
+from ns.flow.dcqcn import DCQCN
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+
+env = simpy.Environment()
+hosts = {i: Host(env, 8e9) for i in range(2)}
+dst = Host(env, 8e9)
+dst.out = FIBDemux(ends=hosts)  # Route each CNP back by flow ID.
+sink = DCQCNSink(env, host=dst)
+ramp = ECNRamp(kmin=4000, kmax=4000, pmax=1, capacity=64_000)
+port = FIFOServer(env, 8e9, ecn=ramp)
+port.out = dst
+for fid, host in hosts.items():
+    host.out = port
+    flow = Flow(fid, fid, "dst", size=32_000)
+    DCQCNSource(env, flow, DCQCN(host.rate), host=host, mtu=1000, sink=sink)
+
+env.run()
+print("Bytes per flow", dict(sink.bytes_received), "CNPs", sink.cnps_sent)
+```
+
+[`DCQCNSource`](../ns/packet/dcqcn_source.py) earns credit at the current
+rate from the first tick, sends at most one packet per tick and carries
+unused credit forward. By default a tick lasts one MTU at `cc.max_rate`,
+rounded up to whole nanoseconds. A longer `pacing_interval` in seconds
+caps throughput at `8 * mtu / pacing_interval` bits/s. The source never
+retries losses. It freezes its rate and completes `action` when it queues
+the last packet or reaches its last allowed tick.
+
+The defaults follow Days. Compared with Zhu et al. (SIGCOMM 2015), the
+rate increase timer is 900 µs versus 55 µs, and fast recovery lasts one
+stage versus five. By default `DCQCNSink` sends a CNP for every marked
+packet. Set `cnp_interval=50e-6` for the paper's limit of one per 50 µs
+per flow.
+
+A RoCE sender uses ECN echoes on ACKs and NACKs in place of CNPs, even
+on stale replies. The final ACK freezes the controller before any tied
+timer fires. With `variable_window=True`, the sender scales a positive
+`window` by the current rate divided by the maximum rate, rounding down
+to whole bytes with a minimum of one.
 
 ## RED, shaping, sources, and real traffic
 
