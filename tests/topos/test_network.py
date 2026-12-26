@@ -107,6 +107,21 @@ def test_feedback_can_retrace_a_flow_without_changing_its_id() -> None:
     assert destination.bytes_received == {7: 100, 8: 40}
 
 
+def test_control_packet_without_an_ack_takes_the_reverse_route() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9)
+    net.route(0, ["a", "s", "b"])
+    net.hosts["a"].senders[0] = feedback = PacketSink(env)
+    net.hosts["b"].receivers[0] = data = PacketSink(env)
+    control = Packet(0, 64, 0)
+    control.kind = "roce_nack"
+    assert control.is_roce_control and control.ack is None
+    net.hosts["b"].tx.put(control)
+    env.run()
+    assert feedback.bytes_received == {0: 64}
+    assert not data.bytes_received
+
+
 @pytest.mark.parametrize("server", ["FIFO", "DRR"])
 def test_switch_ecn_uses_the_origin_assigned_when_wiring(server: str) -> None:
     env = simpy.Environment()

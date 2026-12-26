@@ -11,7 +11,7 @@ class FIBDemux:
     take precedence over routes. Unknown routes, invalid port indexes, and
     disconnected outputs use ``default``; otherwise they count as a drop.
     For host-based TCP and RoCE, set ``feedback[flow_id]`` to the return
-    port. Their ACKs and NACKs carry the same flow ID as the data.
+    port. ACKs, NACKs and congestion notifications share the data flow ID.
 
     Parameters
     ----------
@@ -49,7 +49,7 @@ class FIBDemux:
             out = self.ends[flow_id]
         else:
             port = self.fib.get(flow_id)
-            if self.feedback and packet.ack is not None:
+            if self.feedback and (packet.ack is not None or packet.is_roce_control):
                 port = self.feedback.get(flow_id, port)
             out = (
                 self.outs[port]
