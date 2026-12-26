@@ -7,7 +7,7 @@ import pytest
 import simpy
 from simpy.events import NORMAL
 
-from ns.utils.schedule import ARRIVAL, SERVICE, TIMER, call_at
+from ns.utils.schedule import ARRIVAL, SERVICE, TIMER, call_at, processed
 
 
 def test_simpy_queue_layout_and_step_contract() -> None:
@@ -72,3 +72,23 @@ def test_rejects_past_or_nonfinite_times(time: float) -> None:
     with pytest.raises(ValueError, match="time"):
         call_at(env, time, print, None, ARRIVAL)
     assert env.peek() == math.inf
+
+
+def test_yielding_the_same_processed_event_twice_needs_no_extra_step() -> None:
+    env = simpy.Environment(initial_time=3)
+    admitted = processed(env)
+    assert admitted.triggered and admitted.ok and admitted.processed
+    assert env.peek() == math.inf
+    times: list[float] = []
+
+    def send() -> Generator[simpy.Event, None, None]:
+        """Both admissions should complete in the process's initial turn."""
+        for _ in range(2):
+            yield admitted
+            times.append(env.now)
+
+    sender = env.process(send())
+    env.step()
+    assert times == [3, 3]
+    env.step()  # Process completion.
+    assert sender.processed and env.peek() == math.inf

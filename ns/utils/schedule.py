@@ -50,3 +50,13 @@ def call_at[T](
 
     event.callbacks.append(invoke)
     return event
+
+
+def processed(env: simpy.Environment) -> simpy.Event:
+    """Return a reusable admission event that resumes a yielding process inline."""
+    event = env.event()
+    event._ok = True
+    event._value = None
+    # SimPy step() uses None for processed events but annotates only the live list.
+    setattr(event, "callbacks", None)
+    return event
