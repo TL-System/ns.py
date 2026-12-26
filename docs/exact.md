@@ -31,8 +31,13 @@ uv run --locked python tests/exact/random_fifo.py --days /path/to/days
 
 Days writes into a temporary directory. The incasts use fractional transmission
 times and arrange for packets from different senders to reach the same port in
-the same nanosecond. The lower sender number wins the first waiting slot, even
-when its packet left later.
+the same nanosecond. The lower sending port number wins the first waiting slot,
+even when its packet left later.
+
+To observe your own simulation without Days, wrap a wire's input and output
+with [Recorder](../ns/utils/recorder.py) departure and arrival taps. Use
+unique packet IDs and call `recorder.write(directory)` after the run. A source
+tap also captures the full route for packets still queued at the cutoff.
 
 ## Coverage
 
@@ -42,8 +47,8 @@ shortest path, including per-edge delays and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
 when a flow has a choice, then compares the actual routes. Each link rounds
 serialization up to whole nanoseconds. The run includes the final nanosecond
-of the scenario. A queued packet has a descriptor,
-and a packet in flight can have a departure without a matching arrival.
+of the scenario. A queued packet has a descriptor, and a packet in flight
+can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
