@@ -36,6 +36,9 @@ class TCPCubic(LossBasedCongestionControl):
         cubic_constant: float = 0.4,
         debug: bool = False,
     ) -> None:
+        # CUBIC waits for a full segment. A custom MSS can exceed the
+        # default byte window, so keep at least one MSS of startup credit.
+        cwnd = max(mss, cwnd)
         super().__init__(mss, cwnd, ssthresh, debug)
         if not 0 < beta < 1:
             raise ValueError("beta must be a retained fraction between zero and one")

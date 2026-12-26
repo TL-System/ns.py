@@ -3,6 +3,7 @@ import pytest
 simpy = pytest.importorskip("simpy")
 
 from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
 from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.packet.tcp_generator import TCPPacketGenerator
@@ -271,3 +272,55 @@ def test_first_two_duplicate_acks_do_not_leave_unused_controller_context():
     # must therefore use its documented window fallback, not unused flight.
     cc.timer_expired()
     assert cc.ssthresh == 15000
+
+
+@pytest.mark.parametrize(
+    "size, first_window", [(2500, [1000]), (1750, [1000]), (1250, [1000, 250])]
+)
+def test_cubic_saves_credit_for_a_whole_segment_or_tail(
+    size: int, first_window: list[int],
+) -> None:
+    env = simpy.Environment()
+    cc = TCPCubic(mss=1000, cwnd=1500)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=size), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    assert [p.size for p in attempts.packets] == first_window
+    sender.put(make_ack(1000))
+    assert sender.next_seq == size
+    assert [p.size for p in attempts.packets][:-1] == [1000] * (size // 1000)
+
+
+def test_cubic_coalesces_small_writes_to_a_segment_then_sends_the_tail() -> None:
+    env = simpy.Environment()
+    flow = Flow(1, "a", "b", size=1100, arrival_dist=lambda: 0.1,
+                size_dist=lambda: 400)
+    sender = TCPPacketGenerator(env, flow, TCPCubic(mss=1000, cwnd=1500))
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=sender.action)
+    assert [(p.time, p.size) for p in attempts.packets] == [(0.3, 1000), (0.3, 100)]
+
+
+def test_reno_can_use_a_fraction_of_a_segment_immediately() -> None:
+    env = simpy.Environment()
+    cc = TCPReno(mss=1000, cwnd=1500)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=2500), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    assert [p.size for p in attempts.packets] == [1000, 500]
+    sender.put(make_ack(1000))
+    assert [p.size for p in attempts.packets] == [1000, 500, 1000]
+
+
+def test_cubic_custom_mss_can_start_with_the_default_window() -> None:
+    env = simpy.Environment()
+    cc = TCPCubic(mss=1460)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=2000), cc)
+    receiver = TCPSink(env)
+    sender.out, receiver.out = receiver, sender
+    env.run()
+    assert receiver.packet_sizes[1] == [1460, 540]
+    assert sender.last_ack == 2000

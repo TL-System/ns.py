@@ -13,6 +13,7 @@ from typing import Any
 
 import simpy
 
+from ns.flow.cubic import TCPCubic
 from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.utils.schedule import ScheduledEvent, call_at, seconds, to_ns
@@ -175,6 +176,7 @@ class TCPPacketGenerator(_Sender):
             raise ValueError("TCP flow size must be a nonnegative integer byte count.")
 
         super().__init__(env, flow, cc, element_id, debug)
+        self._cubic = isinstance(cc, TCPCubic)
         self.in_fast_recovery = False
         self.rtt_var = 0.0
         self.smoothed_rtt = 0.0
@@ -247,11 +249,21 @@ class TCPPacketGenerator(_Sender):
 
     def _fill_window(self, now: int) -> None:
         """Use buffered bytes and due writes until the window or app blocks."""
-        while not self._again and self.next_seq != self.flow.size:
-            if self.next_seq == self.send_buffer:
-                if self.flow.arrival_dist is not None:
+        flow = self.flow
+        while not self._again and self.next_seq != flow.size:
+            segment = self.mss
+            if flow.size is not None:
+                segment = min(segment, int(flow.size) - self.next_seq)
+            # Bulk data is one byte stream. A short Reno segment need not
+            # split the next segment at an artificial application boundary.
+            if flow.arrival_dist is None and flow.size_dist is None:
+                self.send_buffer = self.next_seq + segment
+            # CUBIC saves credit until a whole segment (or final tail) fits.
+            required = segment if self._cubic else 1
+            while self.send_buffer - self.next_seq < required:
+                if flow.arrival_dist is not None:
                     if self._write_ns is None:
-                        interval = self.flow.arrival_dist()
+                        interval = flow.arrival_dist()
                         if not math.isfinite(interval) or interval < 0:
                             raise ValueError("TCP intervals must be nonnegative.")
                         self._write_ns = self._last_arrival_ns + to_ns(interval)
@@ -259,18 +271,18 @@ class TCPPacketGenerator(_Sender):
                         self._schedule(self._write_ns)
                         return
                     self._last_arrival_ns, self._write_ns = self._write_ns, None
-                size = self.mss if self.flow.size_dist is None else self.flow.size_dist()
+                size = self.mss if flow.size_dist is None else flow.size_dist()
                 if not math.isfinite(size) or size < 1:
                     raise ValueError("TCP application bursts must contain a byte.")
                 # Round each continuous application draw down once to whole bytes.
                 self.send_buffer += int(size)
-                if self.flow.size is not None:
-                    self.send_buffer = min(self.send_buffer, int(self.flow.size))
+                if flow.size is not None:
+                    self.send_buffer = min(self.send_buffer, int(flow.size))
 
             credit = math.floor(self.congestion_control.cwnd) - self.bytes_in_flight
-            if credit <= 0:
+            if credit < required:
                 return
-            amount = min(self.mss, self.send_buffer - self.next_seq, credit)
+            amount = min(segment, self.send_buffer - self.next_seq, credit)
             self._send_new_packet(amount)
 
     def timeout_callback(self, packet_id: int = 0) -> None:
