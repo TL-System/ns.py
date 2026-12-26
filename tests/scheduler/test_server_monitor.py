@@ -1,5 +1,7 @@
 """Scheduler monitor samples waiting work separately from local service."""
 
+from collections.abc import Generator
+
 import pytest
 import simpy
 
@@ -23,7 +25,32 @@ def test_invalid_sampling_interval_fails_without_livelock(interval: float) -> No
             env.step()
 
 
-def test_repeated_samples_follow_delivery_and_precede_the_next_choice() -> None:
+@pytest.mark.parametrize(
+    "kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer]
+)
+def test_continuous_service_without_waiting(
+    kind: type[SPServer | DRRServer | WRRServer | WFQServer | VirtualClockServer],
+) -> None:
+    env = simpy.Environment()
+    server = kind(env, 8000, [1])
+    server.out = PacketSink(env)
+    waiting = ServerMonitor(env, server, lambda: 1)
+    total = ServerMonitor(env, server, lambda: 1, pkt_in_service_included=True)
+
+    def send() -> Generator[simpy.Event, None, None]:
+        """Supply one 1000-byte packet per second, exactly the link rate."""
+        for i in range(5):
+            server.put(Packet(env.now, 1000, i))
+            yield env.timeout(1)
+
+    env.process(send())
+    env.run(until=5.5)
+    assert waiting.sizes[0] == waiting.byte_sizes[0] == [0] * 5
+    assert total.sizes[0] == [1, 1, 1, 1, 0]
+    assert total.byte_sizes[0] == [1000, 1000, 1000, 1000, 0]
+
+
+def test_repeated_samples_follow_delivery_and_the_next_choice() -> None:
     env = simpy.Environment()
     server = SPServer(env, 800, [1])
     server.out = PacketSink(env)
@@ -32,9 +59,9 @@ def test_repeated_samples_follow_delivery_and_precede_the_next_choice() -> None:
     server.put(Packet(0, 30, 0))
     server.put(Packet(0, 50, 1))
     env.run(until=0.91)
-    # At 0.3 s the second packet is still waiting. At 0.8 s it has left.
+    # At 0.3 s the second packet starts service. At 0.8 s it has left.
     # Repeated floating-point addition would sample late, then early.
-    assert waiting.sizes[0] == [1, 1, 1, 0, 0, 0, 0, 0, 0]
+    assert waiting.sizes[0] == [1, 1, 0, 0, 0, 0, 0, 0, 0]
     assert total.sizes[0] == [2, 2, 1, 1, 1, 1, 1, 0, 0]
     assert total.byte_sizes[0] == [80, 80, 50, 50, 50, 50, 50, 0, 0]
 

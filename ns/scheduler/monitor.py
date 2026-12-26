@@ -7,7 +7,11 @@ from typing import Any
 
 import simpy
 
-from ns.utils.schedule import TIMER, ScheduledEvent, to_ns
+from ns.utils.schedule import SERVICE, ScheduledEvent, to_ns
+
+
+# A replacement arriving at a completion can enter service without waiting.
+AFTER_SERVICE = SERVICE + 1
 
 
 class ServerMonitor:
@@ -59,7 +63,7 @@ class ServerMonitor:
         self.action = env.process(self.run())
 
     def run(self) -> Generator[simpy.Event, None, None]:
-        """Sample after deliveries and before service choices at each instant."""
+        """Sample after deliveries and service choices at each instant."""
         while True:
             interval = self.dist()
             delay = to_ns(interval) if isfinite(interval) else 0
@@ -68,7 +72,7 @@ class ServerMonitor:
                     "Sampling interval must be positive and finite and round to "
                     "at least one nanosecond."
                 )
-            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, TIMER)
+            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, AFTER_SERVICE)
 
             current = (
                 self.server.packet_in_service()
