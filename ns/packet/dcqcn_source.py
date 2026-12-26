@@ -101,53 +101,20 @@ class DCQCNSource:
             self._finish_ns is None or self._next_ns < self._finish_ns
         )
 
-    def _wake_ns(self, cost: int) -> int:
-        """Skip only ticks that cannot fund a packet, even with new feedback."""
-        when, interval = self._next_ns, self.pacing_interval_ns
-        cc = self.congestion_control
-        # On a shared card, empty ticks can decide who reserves the next ID.
-        if len(self.host.senders) > 1 or self._credit + interval * cc.rate >= cost:
-            return when
-        # A cut restarts the increase timer. Until its earliest possible
-        # firing, a CNP can only cut the rate or clamp it to the minimum.
-        rise = cc.next_increase_ns
-        if not cc.increase_armed:
-            rise = to_ns(self.env.now) + cc.rp_timer_ns
-        before = max(0, (rise - when + interval - 1) // interval)
-        earn = max(cc.rate, cc.min_rate) * interval
-        spare = cost - self._credit - 1  # Equality pays for a packet.
-        skip = min(before, spare // earn)
-        # After that, allow for an immediate jump to the maximum rate.
-        skip += (spare - skip * earn) // (cc.max_rate * interval)
-        if self._finish_ns is not None:
-            skip = min(skip, (self._finish_ns - when - 1) // interval)
-        return when + skip * interval
-
-    def _earn_before(self, bound: int) -> None:
-        """Group consecutive ticks at one rate, stopping before feedback."""
-        cc = self.congestion_control
-        interval = self.pacing_interval_ns
-        while self._next_ns < bound:
-            cc.materialize(self._next_ns + 1)
-            end = bound
-            if cc.decrease_pending:
-                end = min(end, cc.next_decrease_ns)
-            if cc.increase_armed:
-                end = min(end, cc.next_increase_ns)
-            ticks = (end - self._next_ns + interval - 1) // interval
-            self._credit += ticks * interval * cc.rate
-            self._next_ns += ticks * interval
-
     def run(self) -> Generator[ScheduledEvent, None, None]:
         """Spend credit after same-time CNPs and before the host chooses a frame."""
         cc = self.congestion_control
         while self._pending():
+            when = self._next_ns
+            yield ScheduledEvent(self.env, when, TIMER, self._key)
+            # Account at this tick's rate before a monitor can advance it again.
+            cc.materialize(when + 1)
+            self._credit += cc.rate * self.pacing_interval_ns
+            self._next_ns += self.pacing_interval_ns
+
             size = min(self.mtu, self.size - self.bytes_emitted)
             # Credit is bit/s times ns, so a byte costs 8 * 10^9 quanta.
             cost = size * 8 * NS_PER_SECOND
-            when = self._wake_ns(cost)
-            yield ScheduledEvent(self.env, when, TIMER, self._key)
-            self._earn_before(when + 1)
             packet = None
             if self._credit >= cost:
                 self._credit -= cost
@@ -172,6 +139,4 @@ class DCQCNSource:
         """Count late CNPs too, leaving the completed controller frozen."""
         self.cnps_received += 1
         if self._pending():
-            now = to_ns(self.env.now)
-            self._earn_before(now)
-            self.congestion_control.on_feedback(now)
+            self.congestion_control.on_feedback(to_ns(self.env.now))

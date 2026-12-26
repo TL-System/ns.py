@@ -1,8 +1,11 @@
 """Unreliable DCQCN data and congestion notification packets on a shared card."""
 
+from collections.abc import Generator
+
 import pytest
 import simpy
 
+from ns.demux.fib_demux import FIBDemux
 from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
 from ns.host.host import Host
@@ -142,47 +145,44 @@ def test_empty_ticks_on_a_shared_host_preserve_token_order() -> None:
     assert all(p.ect and p.kind == "data" for p in packets)
 
 
-def test_a_cnp_during_skipped_ticks_splits_credit_at_each_rate_change() -> None:
+def incast_send_times(monitored: bool) -> list[list[float]]:
     env = simpy.Environment()
-    host = Host(env, 8e9)
-    host.out = sink = PacketSink(env)
-    cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=19, rp_timer_ns=50)
-    DCQCNSource(
-        env, Flow(0, 0, 1, size=101), cc, host=host, mtu=100, pacing_interval=1e-9,
-    )
-    cnp = Packet(seconds(20), 64, 0)
-    cnp.kind = "dcqcn_cnp"
-    call_at(env, 20, host.put, cnp)
-    steps = 0
-    while env.peek() < float("inf"):
-        env.step()
-        steps += 1
-    # 40 ticks at 1 byte, 50 at 1/2 and 48 at 3/4 earn exactly 101 bytes.
-    assert [to_ns(t) for t in sink.packet_times[0]] == [136, 137]
-    assert steps < 20
+    hosts = {i: Host(env, 8e9) for i in range(2)}
+    destination = Host(env, 8e9)
+    destination.out = FIBDemux(ends=hosts)
+    port = FIFOServer(env, 8e9, ecn=ECNRamp(1000, 1000, 1, 32_000))
+    port.out = destination
+    sink = DCQCNSink(env, host=destination)
+    sources = []
+    for fid, host in hosts.items():
+        host.out = port
+        flow = Flow(fid, fid, "dst", size=16_000)
+        source = DCQCNSource(env, flow, DCQCN(8e9), host=host, mtu=1000, sink=sink)
+        sources.append(source)
 
+    samples: list[int] = []
 
-def test_lower_rate_can_skip_more_ticks_until_recovery() -> None:
-    env = simpy.Environment()
-    host = Host(env, 8e9)
-    cc = DCQCN(8e9, rate=2e9, g=0, rate_decrease_interval_ns=49)
-    source = DCQCNSource(
-        env, Flow(0, 0, 1, size=200), cc, host=host, mtu=100,
-        pacing_interval=seconds(100),
-    )
-    source.out = sink = PacketSink(env)
-    cnp = Packet(seconds(350), 64, 0)
-    cnp.kind = "dcqcn_cnp"
-    call_at(env, 350, host.put, cnp)
-    env.step()  # Initialize the pacing process.
-    assert to_ns(env.peek()) == 300  # Four ticks at 25 bytes each.
-    while env.peek() <= seconds(700):
-        env.step()
-    # The cut at 400 halved the credit per tick. By 700 there are
-    # 50 bytes left to earn, and no increase can happen by 1100.
-    assert to_ns(env.peek()) == 1100
+    def monitor() -> Generator[simpy.Event, None, None]:
+        """Read each active sender's rate every 10 µs."""
+        while any(not s.action.triggered for s in sources):
+            yield env.timeout(10e-6)
+            for sender in sources:
+                if not sender.action.triggered:
+                    cc = sender.congestion_control
+                    cc.advance(to_ns(env.now))
+                    samples.append(cc.rate)
+
+    if monitored:
+        env.process(monitor())
     env.run()
-    assert [to_ns(t) for t in sink.arrivals[0]] == [300, 1100]
+    assert sink.packets_received == {0: 16, 1: 16}
+    if monitored:
+        assert min(samples) < 8e9
+    return [sink.packet_times[fid] for fid in hosts]
+
+
+def test_monitoring_rates_preserves_incast_send_times() -> None:
+    assert incast_send_times(monitored=True) == incast_send_times(monitored=False)
 
 
 def test_invalid_controller_cannot_stall_pacing() -> None:
