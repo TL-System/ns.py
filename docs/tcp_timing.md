@@ -102,12 +102,8 @@ Link rates elsewhere are bits/second and serialize with `8 * bytes / rate_bps`.
 BBR's zero pacing rate imposes no pacing delay. Retransmissions are recovery
 actions and may occur after the new-data deadline.
 
-SimPy orders equal-time events by priority and insertion order. At an exact
-ACK/timeout tie, an ACK processed first cancels the retransmission; a timeout
-processed first may emit one fresh attempt before the same-time ACK completes
-the flow. Both outcomes must leave no active retransmission behavior. Days
-processes arrivals before timeouts at equal timestamps, so this local boundary
-can differ; these models do not introduce a new global event-priority engine.
+An ACK that arrives at the retransmission deadline cancels the timeout
+regardless of which event was scheduled first.
 Numeric `env.run(until=t)` also excludes ordinary events at `t`. Tests observe
 past the boundary and drain past backed-off deadlines rather than mistaking an
 exclusive observation cutoff for missing transport work.
