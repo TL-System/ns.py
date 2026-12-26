@@ -45,6 +45,44 @@ def test_bulk_ack_only_costs_the_network_delivery(sender_type: type[Sender]) -> 
     assert env.steps <= 128 + 6
 
 
+def test_short_application_gaps_reuse_the_timer_wakeup(sender_type: type[Sender]) -> None:
+    env = CountingEnvironment()
+    flow = Flow(1, "a", "b", size=64 * 512, typ=AppType.VIDEO,
+                arrival_dist=lambda: 0.01, size_dist=lambda: 512)
+    sender = sender_type(env, flow, DummyCC(cwnd=512), debug=False)
+    sink = TCPSink(env)
+    wire = Wire(env, lambda: 0.001)
+    sender.out, wire.out, sink.out = wire, sink, sender
+    env.run()
+    assert sender.last_ack == sink.bytes_delivered == flow.size
+    assert wire.packets_rec == 64
+    # One application write and one delivery per segment. No process churn
+    # between the ACK at 11 ms and the next write at 20 ms (and so on).
+    assert env.steps <= 2 * 64 + 6
+
+
+@pytest.mark.parametrize("gap", [0.01, 2.0])
+def test_next_flight_owns_its_full_timeout(sender_type: type[Sender], gap: float) -> None:
+    env = simpy.Environment()
+    flow = Flow(1, "a", "b", size=1024, typ=AppType.VIDEO,
+                arrival_dist=lambda: gap, size_dist=lambda: 512)
+    sender = sender_type(env, flow, DummyCC(cwnd=512), debug=False)
+    sink = TCPSink(env)
+    sink.out = sender
+    times: list[float] = []
+
+    class LoseSecond:
+        def put(self, packet: Packet) -> None:
+            times.append(env.now)
+            if len(times) != 2:
+                sink.put(packet)
+
+    sender.out = LoseSecond()
+    env.run()
+    assert times == [gap, 2 * gap, 2 * gap + 1]
+    assert sender.last_ack == sink.bytes_delivered == flow.size
+
+
 def test_last_send_completes_action_before_the_last_ack(sender_type: type[Sender]) -> None:
     env = simpy.Environment()
     flow = Flow(1, "a", "b", size=1200, start_time=2, finish_time=5)

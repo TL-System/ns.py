@@ -84,6 +84,7 @@ class _Sender(ABC):
         self._finish_ns = None if flow.finish_time is None else to_ns(flow.finish_time)
         self._last_arrival_ns = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._write_ns: int | None = None
+        self._wake_ns: int | None = None
         self._sending = self._again = False
         self._retry: int | None = None
         self._schedule(self._last_arrival_ns)
@@ -128,13 +129,13 @@ class _Sender(ABC):
 
     def _schedule(self, when: int) -> None:
         """Wait for start, a write or pacing. ACKs can still request retries."""
-        self._waiting = True
         if self._finish_ns is None or when < self._finish_ns:
+            self._wake_ns = when
             key = self.origin.draw() if self.origin is not None else None
             call_at(self.env, when, self._wake, None, key=key)
 
     def _wake(self, _: None) -> None:
-        self._waiting = False
+        self._wake_ns = None
         self._send()
 
     def _write_size(self) -> int:
@@ -165,7 +166,7 @@ class _Sender(ABC):
                     seq, self._retry = self._retry, None
                     if seq == self.last_ack:
                         self._retransmit(seq)
-                if not self._again and self._fill and not self._waiting:
+                if not self._again and self._fill and self._wake_ns is None:
                     now = to_ns(self.env.now)
                     if self._finish_ns is None or now < self._finish_ns:
                         self._fill_window(now)
@@ -177,9 +178,11 @@ class _Sender(ABC):
             if self._deadline is not None:
                 self._deadline.cancel()
             self._action.succeed()
-        # An ACK may have emptied and immediately refilled the window. Keep
-        # the same timer process across that transition.
-        if self.last_ack == self.next_seq and self._timer is not None:
+        # No flight means no entry in timers. If the next write or paced send
+        # precedes expiry it can rearm the sleeping timer without an interrupt.
+        if (self.last_ack == self.next_seq and self._timer is not None
+                and (self._wake_ns is None
+                     or seconds(self._wake_ns) >= self._timer.timer_expiry)):
             self._timer.stop()
 
     def _restart_timer(self) -> None:
