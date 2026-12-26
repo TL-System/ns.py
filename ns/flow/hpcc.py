@@ -104,6 +104,10 @@ class HPCC:
                 weight = min(elapsed / self.base_rtt, 1.0)
         self._previous = tuple(hops)
         self.utilization = (1 - weight) * self.utilization + weight * busiest
+        # A few clock ulps over one base RTT can move an exact target
+        # sample below the threshold, incorrectly advancing the AI stage.
+        if abs(self.utilization - self.target) <= 4 * math.ulp(now) / self.base_rtt:
+            self.utilization = self.target
         self._update_window(ack, next_seq)
 
     def _update_window(self, ack: int, next_seq: int) -> None:

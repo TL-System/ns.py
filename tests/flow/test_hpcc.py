@@ -70,6 +70,18 @@ def test_interim_acks_do_not_spend_additive_stages() -> None:
     assert cc.cwnd == pytest.approx(10000)
 
 
+@pytest.mark.parametrize("start", [0.0, 1.0, 100.0])
+def test_exact_target_resets_stage_independently_of_clock_origin(start: float) -> None:
+    cc = HPCC(base_rtt=10e-6, max_rate=8e9, ai_bytes=500, max_stage=1)
+    # A cut to 5250, exactly 95% utilization, then 50%. Equality at
+    # the target resets the stage, leaving one additive step at half load.
+    samples = [(10000, 0), (10000, 10000), (0, 19500), (0, 24500)]
+    for i, (queue, transmitted) in enumerate(samples):
+        now = start + i * 10e-6
+        cc.on_ack(now, i + 1, i + 1, [(queue, now, transmitted, 8e9)])
+    assert cc.cwnd == pytest.approx(6250)
+
+
 def test_persistent_queue_never_raises_rate_and_floor_limits_cut() -> None:
     rates = []
     for queue in (0, 1000, 5000, 10000, 100000, 200000):
