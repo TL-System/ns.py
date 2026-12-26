@@ -22,17 +22,15 @@ class Transmissions(deque[tuple[int, Packet]]):
 class Port:
     """Serialize packets in FIFO order, reading rate on arrival and out on delivery.
 
-    Rate is in bits/s. Zero hands the packet over inside put(), without an event.
-    The optional origin orders simultaneous deliveries. Share it with the wire
-    that follows this port. An element_id records entry times in packet.perhop_time.
+    Rate is in bits/s. Zero delivers inside put() without an event. Share the
+    port's origin with its wire to order ties. An element_id records entry
+    times in packet.perhop_time.
 
-    qlimit bounds resident packets (bytes if limit_bytes), including service
-    and packets departing at this instant. An exact fit is accepted, None is
-    unlimited and zero admits nothing. With zero_downstream_buffer the port
-    retains ownership until the downstream element releases the packet.
-
-    waiting_limit is Days' limit on packets whose service starts at or after
-    this instant, even at an idle port. Zero or None means unlimited here.
+    qlimit bounds resident packets (bytes if limit_bytes), including service,
+    downstream retention and departures at this instant. None is unlimited.
+    With zero_downstream_buffer the downstream element releases each packet.
+    Days' waiting_limit counts packets starting service at or after now, even
+    at an idle port. Zero means unlimited for waiting_limit and empty for qlimit.
     """
 
     def __init__(
@@ -57,11 +55,13 @@ class Port:
         self.debug = debug
         self.origin = origin or Origin()
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
+        if self.waiting_limit < 0:
+            raise ValueError("waiting_limit must be nonnegative.")
         self.packets_received = self.packets_dropped = 0
         self._occupancy = Occupancy()
         self._accepted = processed(env)
-        self._starts: deque[int] = deque()
-        self._end = 0
+        self._instant: int | None = None
+        self._waiting = 0
         self.downstream_store = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None
         self.store = self._retained or self.downstream_store
@@ -91,10 +91,17 @@ class Port:
         """Account for a packet removed from the retained store downstream."""
         self._occupancy.depart(packet.size, to_ns(self.env.now))
 
+    def _count_waiting(self, now: int) -> None:
+        # At the first event of a new instant, only the head started earlier.
+        # Every admission then counts through this instant, even a zero-time one.
+        if now != self._instant:
+            self._instant = now
+            self._waiting = max(0, len(self.downstream_store) - 1)
+
     def _drop(self, depth: float, increment: float) -> bool:
         return (
             self.qlimit is not None and depth + increment > self.qlimit
-            or self.waiting_limit > 0 and len(self._starts) >= self.waiting_limit
+            or self.waiting_limit > 0 and self._waiting >= self.waiting_limit
         )
 
     def put(self, packet: Packet) -> simpy.Event | None:
@@ -104,8 +111,8 @@ class Port:
         if self.element_id is not None:
             packet.perhop_time[self.element_id] = self.env.now
 
-        while self._starts and self._starts[0] < now:
-            self._starts.popleft()
+        if self.waiting_limit:
+            self._count_waiting(now)
         packets, size = self._occupancy.for_arrival(now)
         depth, increment = (size, packet.size) if self.limit_bytes else (packets, 1)
         if self._drop(depth, increment):
@@ -119,25 +126,24 @@ class Port:
         self._occupancy.admit(packet.size)
         if self._retained is not None:
             self._retained.put(packet)
-        start = max(now, self._end) if self.rate else now
         if self.waiting_limit:
-            self._starts.append(start)
+            self._waiting += 1
         if self.rate:
+            queue = self.downstream_store
+            start = queue[-1][0] if queue else now
             # Convert packet bytes to link bits and round each service up to ns.
-            self._end = start + serialization_ns(packet.size, self.rate)
-            self.downstream_store.append((self._end, packet))
-            call_at(
-                self.env, self._end, self._deliver, self._end, key=self.origin.draw()
-            )
+            end = start + serialization_ns(packet.size, self.rate)
+            queue.append((end, packet))
+            call_at(self.env, end, self._deliver, end, key=self.origin.draw())
         else:
-            self._forward(packet, now)
+            self._deliver(now, packet)
         return self._accepted
 
-    def _deliver(self, now: int) -> None:
-        _, packet = self.downstream_store.popleft()
-        self._forward(packet, now)
-
-    def _forward(self, packet: Packet, now: int) -> None:
+    def _deliver(self, now: int, packet: Packet | None = None) -> None:
+        if packet is None:  # Rate zero supplies the packet directly.
+            if self.waiting_limit:
+                self._count_waiting(now)
+            _, packet = self.downstream_store.popleft()
         # Finish local service before out.put() can re-enter this port.
         if self._retained is not None:
             self.out.put(packet, upstream_update=self.update, upstream_store=self.store)

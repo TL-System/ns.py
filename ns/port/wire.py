@@ -2,6 +2,7 @@
 
 import random
 from collections.abc import Callable
+from math import inf, nextafter
 from typing import Any
 
 import simpy
@@ -20,8 +21,9 @@ class Wire:
     from v0.5.0 when several components share Python's random generator.
 
     Pass origin=port.origin to order events with the upstream port. The wire
-    reads out at delivery. For an entry between nanoseconds, propagation starts
-    at the next whole nanosecond so the link never shortens a positive delay.
+    reads out at delivery. An entry between nanoseconds starts propagation at
+    the next whole nanosecond. One floating-point step past a grid point counts
+    as that grid point to absorb roundoff from a SimPy timeout.
     """
 
     def __init__(
@@ -60,9 +62,10 @@ class Wire:
                 )
             return None
 
-        # User processes can send between grid points. Keep a full link delay.
+        # Preserve the link delay for paced senders without turning ordinary
+        # floating-point addition (e.g. 0.1 + 0.2) into a full extra nanosecond.
         start = to_ns(self.env.now)
-        if seconds(start) < self.env.now:
+        if self.env.now > nextafter(seconds(start), inf):
             start += 1
         delivery = start + max(0, to_ns(self.delay_dist()))
         if self.store:

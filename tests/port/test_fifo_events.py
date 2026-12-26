@@ -52,6 +52,8 @@ def test_one_event_per_serialization_and_none_for_unlimited_rate(
         assert port.put(Packet(0, 1, i)) is admitted
     assert port.put(Packet(0, 1, 10)) is None
     assert len(sink.received) == (0 if rate else 10)
+    pending = list(range(10)) if rate else []
+    assert [item.packet_id for item in port.store.items] == pending
     assert drain(env) == (10 if rate else 0)
     assert sink.received == [(i + 1 if rate else 0, i) for i in range(10)]
     assert port.byte_size == port.busy == 0
@@ -82,6 +84,31 @@ def test_rate_at_arrival_output_at_delivery_and_rounding_per_packet() -> None:
     # A byte is 8 bits, so at 3 Gbit/s each 8/3 ns service rounds up to 3 ns.
     assert first.received == [(3, 0)]
     assert rest.received == [(6, 1), (9, 2), (10, 3)]
+
+
+def test_unlimited_arrival_during_a_backlog_frees_its_waiting_slot() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9, waiting_limit=2)
+    port.out = Sink(env)
+    port.put(Packet(0, 2, 0))
+    port.put(Packet(0, 2, 1))
+    assert port.put(Packet(0, 1, 2)) is None  # Both starts are at or after 0.
+    env.run(until=seconds(1))
+    port.rate = 0
+    assert port.put(Packet(env.now, 1, 3)) is not None
+    assert port.out.received == [(1, 3)]
+    env.run(until=seconds(2))
+    port.rate = 8e9
+    # Only packet 1 still counts as waiting. Its service starts at 2 ns.
+    assert port.put(Packet(env.now, 1, 4)) is not None
+    assert port.put(Packet(env.now, 1, 5)) is None
+    env.run()
+    assert port.out.received == [(1, 3), (2, 0), (4, 1), (5, 4)]
+
+
+def test_negative_waiting_limit_is_rejected() -> None:
+    with pytest.raises(ValueError, match="waiting_limit"):
+        Port(simpy.Environment(), 8e9, waiting_limit=-1)
 
 
 @pytest.mark.parametrize("retained", [False, True])
@@ -163,6 +190,15 @@ def test_fractional_entry_cannot_shorten_propagation(start: float) -> None:
     wire.put(Packet(start, 1, 0))
     env.run()
     assert env.now == seconds(3)
+
+
+def test_wire_does_not_add_a_nanosecond_for_float_addition_error() -> None:
+    env = simpy.Environment(initial_time=0.1 + 0.2)
+    wire = Wire(env, lambda: seconds(100))
+    wire.out = Sink(env)
+    wire.put(Packet(env.now, 1, 0))
+    env.run()
+    assert env.now == seconds(300_000_100)
 
 
 def test_wire_shares_port_origin_and_preserves_order_at_zero_delay() -> None:
