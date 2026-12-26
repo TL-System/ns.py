@@ -60,8 +60,8 @@ class TCPSink(PacketSink):
                 merged_stats.append([start, end])
         self.recv_buffer = merged_stats
 
-    def put(self, packet: Packet) -> None:
-        """Sends a packet to this element."""
+    def put(self, packet: Packet) -> simpy.Event:
+        """Accept the data and send an ACK, even for a duplicate segment."""
         super().put(packet)
 
         self.packet_arrived(packet)
@@ -96,3 +96,4 @@ class TCPSink(PacketSink):
         acknowledgment.is_app_limited = packet.is_app_limited
 
         self.out.put(acknowledgment)
+        return self._accepted
