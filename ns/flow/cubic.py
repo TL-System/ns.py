@@ -3,7 +3,7 @@
 Windows exposed to the transport are bytes; cubic curves use MSS-sized segments
 and seconds. This is the Days model, not Linux CUBIC or full RFC 9438: it uses
 segment-count slow start, a signed ACK step, and a simple elapsed-time friendly
-estimate. See evidence/phase5_cubic.md for the reference and model differences.
+estimate. See tests/reference/README.md for CPU comparisons and RTT differences.
 """
 
 from __future__ import annotations

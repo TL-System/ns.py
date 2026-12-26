@@ -6,8 +6,8 @@ Use it to study packet timing, scheduling, queue occupancy, and congestion
 control by connecting small components through `out` and `put(packet)`. The
 models deliberately omit some production protocol mechanisms; read the
 [model notes](docs/model_notes.md) before interpreting results as TCP, WFQ, RED,
-or BBR behavior. The [audit inventory](docs/modernization.md#component-inventory)
-links each module to its tests and reference evidence.
+or BBR behavior. The [test suite](tests/) groups checks by component. The
+[reference fixtures](tests/reference/README.md) document comparisons with Days.
 
 ## Installation
 
