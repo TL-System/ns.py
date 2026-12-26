@@ -8,10 +8,12 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.port.monitor import PortMonitor
 from ns.port.port import Port
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.pfc import PFC
 from ns.switch.fair import SERVERS, FairPacketSwitch
 from ns.switch.switch import SimplePacketSwitch
@@ -29,7 +31,8 @@ def test_simple_switch_maintains_the_one_event_default() -> None:
     assert sink.bytes_received == {0: 100}
 
 
-def test_plain_fair_switch_preserves_the_egress_port_hooks() -> None:
+@pytest.mark.parametrize("return_event", [True, False])
+def test_plain_fair_switch_preserves_the_egress_port_hooks(return_event: bool) -> None:
     env = simpy.Environment()
     switch = FairPacketSwitch(env, 1, 8e9, 1, [1], "DRR")
     switch.demux.fib = {0: 0}
@@ -42,7 +45,8 @@ def test_plain_fair_switch_preserves_the_egress_port_hooks() -> None:
             upstream_store: Any,
         ) -> simpy.Event | None:
             seen.append(packet)
-            return switch.ports[0].put(packet, upstream_update, upstream_store)
+            event = switch.ports[0].put(packet, upstream_update, upstream_store)
+            return event if return_event else None
 
     switch.egress_ports[0].out = Tap()
     packet = Packet(0, 100, 0)
@@ -52,6 +56,47 @@ def test_plain_fair_switch_preserves_the_egress_port_hooks() -> None:
     env.run()
     assert switch.egress_ports[0].packet_count == 0
     assert sink.bytes_received == {0: 100}
+
+
+@pytest.mark.parametrize("kind", ["FIFO", *SERVERS])
+def test_scheduler_enforces_switch_capacity_through_the_departure_ns(kind: str) -> None:
+    env = simpy.Environment()
+    switch = (
+        SimplePacketSwitch(env, 1, 8e9, 2, credit=[None])
+        if kind == "FIFO"
+        else FairPacketSwitch(env, 1, 8e9, 2, [1], kind)
+    )
+    switch.demux.fib = {0: 0}
+    port = switch.ports[0]
+    port.out = sink = PacketSink(env)
+    resident = PortMonitor(env, switch.egress_ports[0], lambda: seconds(5))
+    waiting = ServerMonitor(env, port, lambda: seconds(5))
+    assert port.put(Packet(0, 10, 0)) is not None
+    assert switch.put(Packet(0, 20, 1)) is not None
+    env.run(until=seconds(10))
+    assert resident.sizes == [2] and resident.sizes_byte == [30]
+    assert waiting.sizes[0] == [1] and waiting.byte_sizes[0] == [20]
+    assert port.put(Packet(env.now, 1, 2)) is None
+    while env.peek() == env.now:
+        env.step()  # The first packet departs but still counts for admission.
+    assert switch.egress_ports[0].packet_count == 1
+    assert switch.put(Packet(env.now, 1, 3)) is None
+    env.run(until=seconds(11))
+    assert switch.egress_ports[0].put(Packet(env.now, 1, 4)) is not None
+    env.run(until=seconds(36))
+    assert sink.arrivals[0] == [seconds(t) for t in (10, 30, 31)]
+    assert resident.sizes[-1] == resident.sizes_byte[-1] == 0
+    assert switch.egress_ports[0].packets_dropped == 2
+
+
+def test_full_fair_switch_reports_a_lost_link_credit() -> None:
+    env = simpy.Environment()
+    sender = FIFOServer(env, 8e9, credit=Credit(1, 100))
+    sender.out = switch = FairPacketSwitch(env, 1, 8e9, 0, [1], "DRR")
+    switch.demux.fib = {0: 0}
+    sender.put(Packet(0, 100, 0))
+    with pytest.raises(ValueError, match="credits"):
+        env.run()
 
 
 @pytest.mark.parametrize("kind", ["FIFO", *SERVERS])
