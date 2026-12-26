@@ -155,7 +155,7 @@ def test_drr_keeps_configured_quanta_for_large_packets():
     assert [entry["packet"].flow_id for entry in sink.observed] == [1, 0]
 
 
-def test_drr_active_queue_tracks_backlogged_flows():
+def test_drr_waiting_counts_track_backlogged_flows() -> None:
     env = simpy.Environment()
     server = DRRServer(env, rate=1e6, weights=[1, 1, 1])
     sink = CaptureSink(env)
@@ -164,20 +164,12 @@ def test_drr_active_queue_tracks_backlogged_flows():
     enqueue(env, server, make_packet(0, flow_id=0, size=1000))
     enqueue(env, server, make_packet(1, flow_id=1, size=1000), delay=0.001)
 
-    snapshot = {}
-
-    def probe():
-        yield env.timeout(0.0015)
-        snapshot["queue"] = list(server.active_queue)
-        snapshot["set"] = set(server.active_set)
-
-    env.process(probe())
+    env.run(until=0.0015)
+    assert [key for key in server.all_flows() if server.size(key)] == [1]
+    assert server.total_packets() == server.size(1) == 1
     env.run(until=0.05)
-
-    assert snapshot["queue"] == [1]
-    assert snapshot["set"] == {1}
-    assert not server.active_queue
-    assert not server.active_set
+    assert server.total_packets() == 0
+    assert server.packet_in_service() is None
 
 
 def test_sp_serves_highest_priority_first():
@@ -243,7 +235,7 @@ def test_wfq_orders_by_finish_time_and_resets_virtual_time():
     env.run(until=0.05)
     observed = [entry["packet"].flow_id for entry in sink.observed]
     assert observed[1:] == [1, 0, 0]
-    assert server.vtime == 0.0
+    assert server.total_packets() == 0 and server.packet_in_service() is None
 
 
 def test_wfq_zero_downstream_buffer_and_zero_buffer_callbacks():

@@ -7,6 +7,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.drr import DRRServer
+from ns.utils.retained_store import remove_packet
 
 
 class CaptureSink:
@@ -28,9 +29,9 @@ class RetainingSink:
             (self.env.now, packet, upstream_update, upstream_store)
         )
 
-    def release(self, index):
+    def release(self, index: int) -> None:
         _, packet, update, store = self.received[index]
-        assert store.get().value is packet
+        assert remove_packet(store, packet) is packet
         update(packet)
 
 
@@ -123,13 +124,13 @@ def test_arrival_to_current_backlogged_class_does_not_move_its_next_turn():
     enqueue_at(env, server, 0.3, c)
     env.run()
 
-    # B and C join during A's visit. A joins their tail when its 500-byte
-    # residual fails to cover a1, rather than when a2 arrives mid-service.
-    assert_departures(server, [a0, b, c, a1, a2],
+    # B and C missed the first refill. When the cursor wraps, all three
+    # receive credit and A can send a1 first with its 2000 bytes.
+    assert_departures(server, [a0, a1, b, c, a2],
                       [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
 
 
-def test_active_order_is_activation_fifo_even_for_reverse_class_ids():
+def test_numeric_rotation_even_for_reverse_activation_order():
     env = simpy.Environment()
     server = make_server(env, weights=(1, 1, 1))
     packets = [packet(i, queue_id) for i, queue_id in enumerate([2, 0, 1])]
@@ -137,8 +138,21 @@ def test_active_order_is_activation_fifo_even_for_reverse_class_ids():
         server.put(item)
     env.run()
 
-    # This active-list variant follows first activation, unlike Days' class cursor.
-    assert_departures(server, packets, [1, 2, 3])
+    # The first refill starts at class 0, even though class 2 arrived first.
+    assert_departures(server, [packets[1], packets[2], packets[0]], [1, 2, 3])
+
+
+def test_quantum_rounds_down_to_whole_bytes() -> None:
+    env = simpy.Environment()
+    server = make_server(env, weights=(7, 8), rate=8_000_000_000)
+    # Each class-1 round grants floor(1500 * 8 / 7) = 1714 bytes.
+    # Four rounds leave 6856 bytes, one too few. Class 0 gets a fifth turn.
+    small = [packet(i, 0) for i in range(5)]
+    jumbo = packet(5, 1, 6857)
+    for item in [*small, jumbo]:
+        server.put(item)
+    env.run()
+    assert [p for _, p in server.out.received] == [*small, jumbo]
 
 
 def test_weights_are_byte_quanta_and_fifo_holds_within_a_mapped_class(capsys):

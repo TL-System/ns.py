@@ -204,9 +204,7 @@ def test_days_cpu_observations_have_independent_expected_departures(name, expect
         "sp_boundaries_ties_idle",
         "drr_credit_carry_idle",
         "wfq_tags_ties_idle",
-        # Days selects packet 9 after packet 6 departs at 23 ns; ideal GPS
-        # would select packet 12 then, changing the departure identity order.
-        "wfq_active_clock_difference",
+        "drr_activation_order_difference",
     ],
 )
 def test_shared_scheduler_decisions_and_times_match_days_cpu(name):
@@ -219,14 +217,17 @@ def test_shared_scheduler_decisions_and_times_match_days_cpu(name):
     )
 
 
-def test_drr_active_fifo_order_differs_from_days_numeric_class_rotation():
-    case = CASES["drr_activation_order_difference"]
+def test_wfq_fluid_clock_differs_from_older_days_cpu_packet_clock() -> None:
+    case = CASES["wfq_active_clock_difference"]
     departures, deliveries = run_python(case)
-    # Class 1 activates first, then class 0. Textbook DRR's active FIFO serves
-    # that order. Days starts its numeric class rotation at 0 and serves 0 first.
+    # The pinned CPU revision dropped class 0's weight at 10 ns. In current
+    # Days its fluid work still counts at 15 ns, so packet 12 beats packet 9.
     expected = [
-        {"packet_id": 0, "time_ns": 1000},
-        {"packet_id": 3, "time_ns": 2000},
+        {"packet_id": 0, "time_ns": 10},
+        {"packet_id": 6, "time_ns": 23},
+        {"packet_id": 12, "time_ns": 33},
+        {"packet_id": 9, "time_ns": 47},
+        {"packet_id": 3, "time_ns": 147},
     ]
     assert_observations(departures, expected)
     assert_observations(
