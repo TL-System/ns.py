@@ -52,3 +52,23 @@ Repository = "https://github.com/TL-System/ns.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ns"]
+
+[tool.ty.analysis]
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+disjoint-cast = "error"
+division-by-zero = "error"
+dynamic-function-decorator-return = "error"
+invalid-legacy-positional-parameter = "error"
+mismatched-enum-name = "error"
+mismatched-sentinel-name = "error"
+missing-direct-dependency = "error"
+non-exhaustive-match = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+truthiness-test-of-none-union = "error"
+unsound-assignment = "error"
+unsupported-dynamic-base = "error"
