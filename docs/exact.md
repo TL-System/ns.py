@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all thirteen cases with pytest. These commands work without a Days
+or check all fourteen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -19,6 +19,7 @@ uv run --locked python scripts/compare_days.py tests/reference/days/cubic
 uv run --locked python scripts/compare_days.py tests/reference/days/dctcp
 uv run --locked python scripts/compare_days.py tests/reference/days/pfc
 uv run --locked python scripts/compare_days.py tests/reference/days/roce_go_back_n
+uv run --locked python scripts/compare_days.py tests/reference/days/dcqcn
 uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
 
@@ -48,7 +49,7 @@ do
     uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
         --mechanism "$mechanism" --seed 20261226 --cases 200
 done
-for traffic in roce mixed
+for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed dcqcn dcqcn-mixed
 do
     uv run --locked python tests/exact/random_roce.py --days "$DAYS" \
         --traffic "$traffic" --seed 20261226 --cases 200
@@ -92,12 +93,14 @@ Reno and CUBIC data too, but the receiver echoes marks only for DCTCP.
 
 ## RoCE Go-back-N
 
-For a byte-limited `RoCE` flow, use `congestion_control = "none"` and
+For fixed-rate `RoCE`, use `congestion_control = "none"` and
 specify `retransmit_timeout_ns` in `[flow.traffic.roce]`. The host link
 sets the pacing rate and the constant packet size sets the MTU. Days
 ignores `arr_dist` and sorts these flows with interval zero. TCP precedes
 RoCE on a tie. Feedback priority, timeout, ACK cadence, NACK interval,
 duplicate ACK policy, ACK size and window break ties between pairs.
+For [DCQCN](model_notes.md#dcqcn), set `max_rate_gbps` in `[flow.traffic.dcqcn]`.
+RoCE sorts by the full MTU time at that rate, plain `DCQCN` by its pacing interval.
 
 Each pair reserves one ID for its pacing timer. The token has no packet
 row. A frame gets a fresh ID and its full route when the card chooses the
@@ -110,7 +113,7 @@ The [reference](../tests/reference/days/roce_go_back_n.json) loses the
 third of four frames. The receiver discards the fourth and NACKs byte 2000.
 The sender replays both frames and receives the final ACK at 15,712 ns.
 The [random incasts](../tests/exact/random_roce.py) combine five disciplines
-with ECN on and off, lossy queues, PFC and credits. Both traffic sets send
+with ECN on and off, lossy queues, PFC and credits. All traffic sets send
 data in both directions. The mixed cases also put TCP and a constant source
 on the same cards as RoCE. Use `--discipline WFQ`, for example, to hold the
 scheduler fixed. See the [transport rules](model_notes.md#roce-go-back-n).
@@ -192,8 +195,8 @@ rec.write("build/trace")
 
 ## Coverage
 
-The thirteen references cover constant `PacketDistribution` flows, Reno,
-CUBIC, DCTCP, fixed-rate RoCE Go-back-N, marking and link control with
+The fourteen references cover constant `PacketDistribution` flows, Reno,
+CUBIC, DCTCP, DCQCN, fixed-rate RoCE Go-back-N, marking and link control with
 TailDrop. Fresh runs support explicit flows on custom graphs with a unique
 shortest path, including per-edge delays and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
@@ -204,7 +207,7 @@ can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
-- Transport and routing include `dcqcn`, `roce_selective`, `hpcc`, `swift`,
+- Transport and routing include `roce_selective`, `hpcc`, `swift`,
   `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,

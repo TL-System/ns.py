@@ -4,6 +4,8 @@ import argparse
 import json
 import subprocess
 import tomllib
+from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import IntEnum
 from itertools import pairwise, zip_longest
 from pathlib import Path
@@ -16,10 +18,12 @@ import simpy
 from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
+from ns.flow.dcqcn import DCQCN
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow as Stream
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
+from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
 from ns.packet.roce_sink import RoCESink
@@ -36,7 +40,7 @@ from ns.scheduler.pfc import PFC
 from ns.switch.fair import SERVERS
 from ns.topos.routing import shortest_path
 from ns.utils.recorder import Recorder, Tap
-from ns.utils.schedule import Origin, seconds, to_ns
+from ns.utils.schedule import Origin, seconds, serialization_ns, to_ns
 from scripts.days_reference import FIXTURES, PACKET_FILES
 
 type Table = dict[str, Any]
@@ -51,11 +55,23 @@ class Transport(IntEnum):
     RENO = 1
     CUBIC = 2
     DCTCP = 3
-    ROCE = 4
+    DCQCN = 4
+    ROCE = 5
+
+
+@dataclass(frozen=True, order=True)
+class DCQCNKey:
+    """Order by the initial controller settings, including the rounded gain."""
+
+    settings: tuple[int, ...]
+    cnp_interval_ns: int
+    pacing_interval_ns: int
+    feedback_priority: int
+    cc: DCQCN = field(compare=False)
 
 
 class RoCE(NamedTuple):
-    """Fixed-rate Go-back-N settings, in Days' RoceTrafficKey order."""
+    """Go-back-N settings, in Days' RoceTrafficKey order."""
 
     feedback_priority: int
     retransmit_timeout_ns: int
@@ -64,6 +80,7 @@ class RoCE(NamedTuple):
     duplicate_ack: bool = True
     ack_size_bytes: int = 64
     window_bytes: int = 0
+    variable_window: bool = False
 
 
 class Flow(NamedTuple):
@@ -77,6 +94,7 @@ class Flow(NamedTuple):
     packet_size: int
     termination: tuple[str, int]
     transport: Transport
+    dcqcn: DCQCNKey | None = None
     roce: RoCE | None = None
 
 
@@ -93,19 +111,65 @@ def constant(dist: Table) -> float:
     return dist["low"]
 
 
+def dcqcn_key(
+    options: Table, priority: int, mtu: int, pair: RoCE | None,
+) -> DCQCNKey:
+    """Convert Days' decimal Gbit/s to whole bit/s before sorting flows."""
+    if "max_rate_gbps" not in options:
+        raise ValueError("DCQCN needs max_rate_gbps in [flow.traffic.dcqcn].")
+    rates = {
+        "max_rate_gbps", "min_rate_gbps", "rate_gbps", "ai_rate_gbps", "hai_rate_gbps",
+    }
+    timers = {"alpha_resume_interval_ns", "rate_decrease_interval_ns", "rp_timer_ns"}
+    plain = {"cnp_priority", "cnp_interval_ns", "pacing_interval_ns"}
+    if pair is not None and (bad := plain & options.keys()):
+        raise ValueError(f"RoCE does not use {min(bad)}.")
+    settings: Table = {}
+    for name, value in options.items():
+        if name in rates or name in timers or name in plain:
+            amount = Decimal(str(value))
+            if name in rates:
+                amount *= 1_000_000_000
+            if amount < 0 or amount != int(amount):
+                raise ValueError(f"{name} must give a nonnegative whole value.")
+            settings[name.removesuffix("_gbps")] = int(amount)
+        elif name in ("g", "fast_recovery_times", "clamp_target_rate"):
+            settings[name] = value
+        else:
+            raise ValueError(f"Unknown DCQCN option {name!r}.")
+    feedback = settings.pop("cnp_priority", priority)
+    if feedback > 7:
+        raise ValueError("cnp_priority must be between 0 and 7.")
+    cnp = settings.pop("cnp_interval_ns", 0)
+    pacing = settings.pop("pacing_interval_ns", 1000)
+    if not pacing:
+        raise ValueError("pacing_interval_ns must be positive.")
+    cc = DCQCN(**settings)
+    if settings.get("min_rate", 100_000_000) > cc.rate:
+        raise ValueError("DCQCN minimum rate exceeds the initial rate.")
+    if pair is not None:
+        feedback = pair.feedback_priority
+        pacing = serialization_ns(mtu, cc.max_rate)
+    key = (
+        cc.rate, cc.min_rate, cc.max_rate, cc.ai_rate, cc.hai_rate, cc.g_q63,
+        cc.alpha_resume_interval_ns, cc.rate_decrease_interval_ns, cc.rp_timer_ns,
+        cc.fast_recovery_times, cc.clamp_target_rate,
+    )
+    return DCQCNKey(key, cnp, pacing, feedback, cc)
+
+
 def roce_key(traffic: Table, priority: int) -> RoCE:
-    """A controller-free queue pair paces at the host's line rate."""
-    if "duration" in traffic or traffic.get("size", 0) <= 0:
-        raise ValueError("RoCE requires a positive byte size.")
-    if not 0 <= priority <= 7:
-        raise ValueError("RoCE priority must be between 0 and 7.")
-    if {"tcp", "dcqcn", "swift", "hpcc"} & traffic.keys():
-        raise ValueError("Fixed-rate RoCE takes no controller table.")
+    """DCQCN is the default. A controller-free pair uses the host line rate."""
     options = traffic.get("roce", {}).copy()
     if "retransmit_timeout_ns" not in options:
         raise ValueError("RoCE needs retransmit_timeout_ns, or 0 for no timer.")
-    if options.pop("congestion_control", "dcqcn") != "none":
-        raise ValueError('Only RoCE with congestion_control = "none" is supported.')
+    control = options.pop("congestion_control", "dcqcn")
+    if control not in ("dcqcn", "none"):
+        raise ValueError('RoCE supports congestion_control = "dcqcn" or "none".')
+    if control == "dcqcn" and "dcqcn" not in traffic:
+        raise ValueError("DCQCN requires a [flow.traffic.dcqcn] table.")
+    if control == "none" and "dcqcn" in traffic:
+        raise ValueError("Fixed-rate RoCE takes no DCQCN table.")
     if options.pop("recovery", "go_back_n") != "go_back_n":
         raise ValueError('Only RoCE recovery = "go_back_n" is supported.')
     if {"reorder_packets", "retry_limit"} & options.keys():
@@ -122,31 +186,47 @@ def flow_key(flow: Table) -> Flow:
     ((src, dst),) = flow["graph"]
     traffic = flow["traffic"]
     priority = flow.get("priority", 0)
-    roce = roce_key(traffic, priority) if flow["flow_type"] == "RoCE" else None
+    kind = flow["flow_type"]
+    packet_size = int(constant(traffic["pkt_size_dist"]))
+    roce = dcqcn = None
+    if kind != "PacketDistribution" and (
+        "duration" in traffic or traffic.get("size", 0) <= 0
+    ):
+        raise ValueError(f"{kind} requires a positive byte size.")
+    if "dcqcn" in traffic and kind not in ("RoCE", "DCQCN"):
+        raise ValueError("DCQCN options require a DCQCN or RoCE flow.")
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
         bound = ("duration", to_ns(traffic["duration"]))
-    if flow["flow_type"] == "PacketDistribution":
+    if kind in ("RoCE", "DCQCN"):
+        if not 0 <= priority <= 7:
+            raise ValueError(f"{kind} priority must be between 0 and 7.")
+        if {"tcp", "swift", "hpcc"} & traffic.keys():
+            raise ValueError(f"Unsupported controller table on {kind} traffic.")
+        if kind == "RoCE":
+            roce = roce_key(traffic, priority)
+        elif "roce" in traffic:
+            raise ValueError("DCQCN flows take no RoCE options.")
+        if kind == "DCQCN" or "dcqcn" in traffic:
+            dcqcn = dcqcn_key(traffic.get("dcqcn", {}), priority, packet_size, roce)
+        interval = dcqcn.pacing_interval_ns if dcqcn else 0
+        transport = Transport.ROCE if roce else Transport.DCQCN
+    elif kind == "PacketDistribution":
         interval = to_ns(constant(traffic["arr_dist"]))
         transport = Transport.CONSTANT
-    elif flow["flow_type"] == "TCP":
-        if bound[0] != "bytes" or bound[1] <= 0:
-            raise ValueError("TCP requires a positive byte size.")
+    elif kind == "TCP":
         # ACKs clock TCP. Days ignores arr_dist even when ordering the flows.
         interval = 0
         name = traffic["tcp"]["cc_algorithm"].removeprefix("TCP").upper()
         if name not in ("RENO", "CUBIC", "DCTCP"):
             raise ValueError(f"Unsupported TCP congestion control {name!r}.")
         transport = Transport[name]
-    elif roce is not None:
-        interval = 0
-        transport = Transport.ROCE
     else:
-        raise ValueError("Only PacketDistribution, TCP and RoCE flows are supported.")
+        raise ValueError(f"Unsupported flow type {kind!r}.")
     return Flow(
         src, dst, priority, to_ns(traffic.get("initial_delay", 0)),
-        interval, int(constant(traffic["pkt_size_dist"])), bound, transport, roce,
+        interval, packet_size, bound, transport, dcqcn, roce,
     )
 
 
@@ -184,8 +264,9 @@ def pause_policy(policy: Table, flows: list[Flow], delays: list[float]) -> PFC:
     def priority(packet: Packet) -> int:
         assert isinstance(packet.flow_id, int)
         flow = flows[packet.flow_id]
-        if flow.roce is not None and packet.is_roce_control:
-            return flow.roce.feedback_priority
+        feedback = flow.roce or flow.dcqcn
+        if feedback is not None and packet.is_roce_control:
+            return feedback.feedback_priority
         return flow.priority
 
     xoff = list(policy["xoff"])
@@ -340,6 +421,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 fid, flow.source, flow.target,
                 size=limit, start_time=seconds(flow.start_ns),
             )
+            control = flow.dcqcn
             if flow.roce is not None:
                 pair = flow.roce
                 receiver = RoCESink(
@@ -352,10 +434,25 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 roce = RoCEPacketGenerator(
                     env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
                     rto=seconds(pair.retransmit_timeout_ns), window=pair.window_bytes,
-                    priority=flow.priority,
+                    priority=flow.priority, variable_window=pair.variable_window,
+                    cc=control.cc if control else None,
                 )
                 roce.on_frame = rec.source(route=route).put
                 receiver.out = rec.source(destination.tx, route=reverse)
+                continue
+            if control is not None:
+                stream.finish_time = seconds(horizon)
+                notification = DCQCNSink(
+                    env, host=destination,
+                    cnp_interval=seconds(control.cnp_interval_ns),
+                    rec_arrivals=False, rec_waits=False,
+                )
+                paced = DCQCNSource(
+                    env, stream, control.cc, host=sender, mtu=flow.packet_size,
+                    pacing_interval=seconds(flow.interval_ns), sink=notification,
+                )
+                paced.out = rec.source(sender.tx, route=route)
+                notification.out = rec.source(destination.tx, route=reverse)
                 continue
             mss = flow.packet_size
             if flow.transport == Transport.CUBIC:
@@ -434,12 +531,18 @@ def compare(
     with TemporaryDirectory() as tmp:
         if source.is_dir():
             reference = source
-            data = json.loads(source.with_suffix(".json").read_text(encoding="utf-8"))
+            data = json.loads(
+                source.with_suffix(".json").read_text(encoding="utf-8"),
+                parse_float=Decimal,
+            )
             scenario = data["scenario"]
         else:
             if days is None:
                 raise ValueError("A TOML scenario requires --days BINARY.")
-            scenario = tomllib.loads(source.read_text(encoding="utf-8"))
+            # The Q63 gain uses more significant digits than a binary float.
+            scenario = tomllib.loads(
+                source.read_text(encoding="utf-8"), parse_float=Decimal,
+            )
             reference = Path(tmp) / "days"
             subprocess.run(
                 [

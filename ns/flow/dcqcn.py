@@ -16,7 +16,7 @@ class DCQCN:
     """One flow's rate in bits/s, with whole nanosecond times and intervals.
 
     Deliver all marks with ``on_feedback(now_ns)``, then call ``advance(now_ns)``
-    before reading the state at that time. Timer intervals must be positive.
+    before reading the state at that time. Use positive integer timer intervals.
     Pass a decimal string for ``g`` to preserve every digit of a long gain.
     Set ``min_rate`` on links below 100 Mbit/s, or marks cannot slow the flow.
     The methods return the counts of alpha ticks, rate increases and cuts.
@@ -37,13 +37,30 @@ class DCQCN:
         fast_recovery_times: int = 1,
         clamp_target_rate: bool = False,
     ) -> None:
+        if rate is None:
+            rate = max_rate
+        rates = (max_rate, rate, min_rate, ai_rate, hai_rate)
+        if any(not r.is_integer() or r < 0 for r in rates):
+            raise ValueError("DCQCN rates must be nonnegative whole bits/s.")
+        if min(min_rate, rate) < 3:
+            raise ValueError("DCQCN needs a minimum rate of at least 3 bit/s.")
+        if rate > max_rate:
+            raise ValueError("The initial DCQCN rate exceeds max_rate.")
+        intervals = (alpha_resume_interval_ns, rate_decrease_interval_ns, rp_timer_ns)
+        if any(type(t) is not int or t <= 0 for t in intervals):
+            raise ValueError("DCQCN intervals must be positive integers (nanoseconds).")
+        if fast_recovery_times < 0:
+            raise ValueError("fast_recovery_times must be nonnegative.")
         self.max_rate = int(max_rate)
-        self.rate = self.target_rate = self.max_rate if rate is None else int(rate)
-        self.min_rate = min(min_rate, self.rate)
+        self.rate = self.target_rate = int(rate)
+        self.min_rate = min(int(min_rate), self.rate)
         # Round the decimal gain to nearest, ties to even, once at setup.
-        self.g_q63 = round(Fraction(str(g)) * DCQCN_ALPHA_ONE)
-        self.ai_rate = ai_rate
-        self.hai_rate = hai_rate
+        gain = Fraction(str(g))
+        if not 0 <= gain <= 1:
+            raise ValueError("DCQCN gain g must be between 0 and 1.")
+        self.g_q63 = round(gain * DCQCN_ALPHA_ONE)
+        self.ai_rate = int(ai_rate)
+        self.hai_rate = int(hai_rate)
         self.alpha_resume_interval_ns = alpha_resume_interval_ns
         self.rate_decrease_interval_ns = rate_decrease_interval_ns
         self.rp_timer_ns = rp_timer_ns
@@ -60,6 +77,11 @@ class DCQCN:
     def alpha(self) -> float:
         """Congestion estimate as a fraction."""
         return self.alpha_q63 / DCQCN_ALPHA_ONE
+
+    @property
+    def rate_floor(self) -> int:
+        """Lower bound after averaging two rates with separately floored halves."""
+        return 2 * ((self.min_rate - 1) // 2)
 
     def on_feedback(self, now_ns: int) -> Firings:
         """Apply strictly earlier timers, then record one CNP or ECN echo."""

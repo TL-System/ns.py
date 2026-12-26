@@ -1,4 +1,4 @@
-"""Compare seeded Go-back-N incasts and mixed cards with Days outside pytest."""
+"""Compare seeded RoCE and unreliable DCQCN incasts with Days outside pytest."""
 
 import argparse
 import csv
@@ -13,7 +13,35 @@ from scripts.days_reference import flow, network, traffic
 from tests.exact.random_fabric import DISCIPLINES
 
 
-def scenario(seed: int, mixed: bool, discipline: str) -> str:
+def controller(rng: Random, rate: int, frame: int, unreliable: bool) -> str:
+    """Vary the initial rate, recovery and ties between controller timers."""
+    maximum = rate // 10**9 * rng.choice([0.5, 1, 1, 2])
+    decrease = rng.choice([99, 999, 4000, max(1, frame - 1)])
+    settings = f"""[flow.traffic.dcqcn]
+max_rate_gbps = {maximum}
+rate_gbps = {maximum / rng.choice([1, 1, 2, 4])}
+min_rate_gbps = {rng.choice([0.1, 0.25, 1])}
+g = {rng.choice(["0", "0.00390625", "0.1234567890123456789", "0.5", "1"])}
+alpha_resume_interval_ns = {rng.choice([1000, frame, decrease + 1])}
+rate_decrease_interval_ns = {decrease}
+rp_timer_ns = {rng.choice([2000, 50000, 2 * decrease, 900000])}
+ai_rate_gbps = {rng.choice([0, 0.05, 0.5])}
+hai_rate_gbps = {rng.choice([0.1, 1])}
+fast_recovery_times = {rng.randrange(4)}
+clamp_target_rate = {str(bool(rng.getrandbits(1))).lower()}
+"""
+    if unreliable:
+        pacing = rng.choice([1000, frame, max(1, frame // 2)])
+        settings += f"""pacing_interval_ns = {pacing}
+cnp_interval_ns = {rng.choice([0, 100, frame, 2 * frame, 8000])}
+cnp_priority = {rng.randrange(3)}
+"""
+    return settings
+
+
+def scenario(
+    seed: int, mixed: bool, discipline: str, transport: str = "roce",
+) -> str:
     """Several hosts share a trunk. The far host also sends data back."""
     rng = Random(seed)
     leaves = rng.randint(2, 4)
@@ -75,6 +103,8 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
     duration = rng.choice([0.00001, 0.0001, 0.0003, 0.001])
     topology = topology.replace("duration = 0.0001", f"duration = {duration}")
 
+    controlled = transport in ("roce-dcqcn", "dcqcn")
+
     def stream(src: int, dst: int, kind: str) -> str:
         mtu = rng.choice(sizes)
         size = mtu * rng.randint(4, 12) - rng.randrange(mtu)
@@ -87,8 +117,9 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
             window = rng.choice([0, 1, mtu, mtu + 1, 3 * mtu])
             if not rto and window:
                 window = max(window, (cadence - 1) * mtu + 1)
+            cc = "dcqcn" if controlled else "none"
             params += f"""[flow.traffic.roce]
-congestion_control = "none"
+congestion_control = "{cc}"
 retransmit_timeout_ns = {rto}
 window_bytes = {window}
 ack_every_packets = {cadence}
@@ -97,14 +128,19 @@ duplicate_ack = {str(bool(rto or rng.getrandbits(1))).lower()}
 nack_interval_ns = {rng.choice([0, 1000, 500000])}
 feedback_priority = {rng.randrange(3)}
 """
+            if controlled and window and (rto or cadence == 1) and rng.getrandbits(1):
+                params += "variable_window = true\n"
         elif kind == "TCP":
             cc = rng.choice(["TCPReno", "TCPCubic", "DCTCP"])
             params += f'[flow.traffic.tcp]\ncc_algorithm = "{cc}"'
+        if controlled and kind in ("RoCE", "DCQCN"):
+            params += controller(rng, rate, frame, kind == "DCQCN")
         source = flow(kind, params, src, dst)
         return source.replace("graph =", f"priority = {rng.randrange(3)}\ngraph =")
 
-    flows = [stream(i, target, "RoCE") for i in range(leaves)]
-    flows += [stream(0, target, "RoCE"), stream(target, 0, "RoCE")]
+    primary = "DCQCN" if transport == "dcqcn" else "RoCE"
+    flows = [stream(i, target, primary) for i in range(leaves)]
+    flows += [stream(0, target, primary), stream(target, 0, primary)]
     if mixed:
         for src, dst in [(0, target), (target, 0)]:
             flows += [stream(src, dst, "TCP"), stream(src, dst, "PacketDistribution")]
@@ -115,19 +151,27 @@ feedback_priority = {rng.randrange(3)}
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=Path, required=True)
-    parser.add_argument("--traffic", choices=["roce", "mixed"], required=True)
+    parser.add_argument(
+        "--traffic", required=True,
+        choices=[
+            "roce", "mixed", "roce-dcqcn", "roce-dcqcn-mixed", "dcqcn", "dcqcn-mixed",
+        ],
+        help="Mixed runs add TCP and constant sources on both end hosts.",
+    )
     parser.add_argument("--discipline", choices=DISCIPLINES)
     parser.add_argument("--seed", type=int, default=20261226)
     parser.add_argument("--cases", type=int, default=200)
     args = parser.parse_args()
     if args.cases <= 0:
         parser.error("--cases must be positive")
-    packets = delivered = drops = marked = nacks = 0
+    packets = delivered = drops = marked = nacks = cnps = 0
+    mixed = args.traffic.endswith("mixed")
+    transport = args.traffic.removesuffix("-mixed")
     with TemporaryDirectory() as tmp:
         source, output = Path(tmp) / "incast.toml", Path(tmp) / "ns"
         for seed in range(args.seed, args.seed + args.cases):
             kind = args.discipline or DISCIPLINES[seed % len(DISCIPLINES)]
-            config = scenario(seed, args.traffic == "mixed", kind)
+            config = scenario(seed, mixed, kind, transport)
             source.write_text(config, encoding="utf-8")
             try:
                 counts, diff = compare(source, output, args.days)
@@ -142,10 +186,11 @@ def main() -> None:
                 for row in csv.DictReader(file):
                     marked += int(row["ecn_marked"])
                     nacks += row["kind"] == "roce_nack"
+                    cnps += row["kind"] == "dcqcn_cnp"
     print(
         f"{args.cases} {args.traffic} {args.discipline or 'all disciplines'} scenarios "
         f"equal byte for byte. {packets} packets, {delivered} delivered, "
-        f"{drops} dropped, {marked} marked, {nacks} NACKs."
+        f"{drops} dropped, {marked} marked, {nacks} NACKs, {cnps} CNPs."
     )
 
 
