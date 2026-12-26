@@ -249,7 +249,10 @@ It returns them together when it has at least `coalesce_units` or the last
 packet from that link leaves the waiting queue. A return takes the same
 64-byte serialization and reverse propagation as a PAUSE.
 
-Use lossless links. Each pool must fit its largest packet. For each
+Use lossless links. A packet lost on a link with credits raises a
+`ValueError`, since its credits could never return. If credits are set on an
+output that leads to a sink or a plain `Port`, nothing returns them, and the run
+ends early without an error. Each pool must fit its largest packet. For each
 receiving queue, allow at least the sum of incoming pools in packets,
 or that sum times `unit_bytes` for ECN byte capacity. Leave the resident
 buffer unbounded or include room for service. Cyclic dependencies can

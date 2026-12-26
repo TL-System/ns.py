@@ -7,10 +7,12 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.port.wire import Wire
 from ns.scheduler.credit import Credit
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
 from ns.switch.fair import SERVERS
+from ns.switch.switch import SimplePacketSwitch
 from ns.utils.schedule import seconds, to_ns
 
 
@@ -161,3 +163,22 @@ def test_zero_byte_packet_does_not_trigger_a_credit_return() -> None:
     env.run()
     assert sink.arrivals[0] == [0]
     assert env.now == 0
+
+
+@pytest.mark.parametrize("lossy", ["queue", "resident buffer", "wire"])
+def test_a_lost_packet_on_a_credited_link_is_an_error(lossy: str) -> None:
+    """Its credits could never return, so the run would just end early."""
+    env = simpy.Environment()
+    fast = FIFOServer(env, 8e9, credit=Credit(8, 1000))
+    if lossy == "queue":
+        fast.out = last = FIFOServer(env, 1e9, waiting_limit=4)
+    elif lossy == "resident buffer":
+        fast.out = switch = SimplePacketSwitch(env, 1, 1e9, 4, credit=[None])
+        switch.demux.fib, last = {0: 0}, switch.ports[0]
+    else:
+        fast.out = last = Wire(env, lambda: 0, loss_dist=lambda packet_id: 1)
+    last.out = PacketSink(env)
+    for i in range(20):
+        fast.put(Packet(0, 1000, i))
+    with pytest.raises(ValueError, match="credits"):
+        env.run()
