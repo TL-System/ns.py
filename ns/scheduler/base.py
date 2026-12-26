@@ -243,8 +243,7 @@ class Scheduler:
             and upstream_update is not None
             and upstream_store is not None
         ):
-            self.upstream_updates[packet] = upstream_update
-            self.upstream_stores[packet] = upstream_store
+            self.retain(packet, upstream_update, upstream_store)
         if full:
             self.packets_dropped += 1
             self.update(packet)
@@ -341,6 +340,13 @@ class Scheduler:
         # A reentrant put may have already requested this choice.
         if self._waiting.packets:
             self._schedule_choice(event.time_ns)
+
+    def retain(
+        self, packet: Packet, update: Callable[[Packet], None], store: Any,
+    ) -> None:
+        """Remember where to release an accepted packet after service."""
+        self.upstream_updates[packet] = update
+        self.upstream_stores[packet] = store
 
     def update(self, packet: Packet) -> None:
         """Propagate a downstream release once, in actual service order."""
