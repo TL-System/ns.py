@@ -10,6 +10,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.scheduler.credit import Credit, CreditReturn
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
@@ -76,7 +77,10 @@ class Scheduler:
         zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
         origin: Origin | None, waiting_limit: int | None,
         ecn: ECNRamp | None = None, pfc: PFC | None = None,
+        credit: Credit | None = None,
     ) -> None:
+        if pfc is not None and credit is not None:
+            raise ValueError("Choose either PFC or credits for flow control.")
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
         if waiting_limit is not None and (
@@ -93,6 +97,9 @@ class Scheduler:
         self._paused: Counter[Hashable] = Counter()
         self._priorities: dict[Packet, Hashable] = {}
         self._monitors: dict[tuple[object, Hashable], PFCMonitor | None] = {}
+        self.credit = credit
+        self.available_credits = credit.initial_credits if credit else 0
+        self._returns: dict[object, CreditReturn] = {}
         self.debug = debug
         self.out: Any = None
         self.packets_received = 0
@@ -141,15 +148,22 @@ class Scheduler:
     def pause(self, cls: Hashable) -> None:
         """Block the next transmission of this priority, leaving service alone."""
         self._paused[cls] += 1
-        if self._choice is not None and self._dequeue(peek=True) is None:
-            self._choice.cancel()
-            self._choice = None
+        if self._choice is not None:
+            self._schedule_choice(to_ns(self.env.now))
 
     def resume(self, cls: Hashable) -> None:
         """Release one receiver's hold, waking only on the last release."""
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
         elif self._paused.pop(cls, 0) and self._waiting.packets:
+            self._schedule_choice(to_ns(self.env.now))
+
+    def refund(self, units: int) -> None:
+        """Restore units and retry the normal discipline on an idle link."""
+        if self.credit is None:
+            raise ValueError("This link has no credits.")
+        self.available_credits = self.credit.refund(self.available_credits, units)
+        if self._waiting.packets:
             self._schedule_choice(to_ns(self.env.now))
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
@@ -196,14 +210,17 @@ class Scheduler:
         """Admit a packet and wake an idle port, or return None on tail drop."""
         if not isfinite(packet.size) or packet.size < 0:
             raise ValueError("Packet size must be finite and nonnegative.")
+        if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
+            raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(self.env.now)
         class_id = self.flow_classes(packet)
+        upstream = getattr(packet, "upstream", None)
         monitor = None
         priority = class_id
         if self.pfc is not None:
             if self.pfc.priority is not None:
                 priority = self.pfc.priority(packet)
-            link = getattr(packet, "upstream", None), priority
+            link = upstream, priority
             if link not in self._monitors:
                 self._monitors[link] = self.pfc.monitor(*link)
             monitor = self._monitors[link]
@@ -240,6 +257,11 @@ class Scheduler:
             self._priorities[packet] = priority
             if monitor is not None:
                 monitor.change(packet.size, now, self.origin)
+        incoming = getattr(upstream, "credit", None)
+        if incoming is not None:
+            if upstream not in self._returns:
+                self._returns[upstream] = CreditReturn(upstream, incoming)
+            self._returns[upstream].waiting += incoming.units(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
         if self.current_packet is None and priority not in self._paused:
@@ -247,12 +269,22 @@ class Scheduler:
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
-        if self._choice is not None or self.current_packet is not None:
+        if self.current_packet is not None:
             return
-        if self._paused and self._dequeue(peek=True) is None:
-            return
-        self._choice = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
-        self._choice.callbacks.append(self._choose)
+        if self.credit is not None or self._paused:
+            # Preview the ordinary winner without spending a round-robin grant.
+            # New arrivals can change it even within the same nanosecond.
+            head = self._dequeue(peek=True)
+            if head is None or (
+                self.credit and self.credit.units(head[1].size) > self.available_credits
+            ):
+                if self._choice is not None:
+                    self._choice.cancel()
+                    self._choice = None
+                return
+        if self._choice is None:
+            self._choice = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
+            self._choice.callbacks.append(self._choose)
 
     def _choose(self, event: ScheduledEvent) -> None:
         """Start service only after all arrivals and timers of this instant."""
@@ -261,6 +293,8 @@ class Scheduler:
         winner = self._dequeue()
         assert winner is not None
         class_id, packet = winner
+        if self.credit is not None:
+            self.available_credits -= self.credit.units(packet.size)
         self.current_packet = packet
         self.current_class = class_id
         self.flow_queue_count[class_id] -= 1
@@ -274,6 +308,10 @@ class Scheduler:
             monitor = self._monitors[getattr(packet, "upstream", None), priority]
             if monitor is not None:
                 monitor.change(-packet.size, now, self.origin)
+        if self._returns:
+            batch = self._returns.get(getattr(packet, "upstream", None))
+            if batch is not None:
+                batch.release(packet.size, now, self.origin)
         if self.debug:
             print(
                 f"At {self.env.now} started packet {packet.packet_id} "

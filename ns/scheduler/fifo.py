@@ -7,6 +7,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import Classifier, QueuedPacket, Scheduler, by_flow
+from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.utils.schedule import Origin
@@ -28,10 +29,11 @@ class FIFOServer(Scheduler):
         *,
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
+        credit: Credit | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc,
+            origin, waiting_limit, ecn, pfc, credit,
         )
         self._queue: deque[QueuedPacket] = deque()
 
