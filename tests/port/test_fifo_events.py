@@ -8,6 +8,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.port.port import Port
+from ns.port.wire import Wire
 from ns.utils.retained_store import RetainedStore
 from ns.utils.schedule import Origin, call_at, seconds, to_ns
 
@@ -123,3 +124,57 @@ def test_delivery_releases_before_synchronous_feedback() -> None:
     port.put(Packet(0, 1, 0))
     env.run()
     assert times == [1, 2, 3]
+
+
+def test_wire_draws_on_entry_and_schedules_only_survivors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = simpy.Environment()
+    draws: list[str] = []
+    delays = iter([2.6e-9, 0.1e-9, 4.4e-9])
+
+    def loss(packet_id: int) -> float:
+        draws.append(f"loss {packet_id}")
+        return 1 if packet_id == 1 else 0
+
+    def delay() -> float:
+        draws.append("delay")
+        return next(delays)
+
+    monkeypatch.setattr("ns.port.wire.random.uniform", lambda *_: 0.5)
+    wire = Wire(env, delay, loss)
+    accepted = wire.put(Packet(0, 1, 0))
+    assert accepted is not None and accepted.processed
+    assert wire.put(Packet(0, 1, 1)) is None
+    assert wire.put(Packet(0, 1, 2)) is accepted
+    assert wire.put(Packet(0, 1, 3)) is accepted
+    assert draws == ["loss 0", "delay", "loss 1", "loss 2", "delay", "loss 3", "delay"]
+    wire.out = Sink(env)
+    assert drain(env) == 3
+    assert wire.out.received == [(3, 0), (3, 2), (4, 3)]
+    assert wire.packets_rec == 4
+
+
+@pytest.mark.parametrize("start", [0.25e-9, 0.75e-9, seconds(1)])
+def test_fractional_entry_cannot_shorten_propagation(start: float) -> None:
+    env = simpy.Environment(initial_time=start)
+    wire = Wire(env, lambda: seconds(2))
+    wire.out = Sink(env)
+    wire.put(Packet(start, 1, 0))
+    env.run()
+    assert env.now == seconds(3)
+
+
+def test_wire_shares_port_origin_and_preserves_order_at_zero_delay() -> None:
+    env = simpy.Environment()
+    sink = Sink(env)
+    port = Port(env, 8e9, origin=Origin(1))
+    wire = Wire(env, lambda: 0, origin=port.origin)
+    port.out, wire.out = wire, sink
+    other = Wire(env, lambda: seconds(1), origin=Origin(2))
+    other.out = sink
+    other.put(Packet(0, 1, 2))
+    port.put(Packet(0, 1, 0))
+    port.put(Packet(0, 0, 1))
+    assert drain(env) == 5
+    assert sink.received == [(1, 0), (1, 1), (1, 2)]

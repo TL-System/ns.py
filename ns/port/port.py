@@ -11,8 +11,8 @@ from ns.utils.retained_store import RetainedStore
 from ns.utils.schedule import Origin, call_at, processed, serialization_ns, to_ns
 
 
-class _Transmissions(deque[tuple[int, Packet]]):
-    """Pending FIFO departures, with a packet view for store.items readers."""
+class Transmissions(deque[tuple[int, Packet]]):
+    """FIFO of (delivery nanosecond, packet) pairs for ports and wires."""
 
     @property
     def items(self) -> list[Packet]:
@@ -62,7 +62,7 @@ class Port:
         self._accepted = processed(env)
         self._starts: deque[int] = deque()
         self._end = 0
-        self.downstream_store = _Transmissions()
+        self.downstream_store = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None
         self.store = self._retained or self.downstream_store
 
