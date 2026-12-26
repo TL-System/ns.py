@@ -166,8 +166,10 @@ excluding the packet in service. Its byte capacity replaces `waiting_limit`.
 An exact fit is allowed. At depth `d` between the thresholds, the marking
 probability is `pmax * (d - kmin) / (kmax - kmin)`. It is zero below
 `kmin` and one at or above `kmax`. Use equal thresholds and `pmax=1`
-for a step. The seed, port origin and transmission ID (`uid`, falling back
-to `packet_id`) determine the draw.
+for a step. For a port with an explicit `Origin`, the seed, the origin's
+number and the transmission ID `uid` determine the draw, as in Days. Other
+ports take successive draws from the ramp, so give each run a new `ECNRamp`
+to repeat its marks.
 
 As in Days, every data packet can acquire `ce`, including data from senders
 that ignore ECN. This differs from RFC 3168 §5. ACKs consume space and
@@ -202,8 +204,9 @@ Remove `pfc=control` and the queue drops two packets, delivering 8,000 bytes.
 At or above `xoff` the receiver sends PAUSE. At or below `xon` it sends
 RESUME. An arrival exceeding `buffer_capacity` drops before ECN marking.
 Give three integers or three lists indexed by priority. A zero XOFF entry
-disables that priority. A `priority` function can separate PFC priority
-from scheduling class. Use the same classification along the path.
+disables that priority. By default the flow ID is the priority. A queue with
+its own `flow_classes` needs `PFC(..., priority=...)`, because the sender has to
+know which packets to hold. Use the same `pfc` object along the path.
 All receivers holding a priority must resume it before transmission.
 A paused priority also holds packets for other destinations. Other
 priorities remain eligible, even within the same scheduling class.

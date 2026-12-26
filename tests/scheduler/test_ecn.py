@@ -5,6 +5,7 @@ from fractions import Fraction
 import pytest
 import simpy
 
+from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.scheduler.ecn import ECNRamp
@@ -61,8 +62,7 @@ def test_fifo_orders_frames_and_preserves_marks_across_links() -> None:
 
 
 @pytest.mark.parametrize("node,expected", [(3, 323), (4, 298)])
-@pytest.mark.parametrize("use_uid", [False, True])
-def test_ramp_matches_days_seeded_share(node: int, expected: int, use_uid: bool) -> None:
+def test_ramp_matches_days_seeded_share(node: int, expected: int) -> None:
     # Days scalar aqm.csv, seed 19, one flow with six processes. Each arrival
     # sees an empty queue and a marking probability of exactly 3/10.
     env = simpy.Environment()
@@ -72,13 +72,40 @@ def test_ramp_matches_days_seeded_share(node: int, expected: int, use_uid: bool)
     server.out = PacketSink(env)
     packets = []
     for i in range(1000):
-        packet = Packet(0, 20, i if use_uid else i * 6)
-        if use_uid:
-            packet.uid = i * 6
+        packet = Packet(0, 20, i)
+        packet.uid = i * 6
         packets.append(packet)
         call_at(env, 50 * i, server.put, packet)
     env.run()
     assert sum(p.ce for p in packets) == expected
+
+
+def marks_per_round(hosts: bool) -> list[list[bool]]:
+    """Four senders each put packet i at one instant into a half-full ramp."""
+    env = simpy.Environment()
+    port = FIFOServer(env, 8e9, ecn=ECNRamp(1, 1000, 0.5, 10**6, seed=3))
+    port.out = PacketSink(env)
+    senders = [Host(env, 8e12) for _ in range(4)]
+    rounds = []
+    for i in range(200):
+        packets = [Packet(0, 100, i, flow_id=flow) for flow in range(4)]
+        for host, packet in zip(senders, packets, strict=True):
+            if hosts:
+                packet.uid = host.next_packet_id()
+            call_at(env, 1000 * i, port.put, packet)
+        rounds.append(packets)
+    env.run()
+    return [[packet.ce for packet in packets] for packets in rounds]
+
+
+@pytest.mark.parametrize("hosts", [False, True])
+def test_marks_repeat_in_a_second_run_and_differ_between_flows(hosts: bool) -> None:
+    first = marks_per_round(hosts)
+    assert marks_per_round(hosts) == first
+    flows = list(zip(*first, strict=True))
+    assert all(any(flow) and not all(flow) for flow in flows)
+    # Equal draws would mark a deeper arrival whenever they mark a shallower one.
+    assert any(a and not b for a, b in zip(flows[1], flows[3], strict=True))
 
 
 @pytest.mark.parametrize(
