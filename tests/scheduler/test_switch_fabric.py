@@ -111,6 +111,30 @@ def test_chained_stage_shares_the_switch_buffer(kind: str, stage_first: bool) ->
     assert [switch.put(Packet(60, 10, i)) is not None for i in (4, 5)] == [True, True]
 
 
+def test_stage_after_a_plain_fifo_output_shares_the_switch_buffer() -> None:
+    env = simpy.Environment()
+    switch = SimplePacketSwitch(env, 1, 8e9, 2)
+    switch.demux.fib = {0: 0}
+    port = switch.ports[0]
+    assert isinstance(port, Port)
+    stage = SPServer(env, 4e9, [1], zero_buffer=True)
+    port.zero_downstream_buffer = True
+    port.out, stage.out = stage, PacketSink(env)
+
+    accepted = [switch.put(Packet(0, 10, i)) is not None for i in range(3)]
+    assert accepted == [True, True, False]
+    with pytest.raises(ValueError, match="while the port is empty"):
+        port.zero_downstream_buffer = False
+    # The port has sent both packets by 20 ns. The slower stage still holds them.
+    env.run(until=seconds(29))
+    assert port.packet_count == 2 and switch.put(Packet(0, 10, 3)) is None
+    env.run(until=seconds(31))
+    assert port.packet_count == 1 and switch.put(Packet(0, 10, 4)) is not None
+    env.run()
+    assert stage.out.arrivals[0] == [seconds(30), seconds(50), seconds(70)]
+    assert (port.packet_count, port.byte_size, port.packets_dropped) == (0, 0, 2)
+
+
 @pytest.mark.parametrize("return_event", [True, False])
 def test_plain_fair_switch_preserves_the_egress_port_hooks(return_event: bool) -> None:
     env = simpy.Environment()
