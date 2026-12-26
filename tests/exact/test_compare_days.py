@@ -10,7 +10,7 @@ from scripts.compare_days import compare, first_difference, main, simulate
 from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, traffic
 
 
-@pytest.mark.parametrize("name", ["fifo"])
+@pytest.mark.parametrize("name", ["fifo", "sp", "drr", "wrr", "wfq"])
 def test_days_bytes(
     name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -40,11 +40,23 @@ def test_checked_files_cannot_be_the_output(tmp_path: Path) -> None:
         compare(tmp_path, tmp_path)
 
 
-def test_origin_breaks_a_tie_even_when_the_loser_departed_first(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("discipline", "classes"),
+    [
+        ("FIFO", ""), ("SP", ""), ("SP", "priorities = []"),
+        ("DRR", "weights = [7]"), ("WRR", "weights = [2]"), ("WFQ", "weights = [5]"),
+    ],
+)
+def test_origin_breaks_a_tie_even_when_the_loser_departed_first(
+    tmp_path: Path, discipline: str, classes: str,
+) -> None:
     # Link 6 departs at 5 ns, link 4 at 7 ns. Both arrive at port 7 at 8 ns.
+    # Two flows share one class, including SP's default priority.
     topology = network(
         "edges = [[2, 1], [0, 2]]\nhosts = [2, 0, 1]",
         capacity=1,
+        discipline=discipline,
+        switch=classes,
         port_rate=3_000_000_000,
         link="""[link]
 propagation_ns = 0
@@ -64,6 +76,15 @@ edge_attributes = [
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
         "0,0,data,1,0;4;7,3,0", "1,1,data,1,1;6;7,2,0",
     ]
+
+
+@pytest.mark.parametrize("discipline", ["DRR", "WRR", "WFQ"])
+def test_weighted_discipline_needs_a_class_table(
+    tmp_path: Path, discipline: str,
+) -> None:
+    scenario = network("edges = [[0, 1]]\nhosts = [0, 1]", discipline=discipline)
+    with pytest.raises(ValueError, match="weights"):
+        simulate(tomllib.loads(scenario), tmp_path)
 
 
 def test_duration_includes_its_last_ns_but_no_future_arrival(tmp_path: Path) -> None:

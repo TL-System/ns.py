@@ -1,6 +1,7 @@
 """Run fresh scalar comparisons by hand, outside pytest.
 
 uv run --locked python tests/exact/random_fifo.py --days /path/to/days
+uv run --locked python tests/exact/random_fifo.py --days /path/to/days --discipline DRR
 """
 
 import argparse
@@ -15,7 +16,7 @@ from scripts.compare_days import compare
 from scripts.days_reference import flow, network, traffic
 
 
-def scenario(seed: int) -> str:
+def scenario(seed: int, discipline: str = "FIFO") -> str:
     """Several leaves feed a common port, then zero to two more switches."""
     rng = Random(seed)
     leaves = rng.randint(3, 6)
@@ -27,7 +28,9 @@ def scenario(seed: int) -> str:
     # Require a fractional transmission time for the first burst. Packet sizes
     # are in bytes and link rates in bits per second.
     rate = rng.choice([3, 7, 11, 13, 25]) * 1_000_000_000
-    packet = rng.randint(50, 950)
+    # Keep the original FIFO seeds. Include multi-round DRR heads as well
+    # as packets shorter than a quantum in the scheduled runs.
+    packet = rng.randint(50, 950 if discipline == "FIFO" else 4500)
     if 8 * packet * NS_PER_SECOND % rate == 0:
         packet += 1
     service = serialization_ns(packet, rate)
@@ -49,8 +52,17 @@ def scenario(seed: int) -> str:
     attributes = ", ".join(
         f"{{ propagation_ns = {delay}, rate_bps = {bps} }}" for _, bps, delay in cables
     )
+    # More flows than classes exercise the modulo mapping at every switch.
+    classes = ""
+    if discipline != "FIFO":
+        count = rng.randint(2, leaves)
+        if discipline == "SP":
+            classes = f"priorities = {[rng.randrange(4) for _ in range(count)]}"
+        else:
+            classes = f"weights = {[rng.randint(1, 9) for _ in range(count)]}"
     topology = network(
         f"edges = {edges}\nhosts = {hosts}", capacity=capacity, port_rate=rate,
+        discipline=discipline, switch=classes,
         seed=seed, link=f"""[link]
 propagation_ns = {rng.choice([0, 1, 5, 100])}
 edge_attributes = [{attributes}]""",
@@ -87,6 +99,9 @@ def count_tied_drops(path: Path) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=Path, required=True)
+    parser.add_argument(
+        "--discipline", choices=["FIFO", "SP", "DRR", "WRR", "WFQ"], default="FIFO",
+    )
     parser.add_argument("--seed", type=int, default=20261226)
     parser.add_argument("--cases", type=int, default=200)
     args = parser.parse_args()
@@ -97,7 +112,7 @@ def main() -> None:
     with TemporaryDirectory() as tmp:
         source, output = Path(tmp) / "incast.toml", Path(tmp) / "ns"
         for seed in range(args.seed, args.seed + args.cases):
-            source.write_text(scenario(seed), encoding="utf-8")
+            source.write_text(scenario(seed, args.discipline), encoding="utf-8")
             counts, difference = compare(source, output, args.days)
             if difference is not None:
                 raise SystemExit(f"seed={seed}\n{source.read_text()}\n{difference}")
@@ -110,7 +125,10 @@ def main() -> None:
             dropped += counts.dropped
             events += counts.events
     elapsed = perf_counter() - start
-    print(f"{args.cases} scenarios equal byte for byte in {elapsed:.3f} s")
+    print(
+        f"{args.cases} {args.discipline} scenarios equal byte for byte "
+        f"in {elapsed:.3f} s"
+    )
     print(f"{packets} sourced, {delivered} delivered, {dropped} dropped")
     print(f"{ties} ties with both admissions and drops at the same port")
     print(
