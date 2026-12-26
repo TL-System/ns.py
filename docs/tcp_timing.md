@@ -8,7 +8,9 @@ TCP timestamps, SACK, receive-window limits, and delayed ACKs.
 Sequences, data sizes, congestion windows, and in-flight counts are bytes. TCP
 segments contain whole bytes and follow the controller's positive integer `mss`
 (512 if omitted). A finite flow's final segment contains exactly the remaining
-bytes. CUBIC waits for a whole segment or that tail. Reno may use fewer bytes.
+bytes. An application write is sent at once if the window allows it, even when it
+is shorter than a segment. If a segment does not fit into the remaining window,
+CUBIC waits until it does, while Reno sends the part that fits.
 Generic packet/link sizes can still be floats; TCP's byte-stream rules are stricter.
 
 ## Receiver and delivery accounting

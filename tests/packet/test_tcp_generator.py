@@ -297,15 +297,29 @@ def test_cubic_saves_credit_for_a_whole_segment_or_tail(
     assert [p.size for p in attempts.packets][:-1] == [1000] * (size // 1000)
 
 
-def test_cubic_coalesces_small_writes_to_a_segment_then_sends_the_tail() -> None:
+def test_cubic_sends_small_writes_at_once_when_the_window_is_open() -> None:
     env = simpy.Environment()
-    flow = Flow(1, "a", "b", size=1100, arrival_dist=lambda: 0.1,
+    flow = Flow(1, "a", "b", finish_time=0.35, arrival_dist=lambda: 0.1,
                 size_dist=lambda: 400)
     sender = TCPPacketGenerator(env, flow, TCPCubic(mss=1000, cwnd=1500))
     attempts = CaptureSink(env)
     sender.out = attempts
     env.run(until=sender.action)
-    assert [(p.time, p.size) for p in attempts.packets] == [(0.3, 1000), (0.3, 100)]
+    # No byte waits for a write that finish_time will never allow.
+    assert [p.size for p in attempts.packets] == [400, 400, 400]
+    assert [p.time for p in attempts.packets] == pytest.approx([0.1, 0.2, 0.3])
+
+
+def test_cubic_saves_credit_until_the_whole_segment_fits() -> None:
+    env = simpy.Environment()
+    cc = TCPCubic(mss=1000, cwnd=1500)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=2500), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    assert [p.size for p in attempts.packets] == [1000]
+    sender.put(make_ack(1000))
+    assert [p.size for p in attempts.packets] == [1000, 1000, 500]
 
 
 def test_reno_can_use_a_fraction_of_a_segment_immediately() -> None:

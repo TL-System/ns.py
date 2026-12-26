@@ -331,9 +331,7 @@ class TCPPacketGenerator(_Sender):
             # split the next segment at an artificial application boundary.
             if flow.arrival_dist is None and flow.size_dist is None:
                 self.send_buffer = self.next_seq + segment
-            # CUBIC saves credit until a whole segment (or final tail) fits.
-            required = segment if self._cubic else 1
-            while self.send_buffer - self.next_seq < required:
+            if self.send_buffer == self.next_seq:
                 if flow.arrival_dist is not None:
                     if self._write_ns is None:
                         interval = flow.arrival_dist()
@@ -351,10 +349,11 @@ class TCPPacketGenerator(_Sender):
             cc = self.congestion_control
             window = cc.cwnd_bytes if self._cubic else math.floor(cc.cwnd)
             credit = window - self.bytes_in_flight
-            if credit < required:
+            amount = min(segment, self.send_buffer - self.next_seq)
+            # As in Days, CUBIC saves credit until all of this segment fits.
+            if credit < (amount if self._cubic else 1):
                 return
-            amount = min(segment, self.send_buffer - self.next_seq, credit)
-            self._send_new_packet(amount, now)
+            self._send_new_packet(min(amount, credit), now)
             # Days permits one fresh segment per extra duplicate or partial
             # ACK in fast recovery, after any retry of the missing segment.
             if self.in_fast_recovery:

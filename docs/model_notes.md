@@ -283,7 +283,7 @@ ACK without that echo supplies a sample only for a single unambiguous range.
 
 Reno counts newly acknowledged bytes and halves actual flight on loss.
 Reno and DCTCP can spend a small amount of remaining credit on a short
-segment. CUBIC waits for a whole segment or the final tail. It uses a
+segment. CUBIC saves credit until the whole next segment fits. It uses a
 billion units per MSS, floors K to integer nanoseconds and retains
 `beta=0.7` of flight by default, with a two-segment threshold floor.
 It uses Reno slow start without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
