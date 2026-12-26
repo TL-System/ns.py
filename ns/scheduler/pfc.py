@@ -17,7 +17,8 @@ class PFC:
 
     Give one set of byte thresholds or lists indexed by priority. A zero
     XOFF in a list disables that priority. The priority defaults to the
-    scheduling class. A callback can assign a separate priority per packet.
+    flow ID. Give priority= if the queues map flows to scheduling classes,
+    so that the sender holds the packets that the receiver meant.
 
     reverse_delay is propagation in seconds, or a function of the upstream
     transmitter returning seconds. Control frames serialize at its line rate.

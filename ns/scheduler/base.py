@@ -89,6 +89,10 @@ class Scheduler:
     ) -> None:
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
+        if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
+            raise ValueError(
+                "Give PFC priority= so that the sender pauses the same packets."
+            )
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
         if waiting_limit is not None and (
