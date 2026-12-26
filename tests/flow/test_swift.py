@@ -93,6 +93,15 @@ def test_timeout_without_sample_has_no_gap_and_respects_rto_floor() -> None:
     assert (cc.cwnd, cc.gap, cc.rto_ns) == (0.5, 0, 50000)
 
 
+def test_default_ack_stops_at_short_last_packet_and_preserves_the_gap() -> None:
+    cc = Swift(mtu=1000, total_bytes=1500)
+    cc.on_ack(100000, delay=100000)
+    assert (cc.snd_una, cc.cwnd, cc.gap) == (1000, 0.5, 200000)
+    cc.on_ack(330000, delay=20000, rtt=30000)
+    assert (cc.snd_una, cc.cwnd, cc.gap) == (1500, 0.5, 200000)
+    assert (cc.smoothed_delay_ns, cc.smoothed_rtt_ns) == (80000, 82500)
+
+
 @pytest.mark.parametrize(
     "window, target", [(0.25, 40000), (1, 32000), (1.24, 32000), (4, 28000)]
 )

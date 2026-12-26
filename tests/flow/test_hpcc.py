@@ -136,6 +136,16 @@ def test_equal_timestamp_keeps_its_hop_and_new_link_seeds_independently() -> Non
     assert cc.smoothed_u_q32 == 2 * ONE
 
 
+def test_missing_hops_keep_baseline_and_duplicate_ack_can_supply_them() -> None:
+    cc = HPCC(10000, LINK)
+    cc.on_ack(0, 0, 2000, [(10000, 0, 0, LINK)])
+    cc.on_ack(5000, 1000, 2000, [])
+    assert (cc.cwnd, cc.last_update_seq) == (10000, 0)
+    cc.on_ack(10000, 1000, 2000, [(10000, 10000, 10000, LINK)])
+    assert cc.cwnd == cc.reference_window_bytes == 5749
+    assert cc.last_update_seq == 2000
+
+
 def test_finishing_ack_and_later_arrivals_leave_windows_unchanged() -> None:
     cc = HPCC(10000, LINK, total_bytes=2000)
     cc.on_ack(0, 1000, 2000, [(10000, 0, 0, LINK)])
