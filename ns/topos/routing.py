@@ -8,6 +8,7 @@ or call ``spray(paths, flow.fid, n, "permutation", seed=7)`` on each send.
 from collections.abc import Sequence
 from functools import lru_cache
 from hashlib import blake2b
+from math import isqrt
 from random import Random
 
 import networkx as nx
@@ -49,6 +50,21 @@ def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
     """Choose one equal-cost path for a flow using RFC 2992 hash-threshold."""
     flow = _flow_key(paths, flow_id, seed)
     return paths[_region(flow, len(paths))]
+
+
+def fat_tree_ecmp(paths: Sequence[list[int]], flow_hash: int) -> list[int]:
+    """Choose among all_shortest_paths on an Al-Fares fat tree as in Days.
+
+    Pass Days' 64-bit hash. Flow lacks the full traffic and duplicate
+    identity used to derive it. Feedback follows the chosen path in reverse.
+    """
+    if not paths:
+        raise ValueError("At least one path is required")
+    if len(paths[0]) < 7:  # shared edge switch or same pod
+        return paths[flow_hash % len(paths)]
+    width = isqrt(len(paths))  # sorted by aggregation group then core
+    group, core = flow_hash % width, (flow_hash >> 32) % width
+    return paths[group * width + core]
 
 
 @lru_cache(maxsize=4096)
