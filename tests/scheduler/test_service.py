@@ -167,13 +167,44 @@ def test_service_follows_arrivals_and_timers_even_at_completion() -> None:
     assert sink.departures == [(1, 1), (3, 2), (2, 3), (0, 4)]
 
 
-def test_deliveries_in_origin_order_beat_a_timer_at_the_same_instant() -> None:
+def test_choices_at_the_same_instant_follow_origin_order() -> None:
     env = simpy.Environment()
     sink = Recorder(env)
-    for node in (2, 1):
-        server = SPServer(env, 8_000_000_000, [1], origin=Origin(node))
+    servers = {
+        node: SPServer(env, 8_000_000_000, [1], origin=Origin(node))
+        for node in (2, 1)
+    }
+    for node, server in servers.items():
         server.out = sink
         server.put(Packet(0, 1, node))
-    call_at(env, 1, sink.put, Packet(0, 1, 3), TIMER)
+    env.step()
+    assert servers[1].packet_in_service() is not None
+    assert servers[2].total_packets() == 1
     env.run()
-    assert sink.departures == [(1, 1), (2, 1), (3, 1)]
+    assert sink.departures == [(1, 1), (2, 1)]
+
+
+def test_deliveries_in_origin_order_beat_a_timer_at_the_same_instant() -> None:
+    env = simpy.Environment()
+    slow = SPServer(env, 8_000_000_000, [1], origin=Origin(2))
+    fast = SPServer(env, 8_000_000_000, [1], origin=Origin(1))
+    slow.out = fast.out = sink = Recorder(env)
+    # Port 2 schedules its delivery first. Both links finish at 2 ns.
+    slow.put(Packet(0, 2, 2))
+    call_at(env, 1, fast.put, Packet(seconds(1), 1, 1))
+    call_at(env, 2, sink.put, Packet(0, 1, 3), TIMER)
+    env.run()
+    assert sink.departures == [(1, 2), (2, 2), (3, 2)]
+
+
+@pytest.mark.parametrize("kind", SERVERS)
+def test_fractional_bytes_round_each_transmission_up(kind: ServerType) -> None:
+    env = simpy.Environment()
+    server = kind(env, 3_000_000_000, [1])
+    server.out = sink = Recorder(env)
+    for i, size in enumerate((1.25, 0.1, 0.2)):
+        server.put(Packet(0, size, i))
+    # At 3 bits per nanosecond, 10, 0.8 and 1.6 bits take 4, 1 and 1 ns.
+    env.run()
+    assert sink.departures == [(0, 4), (1, 5), (2, 6)]
+    assert server.byte_size(0) == 0
