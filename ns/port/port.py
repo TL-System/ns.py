@@ -80,8 +80,7 @@ class Port:
 
     @property
     def busy(self) -> int:
-        queue = self.downstream_store
-        return int(bool(queue) and queue[0][0] > to_ns(self.env.now))
+        return int(bool(self.downstream_store))
 
     @property
     def busy_packet_size(self) -> float:

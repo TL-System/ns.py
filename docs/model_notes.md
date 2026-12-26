@@ -40,9 +40,10 @@ shows pending packets, including local service and downstream retention.
   service while a second packet joins the queue. As in Days, zero means
   unlimited here. Both limits apply when set together.
 
-`PortMonitor` reads current occupancy, including retention until release. By
-default it subtracts local service. Sampling intervals in seconds must round
-to at least one nanosecond. A drained port reports zero packets and bytes.
+`PortMonitor` samples occupancy after deliveries at the same instant. It counts
+retained packets until release and subtracts local service by default. Sampling
+intervals in seconds must round to at least one nanosecond. A drained port
+reports zero packets and bytes.
 
 Scheduler `size()`/`byte_size()` describe only work waiting for that scheduler's
 local service. `ServerMonitor` optionally adds its
