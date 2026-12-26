@@ -1,0 +1,130 @@
+"""End-to-end comparisons from scenario inputs, without a Days installation."""
+
+import json
+from pathlib import Path
+import tomllib
+
+import pytest
+
+from ns.utils.schedule import seconds
+from scripts.compare_days import first_difference, main, simulate
+from scripts.days_reference import FIXTURES, PACKET_FILES, flow, line, network, traffic
+
+
+@pytest.mark.parametrize("name", ["fifo"])
+def test_days_bytes(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reference = FIXTURES / name
+    assert main([str(reference), "--output", str(tmp_path)]) == 0
+    message = capsys.readouterr().out
+    assert "byte for byte" in message
+    assert "ns.topos" in message
+    for file in PACKET_FILES:
+        assert (tmp_path / file).read_bytes() == (reference / file).read_bytes()
+
+
+def test_origin_breaks_a_tie_even_when_the_loser_departed_first(tmp_path: Path) -> None:
+    # Link 6 departs at 5 ns, link 4 at 7 ns. Both arrive at port 7 at 8 ns.
+    topology = network(
+        "edges = [[2, 1], [0, 2]]\nhosts = [2, 0, 1]",
+        capacity=1,
+        port_rate=3_000_000_000,
+        link="""[link]
+propagation_ns = 0
+edge_attributes = [
+ { propagation_ns = 3, rate_bps = 4000000000 },
+ { propagation_ns = 1, rate_bps = 2000000000 }
+]""",
+    )
+    sources = "".join(
+        flow("PacketDistribution", traffic(1, 1), src, 2) for src in (1, 0)
+    )
+    simulate(tomllib.loads(topology + sources), tmp_path)
+    assert (tmp_path / "arrivals.csv").read_text().splitlines()[1:] == [
+        "0,3,admitted,4,0", "1,3,admitted,6,1", "0,8,admitted,7,4",
+        "1,8,dropped,7,6", "0,11,delivered,2,7",
+    ]
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        "0,0,data,1,0;4;7,3,0", "1,1,data,1,1;6;7,2,0",
+    ]
+
+
+def test_duration_includes_its_last_ns_but_no_future_arrival(tmp_path: Path) -> None:
+    topology = network(
+        "edges = [[2, 1], [0, 2]]\nhosts = [2, 0, 1]",
+        port_rate=3_000_000_000, link="[link]\npropagation_ns = 1",
+    )
+    source = flow("PacketDistribution", traffic(12, 1, 0, 1), 0, 2)
+    scenario = tomllib.loads(topology + source)
+    scenario["duration"] = seconds(3)
+    simulate(scenario, tmp_path)
+    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == ["0,3,0,0,4"]
+    assert len((tmp_path / "arrivals.csv").read_text().splitlines()) == 1
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        f"{i},0,data,1,0;4;7,0,0" for i in (0, 10, 20, 30)
+    ]
+
+
+def test_flow_order_includes_a_source_beyond_the_cutoff(tmp_path: Path) -> None:
+    topology = network("edges = [[2, 1], [0, 1]]\nhosts = [2, 0]")
+    timed = traffic(3, 1, 0, 2).replace("size = 3", "duration = 0.000000003")
+    sources = flow("PacketDistribution", timed, 2, 0)
+    sources += flow("PacketDistribution", traffic(1, 1, 0, 2), 2, 0)
+    sources = sources.replace("graph =", "priority = 1\ngraph =")
+    sources += flow("PacketDistribution", traffic(1, 1, 8, 2), 2, 0)
+    scenario = tomllib.loads(topology + sources)
+    scenario["duration"] = seconds(3)
+    simulate(scenario, tmp_path)
+    # Host 2 owns process 1 of 8. The priority-zero flow reserves packet 1
+    # even though its first transmission is beyond the simulation cutoff.
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        "9,1,data,1,1;7;4;2,3,0",
+        "17,2,data,1,1;7;4;2,2,0",
+        "25,2,data,1,1;7;4;2,1,0",
+    ]
+
+
+def test_first_difference_gives_both_event_keys_and_preserves_newlines(
+    tmp_path: Path,
+) -> None:
+    expected, actual = tmp_path / "days", tmp_path / "python"
+    expected.mkdir()
+    actual.mkdir()
+    header = b"payload,time_ns,link,source,target\n"
+    (expected / "departures.csv").write_bytes(header + b"8,100,3,3,4\n")
+    (actual / "departures.csv").write_bytes(header + b"9,101,4,4,5\n")
+    message = first_difference(expected, actual)
+    assert message is not None
+    assert "departures.csv" in message and "row 2" in message
+    assert "time_ns=100 process=3 packet=8" in message
+    assert "time_ns=101 process=4 packet=9" in message
+    assert "8,100,3,3,4" in message and "9,101,4,4,5" in message
+    (actual / "departures.csv").write_bytes(header + b"8,100,3,3,4\r\n")
+    message = first_difference(expected, actual)
+    assert message is not None and r"\r\n" in message
+    (actual / "departures.csv").write_bytes(header)
+    message = first_difference(expected, actual)
+    assert message is not None and "EOF" in message
+
+
+def test_descriptor_difference_shows_injection_even_before_departure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A synthetic comparison with no completed transmissions on either side.
+    source = tmp_path / "queued"
+    source.mkdir()
+    scenario = tomllib.loads(line() + flow("PacketDistribution", traffic(20, 10, 3, 2)))
+    scenario["duration"] = seconds(5)
+    source.with_suffix(".json").write_text(json.dumps({"scenario": scenario}))
+    (source / "departures.csv").write_bytes(b"payload,time_ns,link,source,target\n")
+    (source / "arrivals.csv").write_bytes(b"payload,time_ns,disposition,node,link\n")
+    (source / "packets.csv").write_bytes(
+        b"payload,flow,kind,size_bytes,route,hop,ecn_marked\n"
+        b"0,0,data,10,0;3;4,0,0\n6,0,data,11,0;3;4,0,0\n"
+    )
+    assert main([str(source), "--output", str(tmp_path / "ns")]) == 1
+    message = capsys.readouterr().out
+    assert "packets.csv row 3" in message
+    assert message.count("time_ns=5 process=0 packet=6") == 2
+    assert "6,0,data,11," in message and "6,0,data,10," in message
