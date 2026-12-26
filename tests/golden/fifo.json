@@ -1,0 +1,7 @@
+{
+  "order": [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]],
+  "arrivals": [0.00255, 0.00375, 0.00495, 0.00615, 0.00665],
+  "packets": 5,
+  "bytes": 2650,
+  "counters": {"sent": 5, "propagated": 5, "dropped": 0, "resident_bytes": 0}
+}

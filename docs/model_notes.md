@@ -46,8 +46,9 @@ A tolerance cannot justify a different packet selection or retransmission.
 Days orders equal-time arrivals before completions/timeouts and service
 selection. SimPy orders by time, priority, then insertion. Local zero-time
 scheduler waits include already scheduled arrivals before selection, but cannot
-replicate global phases for arbitrary chains of user events. At an ACK/timeout
-tie an ACK first cancels recovery; a timeout first may emit an extra attempt.
+replicate global phases for arbitrary chains of user events. An ACK that arrives
+at the retransmission deadline cancels the timeout regardless of which event
+was scheduled first.
 See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
 ## Scheduling choices

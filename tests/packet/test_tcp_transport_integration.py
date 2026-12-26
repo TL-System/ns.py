@@ -189,7 +189,7 @@ def test_synchronous_receiver_ack_cancels_registered_new_send_timer(sender_type)
 
 
 @pytest.mark.parametrize("ack_first", [True, False], ids=["ack-first", "timer-first"])
-def test_receiver_ack_at_timeout_timestamp_obeys_local_simpy_order(
+def test_receiver_ack_at_deadline_cancels_timeout_in_either_scheduling_order(
     sender_type, ack_first
 ):
     env, sender, receiver = connection(sender_type, size=123)
@@ -211,8 +211,8 @@ def test_receiver_ack_at_timeout_timestamp_obeys_local_simpy_order(
         env.process(release_original())
     env.run(until=1.1)
 
-    assert len(data.attempts) == (1 if ack_first else 2)
-    assert sender.congestion_control.events.count("timeout") == int(not ack_first)
+    assert len(data.attempts) == 1
+    assert sender.congestion_control.events.count("timeout") == 0
     assert receiver.bytes_received[7] == 123
     assert_drained(env, sender, receiver, data, 123)
 
