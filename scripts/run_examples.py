@@ -24,7 +24,7 @@ def main() -> int:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             # Preserve the example's output when a failure needs diagnosis.
             for output in (error.stdout, error.stderr):
-                if output:
+                if output is not None:
                     sys.stderr.buffer.write(output)
             print(f"{name}: {error}", file=sys.stderr)
             return 1

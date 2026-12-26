@@ -26,6 +26,7 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Software Development :: Libraries",
   "Topic :: Software Development :: Libraries :: Python Modules",
   "Topic :: Education",
@@ -42,7 +43,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
-    "ty==0.0.84",
+    "ty==1.5.0",
 ]
 
 [project.urls]
@@ -51,3 +52,23 @@ Repository = "https://github.com/TL-System/ns.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ns"]
+
+[tool.ty.analysis]
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+disjoint-cast = "error"
+division-by-zero = "error"
+dynamic-function-decorator-return = "error"
+invalid-legacy-positional-parameter = "error"
+mismatched-enum-name = "error"
+mismatched-sentinel-name = "error"
+missing-direct-dependency = "error"
+non-exhaustive-match = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+truthiness-test-of-none-union = "error"
+unsound-assignment = "error"
+unsupported-dynamic-base = "error"

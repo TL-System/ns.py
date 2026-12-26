@@ -6,8 +6,8 @@ Use it to study packet timing, scheduling, queue occupancy, and congestion
 control by connecting small components through `out` and `put(packet)`. The
 models deliberately omit some production protocol mechanisms; read the
 [model notes](docs/model_notes.md) before interpreting results as TCP, WFQ, RED,
-or BBR behavior. The [audit inventory](docs/modernization.md#component-inventory)
-links each module to its tests and reference evidence.
+or BBR behavior. The [test suite](tests/) groups checks by component. The
+[reference fixtures](tests/reference/README.md) document comparisons with Days.
 
 ## Installation
 
@@ -19,11 +19,11 @@ pip install ns.py
 
 ### Local development with uv
 
-The development target is Python 3.14. Python 3.14.1 is excluded to match
-NetworkX's supported interpreter versions.
+Development uses Python 3.15. We also support Python 3.14, excluding 3.14.1
+to match NetworkX's supported interpreter versions.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it's not already on your machine.
-2. Sync the project and provision a Python 3.14 virtual environment:
+2. Create a Python 3.15 virtual environment with the locked dependencies.
 
    ```shell
    uv sync --locked
