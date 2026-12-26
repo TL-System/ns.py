@@ -1,5 +1,8 @@
 """Switch admission and the choice of ordinary or controllable egress."""
 
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 import simpy
 
@@ -23,6 +26,31 @@ def test_simple_switch_maintains_the_one_event_default() -> None:
     switch.demux.fib = {0: 0}
     switch.put(Packet(0, 100, 1))
     env.step()
+    assert sink.bytes_received == {0: 100}
+
+
+def test_plain_fair_switch_preserves_the_egress_port_hooks() -> None:
+    env = simpy.Environment()
+    switch = FairPacketSwitch(env, 1, 8e9, 1, [1], "DRR")
+    switch.demux.fib = {0: 0}
+    switch.ports[0].out = sink = PacketSink(env)
+    seen: list[Packet] = []
+
+    class Tap:
+        def put(
+            self, packet: Packet, upstream_update: Callable[[Packet], None],
+            upstream_store: Any,
+        ) -> simpy.Event | None:
+            seen.append(packet)
+            return switch.ports[0].put(packet, upstream_update, upstream_store)
+
+    switch.egress_ports[0].out = Tap()
+    packet = Packet(0, 100, 0)
+    assert switch.put(packet) is not None
+    assert seen == [packet]
+    assert switch.egress_ports[0].packet_count == 1
+    env.run()
+    assert switch.egress_ports[0].packet_count == 0
     assert sink.bytes_received == {0: 100}
 
 

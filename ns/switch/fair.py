@@ -103,14 +103,22 @@ class FairPacketSwitch:
         self.env = env
         self.ports: list[Scheduler] = []
         self.egress_ports: list[Port] = []
+        plain = ecn is None and pfc is None and credit is None
         for port, pool in enumerate(port_credits(credit, nports)):
             scheduler = server_type(
                 env, port_rate, weights, flow_classes, zero_buffer=True, debug=debug,
                 ecn=ecn, pfc=pfc, credit=pool,
             )
-            self.egress_ports.append(
-                EgressBuffer(scheduler, buffer_size, f"{element_id}_{port}")
-            )
+            name = f"{element_id}_{port}"
+            if plain:
+                buffer = Port(
+                    env, rate=0, qlimit=buffer_size, zero_downstream_buffer=True,
+                    element_id=name, debug=debug,
+                )
+                buffer.out = scheduler
+            else:
+                buffer = EgressBuffer(scheduler, buffer_size, name)
+            self.egress_ports.append(buffer)
             self.ports.append(scheduler)
         self.demux = FIBDemux(outs=self.egress_ports)
 
