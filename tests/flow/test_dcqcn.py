@@ -31,12 +31,23 @@ def test_feedback_precedes_alpha_then_increase_then_decrease() -> None:
     # Two more decays, then feedback at 7 ns. Increase toward 8 Gbps
     # before saving the new target and applying the second cut.
     cc.on_feedback(7e-9)
+    assert (cc.alpha, cc.rate) == (1 / 64, 7.75e9)
+    cc.on_feedback(7e-9)  # all simultaneous marks precede both checks
+    cc.advance(7e-9)
     assert cc.alpha == 65 / 128
     assert cc.target_rate == 7.875e9
     assert cc.rate == 7.875e9 * (1 - 65 / 256)
-    cc.on_feedback(7e-9)  # a second mark at the same time shares both checks
     cc.advance(8e-9)
     assert cc.alpha == 65 / 256
+
+
+def test_last_ack_can_stop_before_a_tied_cut() -> None:
+    cc = DCQCN(10e9, g=0)
+    cc.on_feedback(0)
+    cc.advance(4.001e-6, inclusive=False)
+    assert cc.rate == 10e9
+    cc.advance(4.001e-6)
+    assert cc.rate == 5e9
 
 
 def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
@@ -74,8 +85,9 @@ def test_fast_recovery_additive_and_hyper_increase_reach_line_rate() -> None:
     ):
         cc.advance(4.001e-6 + i * 10e-6)
         assert (cc.target_rate, cc.rate) == (target * 1e9, rate * 1e9)
+        assert cc.stage == min(i, 2)
     cc.advance(0.001)
-    assert cc.rate == cc.max_rate
+    assert (cc.rate, cc.stage) == (cc.max_rate, 2)
 
 
 @pytest.mark.parametrize("clamp, target", [(False, 8e9), (True, 4e9)])
@@ -139,7 +151,7 @@ def _reference(
             step = (0, 50e6, 100e6)[min(stage, 2)]
             target = min(10e9, target + step)
             rate = (target + rate) / 2
-            stage += 1
+            stage = min(2, stage + 1)
             next_increase = t + r
             heappush(events, (next_increase, increase))
         elif event == decrease and received > last_check:

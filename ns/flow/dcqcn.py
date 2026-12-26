@@ -1,7 +1,7 @@
 """DCQCN reaction point, Zhu et al., SIGCOMM 2015, §3.1.
 
-This follows the Mellanox model of Li et al. (SIGCOMM 2019), as documented
-by Days. Periodic checks replace immediate cuts and byte-triggered increases.
+This follows Days' Mellanox model of Li et al. (SIGCOMM 2019).
+Periodic checks replace immediate cuts and byte-triggered increases.
 The first decrease check has a 1 ns offset. Ties run in feedback, alpha,
 increase, decrease order. Rates and alpha use floating point. The caller
 supplies congestion notifications and owns packet pacing.
@@ -21,9 +21,10 @@ def _ticks_through(start: float, period: float, through: float) -> int:
 class DCQCN:
     """One flow's current rate, target rate and congestion estimate.
 
-    Pass rates in bits/s and times in seconds. On each flow event call
-    ``on_feedback(now)`` for a CNP or ECN echo, or ``advance(now)`` otherwise,
-    then read ``rate``. Deliver feedback first at a shared timestamp.
+    Pass rates in bits/s (min_rate <= rate <= max_rate), a gain in [0, 1]
+    and nondecreasing times in seconds. Deliver all CNPs
+    or ECN echoes with ``on_feedback(now)`` before calling ``advance(now)``
+    to read the sending rate at that timestamp.
     """
 
     def __init__(
@@ -43,14 +44,6 @@ class DCQCN:
     ) -> None:
         if rate is None:
             rate = max_rate
-        if not 0 < min_rate <= rate <= max_rate < math.inf:
-            raise ValueError("DCQCN requires 0 < min_rate <= rate <= max_rate")
-        if not 0 <= g <= 1:
-            raise ValueError("DCQCN gain g must be between zero and one")
-        if not (0 <= ai_rate < math.inf and 0 <= hai_rate < math.inf):
-            raise ValueError("DCQCN rate increases must be finite and nonnegative")
-        if fast_recovery_times < 0:
-            raise ValueError("fast_recovery_times must be nonnegative")
         for interval in (alpha_resume_interval, rate_decrease_interval, rp_timer):
             if not 0 < interval < math.inf:
                 raise ValueError("DCQCN timer intervals must be positive and finite")
@@ -68,61 +61,54 @@ class DCQCN:
 
         self.rate = self.target_rate = rate
         self.alpha = 1.0
-        self.stage = 0
         self._now = 0.0
         self._start = self._last_cut = 0.0
         self._next_alpha = self._next_increase = self._next_decrease = math.inf
-        self._alpha_ticks = 0
-        self._alpha_pending = self._decrease_pending = False
-        self._last_mark: float | None = None
+        self._alpha_ticks = self._increase_ticks = 0
+        self._alpha_pending = False
+
+    @property
+    def stage(self) -> int:
+        """The increase stage stays at hyper-increase until the next cut."""
+        return min(self._increase_ticks, self.fast_recovery_times + 1)
 
     def on_feedback(self, now: float) -> None:
-        """Process earlier timers, this mark, then any timers tied with it."""
-        self._run_timers(now, inclusive=False)
+        """Apply strictly earlier timers, then record the mark."""
+        self.advance(now, inclusive=False)
         if self._next_alpha == math.inf:
             # The first notification arms both checks but only requests a cut.
             self._start = now
             self._next_alpha = now + self.alpha_resume_interval
             self._next_decrease = now + 1e-9 + self.rate_decrease_interval
-        elif now == self._last_mark:
-            return  # simultaneous marks share the same pair of checks
-        else:
-            self._last_mark = now
-            self._alpha_pending = True
-        self._decrease_pending = True
-        self.advance(now)
+            return
+        self._alpha_pending = True
+        if self._next_decrease == math.inf:
+            # Skip idle checks, keeping the original grid even after a long gap.
+            origin = self._start + 1e-9
+            period = self.rate_decrease_interval
+            ticks = _ticks_through(origin, period, now - 4 * math.ulp(now))
+            self._next_decrease = origin + (ticks + 1) * period
 
-    def advance(self, now: float) -> None:
-        """Apply all timer firings through now, without scheduling events."""
-        self._run_timers(now, inclusive=True)
-
-    def _run_timers(self, now: float, *, inclusive: bool) -> None:
+    def advance(self, now: float, *, inclusive: bool = True) -> None:
+        """Fire timers through now. Use inclusive=False for a completing ACK."""
         if not math.isfinite(now) or now < self._now:
             raise ValueError("DCQCN time must be finite and nondecreasing")
         self._now = now
         # Allow a few ulps for equivalent sums of floating-point seconds.
         slack = 4 * math.ulp(now)
         limit = now + slack if inclusive else now - slack
-        while True:
-            # Only rate changes need an intermediate stop. In between them
-            # idle decrease checks do nothing and alpha decays geometrically.
-            due = self._next_increase
-            if self._decrease_pending:
-                due = min(due, self._next_decrease)
+        # Only a cut needs the intermediate alpha. Between cuts alpha
+        # decays geometrically after the first tick.
+        while (due := min(self._next_increase, self._next_decrease)) <= limit:
             through = min(limit, due + 4 * math.ulp(due))
-            if self._next_alpha <= through:
+            if self._next_decrease <= through and self._next_alpha <= through:
                 self._update_alpha(through)
             if self._next_increase <= through:
                 self._increase()
             if self._next_decrease <= through:
-                if self._decrease_pending:
-                    self._decrease()
-                period = self.rate_decrease_interval
-                origin = self._start + 1e-9
-                ticks = _ticks_through(origin, period, through)
-                self._next_decrease = origin + (ticks + 1) * period
-            if through == limit:
-                return
+                self._decrease()
+        if self._next_alpha <= limit:
+            self._update_alpha(limit)
 
     def _update_alpha(self, through: float) -> None:
         # Count from the first mark to avoid accumulating clock drift.
@@ -143,14 +129,14 @@ class DCQCN:
             step = self.ai_rate if self.stage == first_ai else self.hai_rate
             self.target_rate = min(self.max_rate, self.target_rate + step)
         self.rate = (self.rate + self.target_rate) / 2
-        self.stage += 1
-        self._next_increase = self._last_cut + (self.stage + 1) * self.rp_timer
+        self._increase_ticks += 1
+        self._next_increase = self._last_cut + (self._increase_ticks + 1) * self.rp_timer
 
     def _decrease(self) -> None:
         if self.clamp_target_rate or self.stage > 0:
             self.target_rate = self.rate
         self.rate = max(self.min_rate, self.rate * (1 - self.alpha / 2))
-        self.stage = 0
-        self._decrease_pending = False
+        self._increase_ticks = 0
         self._last_cut = self._next_decrease
+        self._next_decrease = math.inf
         self._next_increase = self._last_cut + self.rp_timer
