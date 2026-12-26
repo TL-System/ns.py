@@ -35,6 +35,7 @@ def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     assert env.peek() == seconds(11)
     env.run(until=seconds(2))
     assert port.packet_count == 1 and port.byte_size == 2
+    assert isinstance(port.byte_size, float)
     assert port.busy == 1 and port.busy_packet_size == 2
     assert port.store.items == [second]
     env.run(until=seconds(3))

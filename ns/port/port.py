@@ -165,7 +165,7 @@ class Port(PortStats):
             if self._retained is None:
                 self.depart(packet.size, end)
                 if len(queue) == 1:  # Clear fractional residue before the last service.
-                    self._bytes = queue[0][1].size
+                    self._bytes = float(queue[0][1].size)
         if self.waiting_limit and now != self._instant:
             self._instant = now
             # Only a head that started before now is already in service.
