@@ -21,6 +21,10 @@ from ns.utils.schedule import Origin
 type Link = tuple[Hashable, Hashable]
 
 
+def _label(node: Hashable) -> tuple[bool, int | str]:
+    return (False, node) if isinstance(node, int) else (True, str(node))
+
+
 class Network:
     """Connect each edge in both directions. Nodes have type host or switch.
 
@@ -61,13 +65,13 @@ class Network:
         # Ports follow (switch, neighbor), with host neighbors first.
         layer = nx.get_node_attributes(graph, "layer")
         tiers = {"edge": 0, "aggregation": 1, "core": 2}
-        switches.sort(key=lambda s: (tiers.get(layer.get(s), 0), s))
+        switches.sort(key=lambda s: (tiers.get(layer.get(s), 0), _label(s)))
         slots = {}
         for s in switches:
             if layer.get(s) in ("edge", "router"):
-                rack = sorted(v for v in graph[s] if graph.nodes[v]["type"] == "host")
-                slots.update({h: i for i, h in enumerate(rack)})
-        hosts.sort(key=lambda h: (slots.get(h, 0), h))
+                rack = [v for v in graph[s] if graph.nodes[v]["type"] == "host"]
+                slots.update({h: i for i, h in enumerate(sorted(rack, key=_label))})
+        hosts.sort(key=lambda h: (slots.get(h, 0), _label(h)))
         order = {node: i for i, node in enumerate(hosts + switches)}
 
         self.hosts: dict[Hashable, Host] = {}
@@ -99,10 +103,8 @@ class Network:
                     flow_classes=flow_classes, ecn=ecn, pfc=pfc, credit=pools,
                 )
             else:
-                if weights is None:
-                    raise ValueError(f"Give weights for the {server} scheduler.")
                 switch = FairPacketSwitch(
-                    env, len(neighbors), rate, buffer_size, weights, server,
+                    env, len(neighbors), rate, buffer_size, weights or [], server,
                     flow_classes, element_id=str(u), ecn=ecn, pfc=pfc, credit=pools,
                 )
             self.switches[u] = switch
@@ -110,8 +112,7 @@ class Network:
                 port = switch.ports[i]
                 port.rate = graph[u][v].get("rate", rate)
                 port.origin = switch.egress_ports[i].origin = Origin(len(self.ports))
-                if ecn is None:
-                    port.waiting_limit = waiting_limit
+                port.waiting_limit = waiting_limit if ecn is None else 0
                 self.ports[u, v] = port
                 self.port_numbers[u, v] = i
 

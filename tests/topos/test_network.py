@@ -47,6 +47,19 @@ def test_link_settings_apply_in_both_directions() -> None:
     assert all(wire.packets_rec == 1 for wire in net.wires.values())
 
 
+def test_numeric_and_named_nodes_can_share_one_graph() -> None:
+    env = simpy.Environment()
+    graph = nx.path_graph([0, 1, "router", "server"])
+    graph.add_nodes_from([0, "server"], type="host")
+    graph.add_nodes_from([1, "router"], type="switch")
+    net = Network(env, graph, rate=8e9)
+    net.route("video", [0, 1, "router", "server"])
+    net.hosts["server"].receivers["video"] = sink = PacketSink(env)
+    net.hosts[0].tx.put(Packet(0, 20, 0, flow_id="video"))
+    env.run()
+    assert sink.arrivals["video"] == [seconds(60)]
+
+
 def test_fat_tree_numbers_all_ports_including_idle_links() -> None:
     graph = fattree.build(4)
     net = Network(simpy.Environment(), graph, rate=8e9)
@@ -100,6 +113,24 @@ def test_bad_node_type_and_multihomed_host() -> None:
     graph.add_edge("x", "a")
     with pytest.raises(ValueError, match="a.*one link"):
         Network(simpy.Environment(), graph, rate=1e9)
+
+
+@pytest.mark.parametrize("option, value", [("delay", -1), ("rate", 0)])
+def test_invalid_edge_override_names_the_setting(option: str, value: int) -> None:
+    graph = line()
+    graph["s"]["b"][option] = value
+    with pytest.raises(ValueError, match=option):
+        Network(simpy.Environment(), graph, rate=1e9)
+
+
+def test_rejects_ambiguous_links_and_missing_weights() -> None:
+    graph = line()
+    env = simpy.Environment()
+    for invalid in [nx.MultiGraph(graph), graph.to_directed()]:
+        with pytest.raises(ValueError, match="simple undirected"):
+            Network(env, invalid, rate=1e9)
+    with pytest.raises(ValueError, match="weights"):
+        Network(env, graph, rate=1e9, server="DRR")
 
 
 @pytest.mark.parametrize("server", ["FIFO", "DRR"])
