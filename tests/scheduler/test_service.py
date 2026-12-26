@@ -13,6 +13,7 @@ from ns.scheduler.sp import SPServer
 from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
+from ns.switch.fair import FairPacketSwitch
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import SERVICE, TIMER, Origin, call_at, seconds, to_ns
 
@@ -208,3 +209,26 @@ def test_fractional_bytes_round_each_transmission_up(kind: ServerType) -> None:
     env.run()
     assert sink.departures == [(0, 4), (1, 5), (2, 6)]
     assert server.byte_size(0) == 0
+
+
+def test_drr_switch_uses_two_events_per_hop_including_its_buffer() -> None:
+    env = simpy.Environment()
+    switches = [
+        FairPacketSwitch(env, 2, 8_000_000_000, 8, [1, 2], "DRR")
+        for _ in range(3)
+    ]
+    sink = Recorder(env)
+    for switch in switches:
+        switch.demux.fib = {0: 1, 1: 1}
+    for switch, target in zip(switches, [*switches[1:], sink], strict=True):
+        switch.ports[1].out = target
+    for i in range(8):
+        switches[0].put(Packet(0, 100, i, flow_id=i % 2))
+
+    steps = 0
+    while env.peek() != inf:
+        env.step()
+        steps += 1
+    assert len(sink.departures) == 8
+    assert steps == 2 * 8 * len(switches)
+    assert all(s.egress_ports[1].byte_size == 0 for s in switches)
