@@ -1,4 +1,4 @@
-"""Run finite basic, TCP, FatTree, and composed-network examples headlessly."""
+"""Run the finite examples headlessly."""
 
 import os
 from pathlib import Path
@@ -7,10 +7,19 @@ import sys
 from time import perf_counter
 
 
+EXAMPLES = (
+    "basic.py",
+    "parallel_sweep.py",
+    "tcp.py",
+    "fattree.py",
+    "composed_network.py",
+)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     environment = {**os.environ, "MPLBACKEND": "Agg"}
-    for name in ("basic.py", "tcp.py", "fattree.py", "composed_network.py"):
+    for name in EXAMPLES:
         start = perf_counter()
         try:
             subprocess.run(
