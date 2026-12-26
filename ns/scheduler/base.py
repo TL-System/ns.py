@@ -16,7 +16,7 @@ from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
-    ARRIVAL, SERVICE, Origin, ScheduledEvent, processed, serialization_ns, to_ns,
+    SERVICE, Origin, ScheduledEvent, call_at, processed, serialization_ns, to_ns,
 )
 
 
@@ -313,8 +313,9 @@ class Scheduler:
                     self._choice = None
                 return
         if self._choice is None:
-            self._choice = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
-            self._choice.callbacks.append(self._choose)
+            self._choice = call_at(
+                self.env, now, self._choose, now, SERVICE, self.origin.draw()
+            )
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
@@ -329,9 +330,8 @@ class Scheduler:
             if batch is not None:
                 batch.release(packet.size, now, self.origin)
 
-    def _choose(self, event: ScheduledEvent) -> None:
+    def _choose(self, now: int) -> None:
         """Start service only after all arrivals and timers of this instant."""
-        now = event.time_ns
         self._choice = None
         winner = self._dequeue()
         assert winner is not None
@@ -353,10 +353,9 @@ class Scheduler:
             )
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
-        delivery = ScheduledEvent(self.env, end, ARRIVAL, self.origin.draw())
-        delivery.callbacks.append(self._deliver)
+        call_at(self.env, end, self._deliver, end, key=self.origin.draw())
 
-    def _deliver(self, event: ScheduledEvent) -> None:
+    def _deliver(self, now: int) -> None:
         """End service before callbacks, which can synchronously add more work."""
         packet, class_id = self.current_packet, self.current_class
         assert packet is not None
@@ -374,7 +373,7 @@ class Scheduler:
 
         # A reentrant put may have already requested this choice.
         if self._waiting.packets:
-            self._schedule_choice(event.time_ns)
+            self._schedule_choice(now)
 
     def retain(
         self, packet: Packet, update: Callable[[Packet], None], store: Any,
