@@ -10,6 +10,14 @@ supplies congestion notifications and owns packet pacing.
 import math
 
 
+def _ticks_through(start: float, period: float, through: float) -> int:
+    """Count firings using the same absolute deadlines as the timer loop."""
+    # Subtracting a large start time can round a due tick just below an
+    # integer. Check the nearest deadline before deciding which side it is on.
+    tick = round((through - start) / period)
+    return tick - 1 if start + tick * period > through else tick
+
+
 class DCQCN:
     """One flow's current rate, target rate and congestion estimate.
 
@@ -75,7 +83,7 @@ class DCQCN:
             # The first notification arms both checks but only requests a cut.
             self._start = now
             self._next_alpha = now + self.alpha_resume_interval
-            self._next_decrease = now + self.rate_decrease_interval + 1e-9
+            self._next_decrease = now + 1e-9 + self.rate_decrease_interval
         elif now == self._last_mark:
             return  # simultaneous marks share the same pair of checks
         else:
@@ -110,14 +118,15 @@ class DCQCN:
                 if self._decrease_pending:
                     self._decrease()
                 period = self.rate_decrease_interval
-                ticks = math.floor((through - self._start - 1e-9) / period)
-                self._next_decrease = self._start + (ticks + 1) * period + 1e-9
+                origin = self._start + 1e-9
+                ticks = _ticks_through(origin, period, through)
+                self._next_decrease = origin + (ticks + 1) * period
             if through == limit:
                 return
 
     def _update_alpha(self, through: float) -> None:
         # Count from the first mark to avoid accumulating clock drift.
-        ticks = math.floor((through - self._start) / self.alpha_resume_interval)
+        ticks = _ticks_through(self._start, self.alpha_resume_interval, through)
         count = ticks - self._alpha_ticks
         # Only the first of these updates can see a new mark.
         decay = 1 - self.g

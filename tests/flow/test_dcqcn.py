@@ -52,6 +52,18 @@ def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
     assert (cc.alpha, cc.target_rate, cc.rate) == (0, 6.05e9, 4.525e9)
 
 
+@pytest.mark.parametrize("gain", [1 / 256, 1])
+def test_periodic_marks_with_a_nonzero_clock_origin(gain: float) -> None:
+    cc = DCQCN(max_rate=10e9, g=gain)
+    now = 1.0
+    for _ in range(13):
+        cc.on_feedback(now)
+        now += 500e-9
+    # Every 1 µs alpha period contains a mark. Only one cut is due by 6 µs.
+    assert cc.alpha == 1
+    assert cc.rate == 5e9
+
+
 def test_fast_recovery_additive_and_hyper_increase_reach_line_rate() -> None:
     cc = DCQCN(
         max_rate=10e9, rate=6e9, g=0, ai_rate=1e9, hai_rate=2e9, rp_timer=10e-6,
