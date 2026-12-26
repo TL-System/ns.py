@@ -4,22 +4,21 @@ ns.py teaches network behavior through small SimPy components. A source calls
 `out.put(packet)`. A port or scheduler serializes packets, a wire adds propagation
 delay, and a sink records arrivals.
 
-The [test suite](../tests/) groups checks by component. Cross-simulator
-claims refer to pinned Days CPU revision
-`9ff20eac16dcdf752510b05cbcf526684dc05146`, not its historical implementations.
-Ordinary pytest runs consume recorded CPU fixtures without Rust or Days.
+The [test suite](../tests/) groups checks by component. The TCP CPU fixtures
+use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
+`9ff20eac`. Ordinary pytest runs read the recorded fixtures without Rust or Days.
 [Reference instructions](../tests/reference/README.md) describe regeneration.
 
 ## Time, size, and observation
 
 | Quantity | Unit or meaning |
 | --- | --- |
-| Simulation clocks, arrival distributions, RTT/RTO | Seconds; ordinary SimPy uses floating-point time. |
+| Simulation clocks, arrival distributions, RTT/RTO | Seconds at the API. TCP and BBR senders schedule on whole nanoseconds. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
 | Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
-| BBR delivery and pacing rate | Bytes/second; new-data pacing takes `segment_bytes / pacing_rate`. |
+| BBR delivery and pacing rate | Bytes/second. New-data pacing rounds `segment_bytes / pacing_rate` up to the next nanosecond. |
 | `StackDelayer.speed` | Bytes/second. |
-| TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary; controller windows can retain fractional credit. |
+| TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
 At admission, a FIFO `Port` reads its rate and schedules one delivery for the
@@ -149,36 +148,50 @@ cover all pairs of disciplines, reentrant callbacks and mapped-class counts.
 
 ## Congestion control and transport
 
-TCP sends a byte stream with cumulative ACKs and NewReno-style recovery. Short
-last segments exhaust the exact byte budget. Outstanding bytes count unique
-ranges, and retransmissions emit fresh packet attempts without double-counting
-flight. Each connection has one oldest-range timer; partial recovery ACKs can
-retransmit the next hole. Receivers merge overlapping ranges and acknowledge
-only the contiguous prefix. `TCPSink.bytes_delivered` counts unique application
-bytes; inherited sink statistics count physical arrivals, including duplicates.
+TCP and BBR send directly on a start, an application write or an ACK. An
+immediate ACK can return inside `out.put()`. The sender finishes the current
+send before handling another request to transmit. A future application write
+has one wakeup, and a due write needs none. New data stops at the exclusive
+`finish_time`. The plain SimPy event `sender.action` signals the last new send
+or the deadline. Outstanding bytes can still recover and drain afterward.
 
-Each `TCPSink` represents one connection starting at sequence zero. It emits an
-immediate 40-byte ACK with flow ID `data_flow_id + 10000`; route generation
-rejects data/ACK ID collisions. These models omit handshakes, TCP timestamps,
-SACK, receiver-window limits, and delayed ACKs. New transmission stops at the
-exclusive application finish time, while already sent data can recover and drain.
-Karn sampling is conservative: ambiguous or retransmitted ranges supply no RTT.
-Days can learn from echoed attempt timestamps in some of those cases.
+Each `TCPSink` tracks one byte stream starting at zero. Every arrival gets
+an immediate 40-byte cumulative ACK. The sink merges overlapping ranges and
+acknowledges the contiguous prefix. `bytes_delivered` measures this prefix.
+Inherited statistics include duplicate arrivals. A standalone sink adds
+10000 to the data flow ID for ACK routing. With a [host](exact.md#tcp-flows)
+at each endpoint, ACKs keep the data flow ID and share the transmit queue.
+`Packet.packet_id` remains the byte offset. The host assigns a distinct
+`uid` to every attempt and ACK.
 
-Reno uses newly ACKed byte credit and actual flight at loss. CUBIC follows the
-pinned Days equations with floating-point curves and a retained loss fraction
-`beta=0.7`; an explicit beta argument now means the fraction retained. The
-models do not claim complete Linux or RFC conformance. The
-[CPU fixture tests](../tests/flow/test_days_tcp_reference.py) cover aligned
-Reno and CUBIC scenarios. During recovery, Days updates CUBIC's smoothed RTT
-using samples that ns.py skips under Karn's rule.
+Each connection has one timer for the oldest unacknowledged byte. A timeout
+or three duplicate ACKs record the end of the current flight. An advancing
+ACK below this point retries the next hole first. During fast recovery a
+partial ACK or an extra duplicate ACK may release one fresh segment.
+Retransmissions add no new bytes to flight. Reno, CUBIC and DCTCP measure RTT
+from the echoed `sent_time` of the received attempt, even on a retry. They
+use at least one nanosecond and floor each RFC 6298 average. A hand-built
+ACK without that echo supplies a sample only for a single unambiguous range.
 
-[BBR](bbr.md) is an educational bandwidth/propagation-delay controller: BBRv1
-core estimation with a deterministic four-phase ProbeBW teaching cycle. It is
-not Linux BBRv3. Application-limited filtering, packet-timed rounds, paced new
-data, ProbeRTT, and byte-conserving recovery have independent tests and composed
-flows. Current Days CPU has no BBR counterpart. The separate model document
-lists its gains, sampling rules, probe timing, and omitted production mechanisms.
+Reno counts newly acknowledged bytes and halves actual flight on loss.
+Reno and DCTCP can spend a small amount of remaining credit on a short
+segment. CUBIC waits for a whole segment or the final tail. It uses a
+billion units per MSS, floors K to integer nanoseconds and retains
+`beta=0.7` of flight by default, with a two-segment threshold floor.
+It uses Reno slow start without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
+compare seven Days runs, including loss recovery, with integer equality.
+
+DCTCP sets `ect` on data and retries. A queue can mark `ce`. The sink copies
+that packet's mark to `ece` on its ACK, even for duplicates and out-of-order
+arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
+can cut its window once when an observation window closes. Reno and CUBIC
+ignore marks. The models omit handshakes, SACK, receive windows and delayed ACKs.
+
+[BBR](bbr.md) combines BBRv1 bandwidth and propagation-delay estimates with
+a deterministic four-phase ProbeBW cycle. It paces new data with one pending
+departure and applies Karn's rule to ambiguous RTT samples. Days has no BBR
+counterpart. The model document covers delivery sampling, packet-timed
+rounds, ProbeRTT and recovery.
 
 ## RED, shaping, sources, and real traffic
 
