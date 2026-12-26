@@ -61,6 +61,11 @@ class DCQCN:
         """Congestion estimate as a fraction."""
         return self.alpha_q63 / DCQCN_ALPHA_ONE
 
+    @property
+    def rate_floor(self) -> int:
+        """Lower bound after averaging two rates with separately floored halves."""
+        return 2 * ((self.min_rate - 1) // 2)
+
     def on_feedback(self, now_ns: int) -> Firings:
         """Apply strictly earlier timers, then record one CNP or ECN echo."""
         if not self.armed:
