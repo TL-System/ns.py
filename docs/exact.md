@@ -69,9 +69,14 @@ The full-network check generates those arrivals from the source traffic.
 
 ## Record a link without Days
 
-Several `ConstantSource` flows need a shared `Host` to number their packets
-uniquely, and `DistPacketGenerator` and TCP will get this numbering in the
-next step. Each transmission, including a retry, needs its own ID.
+Connect sources on one machine to the same `host.tx`. The queue assigns
+`packet.uid` to each transmission, including every retry and ACK.
+This keeps TCP byte offsets and the local counters of several
+`DistPacketGenerator` flows in `packet.packet_id`. For a full route,
+connect the source to `rec.source(host.tx, route=[...])`. Without a host
+the recorder uses `packet_id` when `uid` is absent, so the source must
+supply unique numbers. For several hosts use distinct `Origin` numbers
+and a common `process_count` to avoid collisions.
 
 ```python
 import simpy

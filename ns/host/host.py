@@ -9,7 +9,12 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.utils.schedule import (
-    SERVICE, Origin, call_at, processed, serialization_ns, to_ns,
+    SERVICE,
+    Origin,
+    call_at,
+    processed,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -21,9 +26,10 @@ class Host:
     ``host.tx``. Connect ``host.out`` to the wire. Incoming packets go to
     ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
 
-    Packet IDs normally start at zero locally. With numbered origins, give
-    every host the same process_count (hosts plus switch ports) to interleave
-    their IDs as in Days' executor/src/event.rs.
+    Each transmission gets a unique ``uid`` without changing the sender's
+    ``packet_id``. IDs start at zero locally. With numbered origins, give every
+    host the same process_count (hosts plus switch ports) to interleave their
+    IDs as in Days' executor/src/event.rs.
     """
 
     def __init__(
@@ -51,7 +57,7 @@ class Host:
         self.out: Any = None
 
     def next_packet_id(self) -> int:
-        """Take the next ID for any flow, including retries and replies."""
+        """Reserve a transmission ID. Assign it to packet.uid before enqueueing."""
         return next(self._ids)
 
     def put(self, packet: Packet) -> None:
@@ -72,11 +78,17 @@ class _TransmitQueue:
         self._free_ns = 0
         self._accepted = processed(host.env)
 
+    def assign_uid(self, packet: Packet) -> int:
+        """Number an attempt once, even if a source tap sees it first."""
+        if packet.uid is None:
+            packet.uid = self.host.next_packet_id()
+        return packet.uid
+
     def put(self, packet: Packet) -> simpy.Event:
         """Join the queue at the current time, even if echoing an old timestamp."""
         now = to_ns(self.host.env.now)
         # Data and TCP ACKs share a rank in Days' scalar/source.rs.
-        heappush(self._waiting, (now, packet.flow_id, packet.packet_id, packet))
+        heappush(self._waiting, (now, packet.flow_id, self.assign_uid(packet), packet))
         if len(self._waiting) == 1:
             self._request_service(max(now, self._free_ns))
         return self._accepted

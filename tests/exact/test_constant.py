@@ -43,6 +43,7 @@ def test_first_ids_in_flow_order_then_next_id_at_emission() -> None:
     assert [(p.packet_id, p.flow_id, p.time) for p in packets] == [
         (5, 1, 0), (1, 0, seconds(5)), (9, 1, seconds(5))
     ]
+    assert [p.uid for p in packets] == [5, 1, 9]
     assert host.next_packet_id() == 17
 
 
