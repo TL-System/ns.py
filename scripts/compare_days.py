@@ -64,7 +64,6 @@ class RoCE(NamedTuple):
     duplicate_ack: bool = True
     ack_size_bytes: int = 64
     window_bytes: int = 0
-    variable_window: bool = False
 
 
 class Flow(NamedTuple):
@@ -353,7 +352,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 roce = RoCEPacketGenerator(
                     env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
                     rto=seconds(pair.retransmit_timeout_ns), window=pair.window_bytes,
-                    variable_window=pair.variable_window, priority=flow.priority,
+                    priority=flow.priority,
                 )
                 roce.on_frame = rec.source(route=route).put
                 receiver.out = rec.source(destination.tx, route=reverse)

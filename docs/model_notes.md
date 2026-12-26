@@ -331,7 +331,7 @@ as packet sequence numbers (PSNs). A frame starting at `packet.packet_id`
 contains up to `mtu` remaining bytes. Each retry gets a fresh `uid`.
 The sender may start a frame while `next_psn - snd_una < window`, even if
 the frame crosses the window. Zero removes the limit. Days requires DCQCN
-for a rate-scaled window, so the fixed-rate sender rejects `variable_window`.
+for a rate-scaled window, so the checker rejects the `variable_window` key.
 
 Only in-order frames advance `sink.bytes_delivered`. The sink sends an ACK
 every `ack_every_packets` frames (default 1) and at the final byte. A gap

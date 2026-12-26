@@ -8,6 +8,7 @@ from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
 from ns.packet.roce_sink import RoCESink
+from ns.scheduler.pfc import PFC
 from ns.utils.schedule import call_at, seconds, to_ns
 
 
@@ -172,6 +173,23 @@ def test_refuse_stalled_pairs_before_allocating_the_timer_token() -> None:
     RoCEPacketGenerator(env, flow, host=a, mtu=100, rto=0, window=101, sink=slow)
 
 
+@pytest.mark.parametrize("custom", [False, True])
+def test_pfc_priority_and_classifier_must_be_set_together(custom: bool) -> None:
+    env = simpy.Environment()
+    pfc = PFC(100, 0, 500, priority=(lambda _: 0) if custom else None)
+    host = Host(env, 8e9, pfc=pfc)
+    flow = Flow(7, "a", "b", size=100)
+    with pytest.raises(ValueError, match="priority="):
+        RoCEPacketGenerator(
+            env, flow, host=host, mtu=100, rto=0, priority=None if custom else 0,
+        )
+    assert env.peek() == float("inf")
+    sender = RoCEPacketGenerator(
+        env, flow, host=host, mtu=100, rto=0, priority=0 if custom else None,
+    )
+    assert sender.priority == (0 if custom else flow.fid)
+
+
 def test_refuse_invalid_sender_settings() -> None:
     env = simpy.Environment()
     a = Host(env, 8e9)
@@ -188,11 +206,9 @@ def test_refuse_invalid_sender_settings() -> None:
         RoCEPacketGenerator(env, flow, host=a, mtu=0, rto=0)
     with pytest.raises(ValueError, match="rate"):
         RoCEPacketGenerator(env, flow, host=a, mtu=100, rto=0, rate=0)
+    with pytest.raises(ValueError, match="host"):
+        RoCEPacketGenerator(env, flow, host=Host(env, 1e9 / 3), mtu=100, rto=0)
     with pytest.raises(ValueError, match="rto"):
         RoCEPacketGenerator(env, flow, host=a, mtu=100, rto=-1)
     with pytest.raises(ValueError, match="window"):
         RoCEPacketGenerator(env, flow, host=a, mtu=100, rto=0, window=-1)
-    with pytest.raises(ValueError, match="variable_window"):
-        RoCEPacketGenerator(
-            env, flow, host=a, mtu=100, rto=0, window=101, variable_window=True,
-        )

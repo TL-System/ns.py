@@ -61,11 +61,15 @@ The network components that have already been implemented include:
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
 
+* `RoCEPacketGenerator` sends a paced Go-back-N flow through a shared host card.
+
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 
 * `PacketSink`: receives packets and records delay statistics.
 
 * `TCPSink`: receives packets, records delay statistics, and produces acknowledgements back to a TCP sender.
+
+* `RoCESink` accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
 
 * `ProxySink`: forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [proxy timing and lifecycle](docs/proxies.md).
 

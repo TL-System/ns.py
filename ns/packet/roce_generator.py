@@ -29,8 +29,7 @@ class RoCEPacketGenerator:
     def __init__(
         self, env: simpy.Environment, flow: Flow, *, host: Host, mtu: int,
         rto: float, rate: float | None = None, window: int = 0,
-        variable_window: bool = False, priority: Hashable | None = None,
-        sink: RoCESink | None = None,
+        priority: Hashable | None = None, sink: RoCESink | None = None,
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("RoCE needs a positive integer flow size in bytes.")
@@ -40,15 +39,16 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE takes a byte size and has no finish_time.")
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
-        rate = host.rate if rate is None else rate
-        if not rate.is_integer() or rate <= 0:
-            raise ValueError("rate must be a positive whole number of bits/s.")
+        bps = host.rate if rate is None else rate
+        if not bps.is_integer() or bps <= 0:
+            name = "The host rate" if rate is None else "rate"
+            raise ValueError(f"{name} must be a positive whole number of bits/s.")
         if rto < 0 or (rto and to_ns(rto) == 0):
             raise ValueError("rto must be zero or at least one nanosecond.")
         if type(window) is not int or window < 0:
             raise ValueError("window must be a nonnegative integer byte count.")
-        if variable_window:
-            raise ValueError("variable_window requires DCQCN congestion control.")
+        if host.pfc is not None and (host.pfc.priority is None) != (priority is None):
+            raise ValueError("Pass priority= exactly when host.pfc.priority is set.")
         if sink is not None:
             if sink.size != flow.size:
                 raise ValueError("Both ends must agree on the flow size.")
@@ -61,7 +61,7 @@ class RoCEPacketGenerator:
                 raise ValueError("The window must reach an ACK when rto is zero.")
 
         self.env, self.flow, self.host = env, flow, host
-        self.size, self.mtu, self.rate = flow.size, mtu, int(rate)
+        self.size, self.mtu, self.rate = flow.size, mtu, int(bps)
         self.rto_ns, self.window = to_ns(rto), window
         self.priority = flow.fid if priority is None else priority
         self.action = env.event()
