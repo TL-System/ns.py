@@ -74,6 +74,10 @@ class Packet:
         self.color = None  # String color used by two-rate shaping and TrTCM.
         self.prio = {}  # used by the Static Priority scheduler
         self.ack = None  # used by TCPPacketGenerator and TCPSink
+        # Number of this transmission within a run, which a Host sets if it is None.
+        self.uid: int | None = None
+        # ECN: the sender supports it, a queue marked the packet, the receiver echoes a mark.
+        self.ect = self.ce = self.ece = False
         # Latest wire-entry time, retained as diagnostic metadata for compatibility.
         # Wire keeps its actual propagation clock locally so sharing this packet
         # across two paths cannot overwrite either path's timing state.
