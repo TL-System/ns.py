@@ -7,8 +7,8 @@ from ns.flow.flow import AppType, Flow
 from ns.packet.bbr_generator import BBRPacketGenerator
 from ns.packet.packet import Packet
 from ns.packet.tcp_sink import TCPSink
-from tests.packet.test_tcp_events import retry_with_feedback
 from tests.packet.test_bbr_generator import CaptureSink, DummyCC
+from tests.packet.test_tcp_events import retry_with_feedback
 
 
 def sender_for(*, size=1024, mss=512, cwnd=4096, pacing=0, finish=10,
@@ -318,6 +318,7 @@ def test_subbyte_window_waits_and_deadline_ends_the_process():
 
 def test_synchronous_burst_loss_recovery_drains_without_recursive_ack_stack():
     from collections import Counter
+
     from ns.flow.bbr import BBR
 
     env = simpy.Environment()
@@ -412,3 +413,16 @@ def test_zero_rtt_ack_learns_rto_floor_before_next_segment_loss():
     assert sender.timer is None
     env.run(until=5)
     assert len(attempts) == 3
+
+
+def test_recovery_limits_fresh_data_even_with_unpaced_credit() -> None:
+    env, sender, capture = sender_for(size=1200, mss=100, cwnd=400)
+    env.run(until=0.1)
+    for _ in range(3):
+        sender.put(ack(0))
+    assert [p.packet_id for p in capture.packets] == [0, 100, 200, 300, 0]
+    sender.congestion_control.cwnd = 900
+    sender.put(ack(0))
+    assert [p.packet_id for p in capture.packets[5:]] == [400]
+    sender.put(ack(200))
+    assert [p.packet_id for p in capture.packets[6:]] == [200, 500]

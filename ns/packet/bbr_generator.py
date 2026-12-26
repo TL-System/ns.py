@@ -230,6 +230,9 @@ class BBRPacketGenerator(_Sender):
                 return
             amount = min(self.mss, available, self.send_buffer - self.next_seq)
             self._send_new_packet(amount, now)
+            if self.recovery_high_sequence is not None:
+                # A recovery ACK may release at most one fresh segment.
+                return
 
     def timeout_callback(self, packet_id: int = 0) -> None:
         """Declare the oldest attempt lost, back off and rearm before sending."""
@@ -273,12 +276,11 @@ class BBRPacketGenerator(_Sender):
                     self._build_packet(state),
                 )
                 self._restart_timer()
-                self._send(retry=True)
-                return
-            elif self.dupack > 3:
+                self._send(retry=True, fill=False)
+            elif self.recovery_high_sequence is not None:
                 state = self.segment_state[self.last_ack]
                 self.congestion_control.more_dupacks_received(self._build_packet(state))
-            self._send()
+                self._send()
             return
 
         oldest = self.segment_state[self.last_ack]
