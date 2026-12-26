@@ -1,7 +1,7 @@
 """Deficit round robin, after Shreedhar and Varghese (1996).
 
-Days' scalar/round_robin.rs scans fixed class numbers instead of the paper's
-active list. A wrap grants byte credit to every head that needs more.
+The paper rotates a list of active flows. Days' scalar/round_robin.rs scans
+fixed class numbers. A wrap grants byte credit to every head that needs more.
 """
 
 from bisect import bisect_left, insort
@@ -22,6 +22,7 @@ from ns.utils.schedule import Origin
 class DRRServer(Scheduler):
     """Share link bytes in proportion to class weights.
 
+    Visits follow increasing class numbers, or dictionary order for names.
     The smallest quantum is 1500 bytes or the configured MTU if larger.
     Jumbo packets accumulate multiple grants without delaying the link.
     """

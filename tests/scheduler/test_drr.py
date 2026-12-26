@@ -130,7 +130,7 @@ def test_arrival_to_current_backlogged_class_does_not_move_its_next_turn():
                       [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
 
 
-def test_numeric_rotation_even_for_reverse_activation_order():
+def test_numeric_rotation_even_for_reverse_activation_order() -> None:
     env = simpy.Environment()
     server = make_server(env, weights=(1, 1, 1))
     packets = [packet(i, queue_id) for i, queue_id in enumerate([2, 0, 1])]
