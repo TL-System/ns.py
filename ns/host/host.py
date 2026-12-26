@@ -158,31 +158,26 @@ class _TransmitQueue:
         rank = 0 if packet.is_roce_control else 1
         entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
         heappush(self._waiting, entry)
-        if credit or (self._choice is None and self._open(packet)):
-            self.reconsider()
+        if credit or self._choice is None:
+            if not host._paused or self._open(packet):
+                self.reconsider()
         return self._accepted
 
     def _open(self, packet: Packet) -> bool:
         host = self.host
-        if not host._paused:
-            return True
         priority = packet.flow_id
         if host.pfc and host.pfc.priority:
             priority = host.pfc.priority(packet)
         return priority not in host._paused
 
-    def _head(self) -> _Entry | None:
-        if not self._waiting:
-            return None
-        head = self._waiting[0]
-        if self._open(head[-1]):
-            return head
-        # Skip paused priorities without changing their original queue order.
-        return min((row for row in self._waiting if self._open(row[-1])), default=None)
-
     def _choose(self) -> int | _Entry | None:
         """Preview an index in the ready list or the first eligible queued packet."""
-        head = self._head()
+        head = self._waiting[0] if self._waiting else None
+        if head is not None and self.host._paused and not self._open(head[4]):
+            # Skip paused priorities without changing their original queue order.
+            head = min(
+                (row for row in self._waiting if self._open(row[4])), default=None
+            )
         if not self._ready or (head is not None and head[0] == 0):
             return head
         # The shared queue takes the last place in the round (Days' card.rs).
@@ -197,19 +192,22 @@ class _TransmitQueue:
                 return index
         return None
 
-    def _size(self, choice: int | _Entry) -> float:
-        if isinstance(choice, int):
-            return self._ready[choice].frame_bytes
-        return choice[4].size
-
     def reconsider(self) -> None:
         """Keep one service event only if the winner has enough credit."""
         host = self.host
-        choice = self._choose()
-        credit = host.credit
-        if choice is None or (
-            credit and credit.units(self._size(choice)) > host.available_credits
-        ):
+        if self._ready or host._paused:
+            choice = self._choose()
+        else:
+            choice = self._waiting[0] if self._waiting else None
+        if host.credit and choice is not None:
+            if isinstance(choice, tuple):
+                size = choice[4].size
+            else:
+                size = self._ready[choice].frame_bytes
+            # Each whole credit covers unit_bytes of this frame.
+            if size > host.available_credits * host.credit.unit_bytes:
+                choice = None
+        if choice is None:
             if self._choice is not None:
                 self._choice.cancel()
                 self._choice = None
@@ -223,23 +221,24 @@ class _TransmitQueue:
         """Wait for arrivals and timers, then spend credit only on the winner."""
         host = self.host
         self._choice = None
-        choice = self._choose()
+        choice = self._choose() if self._ready or host._paused else self._waiting[0]
         assert choice is not None
         # Convert frame bytes to link bits and round up for each transmission.
-        self._free_ns = start + serialization_ns(self._size(choice), host.rate)
-        if isinstance(choice, int):
-            sender = self._ready[choice]
-            self._next = sender.place + 1
-            packet = sender.next_frame(self._free_ns)
-        else:
+        if isinstance(choice, tuple):
             if choice is self._waiting[0]:
                 heappop(self._waiting)
             else:
                 self._waiting.remove(choice)
                 heapify(self._waiting)
-            packet = choice[-1]
+            packet = choice[4]
+            self._free_ns = start + serialization_ns(packet.size, host.rate)
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
+        else:
+            sender = self._ready[choice]
+            self._next = sender.place + 1
+            self._free_ns = start + serialization_ns(sender.frame_bytes, host.rate)
+            packet = sender.next_frame(self._free_ns)
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)
         setattr(packet, "upstream", host)
