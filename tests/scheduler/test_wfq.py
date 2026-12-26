@@ -1,5 +1,8 @@
 """WFQ selection and timing from independently calculated finish tags."""
 
+from typing import Any
+
+import numpy as np
 import pytest
 import simpy
 
@@ -11,9 +14,12 @@ class CaptureSink:
     def __init__(self, env):
         self.env = env
         self.observed = []
+        self.handoffs = []
 
     def put(self, packet, **kwargs):
         self.observed.append((packet.packet_id, self.env.now))
+        if "upstream_store" in kwargs:
+            self.handoffs.append(kwargs["upstream_store"])
 
 
 def make_server(weights, **kwargs):
@@ -69,6 +75,16 @@ def test_equal_tags_keep_arrival_order_and_class_fifo():
     assert_departures(sink, [0, 1, 2, 3], [1, 3, 4, 6])
 
 
+def test_six_one_sixth_increments_tie_one_whole_tag() -> None:
+    env, server, sink = make_server([1, 6])
+    server.put(packet(0, 0))
+    for i in range(1, 7):
+        server.put(packet(i, 1))
+    env.run()
+    # The first arrival wins the tie with packet 6 despite float roundoff.
+    assert_departures(sink, [1, 2, 3, 4, 5, 0, 6], [1, 2, 3, 4, 5, 6, 7])
+
+
 def test_idle_restart_assigns_fresh_tags():
     env, server, sink = make_server([1, 8])
     server.put(packet(0, 0))
@@ -77,8 +93,8 @@ def test_idle_restart_assigns_fresh_tags():
     env.run()
 
     assert_departures(sink, [0, 2, 1], [1, 11, 19])
-    assert server.vtime == 0
-    assert not server.active_set
+    assert server.packet_in_service() is None
+    assert server.total_packets() == 0
 
 
 def test_service_is_nonpreemptive_and_selection_uses_queued_tags():
@@ -115,7 +131,8 @@ def test_queue_accessors_exclude_packet_in_service(zero_downstream_buffer):
     )
     first = packet(0, 7, 2)
     server.put(first)
-    server.put(packet(1, 8))
+    second = packet(1, 8)
+    server.put(second)
 
     env.run(until=0.5)
 
@@ -132,12 +149,14 @@ def test_queue_accessors_exclude_packet_in_service(zero_downstream_buffer):
     assert server.packet_in_service() is None
     if zero_downstream_buffer:
         # Retained ownership is distinct from locally active WFQ traffic.
-        assert len(server.store.items) == 2
-        assert not server.active_set
-        assert server.vtime == 0
+        assert sink.handoffs[0].items == [first, second]
+        server.put(packet(2, 8))
+        env.run()
+        assert_departures(sink, [0, 1, 2], [2, 3, 4])
+        assert server.total_packets() == 0
 
 
-def test_virtual_clock_counts_queued_and_in_service_classes_until_completion():
+def test_virtual_clock_counts_a_class_until_its_fluid_finish() -> None:
     env, server, sink = make_server([1, 1, 1, 1, 1])
     for identity, size in enumerate([10, 100, 13, 14]):
         server.put(packet(identity, identity, size))
@@ -145,34 +164,40 @@ def test_virtual_clock_counts_queued_and_in_service_classes_until_completion():
 
     env.run(until=15.5)
 
-    # Days drops class 0 at its physical completion (10 seconds). Class 2
-    # remains active while in service, so V(15) = 10/4 + 5/3 = 25/6.
-    # New tag 25/6 + 10 = 85/6 exceeds class 3's tag 14. A fluid GPS
-    # reference instead gives 15/4 + 10 = 55/4 and chooses class 4 first.
-    assert server.vtime == pytest.approx(25 / 6)
-    assert server.finish_times[4] == pytest.approx(85 / 6)
-    assert server.active_set == {1, 2, 3, 4}
+    # In byte units, class 0's physical departure at 10 s leaves its fluid
+    # backlog active. V(15) = 15/4 and 15/4 + 10 < 14, so 4 beats 3.
+    assert server.size(0) == 0
+    assert server.byte_size(4) == 10
+    assert server.total_packets() == 3
     assert server.size(2) == 0
     assert server.packet_in_service().flow_id == 2
     env.run()
-    assert_departures(sink, [0, 2, 3, 4, 1], [10, 23, 37, 47, 147])
+    assert_departures(sink, [0, 2, 4, 3, 1], [10, 23, 33, 47, 147])
 
 
-def test_virtual_clock_uses_weights_before_activating_an_arriving_class():
-    env, server, sink = make_server([1, 3, 2])
+@pytest.mark.parametrize("probe", [False, True])
+def test_virtual_clock_uses_weights_before_activating_an_arriving_class(
+    probe: bool,
+) -> None:
+    env, server, sink = make_server([1, 3, 2, 5] if probe else [1, 3, 2])
     server.put(packet(0, 0, 4))
     server.put(packet(1, 1, 30))
     arrive(env, server, 2, packet(2, 2))
+    if probe:
+        arrive(env, server, 4, packet(3, 3))
 
     env.run(until=2.5)
 
-    # The first two tags are 4 and 10. During class 0's service their
-    # weights sum to 4; the arriving class's weight joins only after tagging.
-    assert server.vtime == pytest.approx(2 / 4)
-    assert server.finish_times[2] == pytest.approx(2 / 4 + 1 / 2)
-    assert server.active_set == {0, 1, 2}
+    # In byte units class 2 gets 2/4 + 1/2 = 1. Class 3 then gets
+    # 2/4 + 2/6 + 1/5 > 1. Counting the new class early would put 3 first.
+    assert server.packet_in_service().flow_id == 0
+    assert server.size(1) == server.size(2) == 1
+    assert server.total_packets() == 2
     env.run()
-    assert_departures(sink, [0, 2, 1], [4, 5, 35])
+    if probe:
+        assert_departures(sink, [0, 2, 3, 1], [4, 5, 6, 36])
+    else:
+        assert_departures(sink, [0, 2, 1], [4, 5, 35])
 
 
 def test_arrival_at_completion_joins_next_selection():
@@ -216,8 +241,8 @@ def test_synchronous_forwarding_observes_completed_service_and_can_reenter():
     env.run()
 
     assert observations == [(first, 1, None), (later, 3, None)]
-    assert not server.active_set
-    assert server.vtime == 0
+    assert server.total_packets() == 0
+    assert server.packet_in_service() is None
 
 
 def test_zero_buffer_input_can_omit_optional_upstream_hooks():
@@ -235,9 +260,9 @@ def test_unknown_class_fails_before_any_admission_accounting(class_id):
     env.run()
     assert server.packets_received == 0
     assert not server.all_flows()
-    assert server.flow_queue_count == {0: 0}
-    assert not server.active_set
-    assert not server.store.items
+    assert server.size(0) == server.byte_size(0) == 0
+    assert server.packet_in_service() is None
+    assert server.total_packets() == 0
     assert not sink.observed
 
 
@@ -253,3 +278,21 @@ def test_weights_must_be_nonempty_finite_positive(weights):
 def test_link_rate_must_be_positive(rate):
     with pytest.raises(ValueError):
         WFQServer(simpy.Environment(), rate=rate, weights=[1])
+
+
+def test_numpy_sizes_weights_and_rate_give_the_same_departures_as_integers() -> None:
+    """Drawing sizes with rng.integers() must not overflow the exact tags."""
+    rng = np.random.default_rng(1)
+    sizes = rng.integers(64, 1501, 3000)
+    flows = rng.integers(0, 3, 3000).tolist()
+    departures = []
+    kinds: list[Any] = [int, np.int64]
+    for number in kinds:
+        env = simpy.Environment()
+        server = WFQServer(env, number(1_000_000_007), [number(w) for w in (3, 7, 11)])
+        server.out = sink = CaptureSink(env)
+        for i, (size, flow) in enumerate(zip(sizes, flows)):
+            arrive(env, server, i * 7e-6, packet(i, flow, number(size)))
+        env.run()
+        departures.append(sink.observed)
+    assert departures[0] == departures[1]

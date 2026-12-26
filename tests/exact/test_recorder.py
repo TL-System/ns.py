@@ -130,12 +130,11 @@ def test_delivery_and_immediate_feedback_preserve_arrival_order(tmp_path: Path) 
     feedback = recorder.arrival(sink, link=9, node=1, disposition="feedback")
     ack = recorder.source(feedback, route=[9], kind="tcp_ack")
 
-    class Echo(Packet):
-        ece = True
-
     class Receiver:
         def put(self, packet: Packet) -> None:
-            ack.put(Echo(env.now, 40, 1, flow_id=packet.flow_id))
+            echo = Packet(env.now, 40, 1, flow_id=packet.flow_id)
+            echo.ece = True
+            ack.put(echo)
 
     delivered = recorder.arrival(Receiver(), link=8, node=2, disposition="delivered")
     delivered.put(Packet(0, 16.0, 0))

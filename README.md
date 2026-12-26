@@ -99,6 +99,8 @@ The network components that have already been implemented include:
 
 * `DRRServer`: a Deficit Round Robin (DRR) scheduler.
 
+* `WRRServer`: a Weighted Round Robin (WRR) scheduler.
+
 * `VirtualClockServer`: a Virtual Clock scheduler.
 
 * `SimplePacketSwitch`: a packet switch with a FIFO bounded buffer on each of the outgoing ports.
@@ -107,7 +109,7 @@ The network components that have already been implemented include:
 
 * `PortMonitor`: records the number of packets in a `Port`. The monitoring interval follows a given distribution.
 
-* `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, or `DRRServer`.
+* `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
 
 ## Current utilities
 
@@ -257,10 +259,8 @@ use bytes/second instead; check each component's documented units.
 
 Each repeating process path must yield an event. An idle server should wait for
 work; repeatedly yielding zero-time events without eventual time progress can
-still stall a simulation. Schedulers may use a zero-time selection wait to admit
-already scheduled same-time arrivals, then perform nonpreemptive service. WFQ
-and Virtual Clock wake separately from selection so an idle heap `get()` cannot
-reserve a packet before other same-time arrivals are considered.
+still stall a simulation. Schedulers choose the next packet after all arrivals
+of the same instant and serve it without interruption.
 
 Demultiplexers, splitters, sinks, and markers normally act synchronously inside
 `put()` and need no process of their own. A downstream `put()` may call back
