@@ -1,9 +1,13 @@
+from collections.abc import Callable
+
 import pytest
 import simpy
 
 from ns.packet.packet import Packet
 from ns.port.monitor import PortMonitor
 from ns.port.port import Port
+from ns.utils.retained_store import RetainedStore
+from ns.utils.schedule import seconds, to_ns
 
 
 class CaptureSink:
@@ -18,15 +22,18 @@ class CaptureSink:
 class RetainingSink:
     """Release a retained upstream packet only when the test asks for it."""
 
-    def __init__(self):
-        self.received = []
+    def __init__(self) -> None:
+        self.received: list[tuple[Packet, Callable[[Packet], None], RetainedStore]] = []
 
-    def put(self, packet, upstream_update, upstream_store):
+    def put(
+        self, packet: Packet, upstream_update: Callable[[Packet], None],
+        upstream_store: RetainedStore,
+    ) -> None:
         self.received.append((packet, upstream_update, upstream_store))
 
-    def release(self):
+    def release(self) -> None:
         packet, update, store = self.received.pop(0)
-        assert store.get().value is packet
+        assert store.get() is packet
         update(packet)
 
 
@@ -69,10 +76,10 @@ def test_capacity_counts_service_until_departure(limit_bytes, qlimit):
     assert port.packets_dropped == 1
 
 
-def test_pending_store_get_does_not_bypass_packet_capacity():
+def test_same_time_burst_at_idle_port_does_not_bypass_packet_capacity() -> None:
     env = simpy.Environment()
     port = make_port(env, qlimit=1)
-    env.run(until=0.25)  # The idle process is now blocked on Store.get().
+    env.run(until=0.25)
     first = Packet(env.now, 100, 1)
     second = Packet(env.now, 100, 2)
 
@@ -116,7 +123,7 @@ def test_monitor_distinguishes_queue_from_local_service(zero_downstream_buffer):
 
 
 @pytest.mark.parametrize("rate", [0, 800])
-def test_downstream_backpressure_retains_capacity_until_callback(rate):
+def test_downstream_backpressure_retains_capacity_until_callback(rate: int) -> None:
     env = simpy.Environment()
     port = make_port(env, rate=rate, qlimit=1, zero_downstream_buffer=True)
     retained = RetainingSink()
@@ -130,6 +137,8 @@ def test_downstream_backpressure_retains_capacity_until_callback(rate):
     assert port.put(Packet(env.now, 40, 2)) is None
     retained.release()
     assert port.byte_size == 0  # Account on release, without another put().
+    # Arrivals at the release instant still see the old resident.
+    env.run(until=seconds(to_ns(env.now) + 1))
     last = Packet(env.now, 40, 3)
     assert port.put(last) is not None
     env.run()
@@ -154,7 +163,7 @@ def test_fifo_mixed_sizes_serializes_in_bits_and_records_hop_entry():
     assert port.byte_size == 0
 
 
-def test_delayed_downstream_release_does_not_release_next_local_service():
+def test_delayed_downstream_release_does_not_release_next_local_service() -> None:
     env = simpy.Environment()
     port = make_port(env, zero_downstream_buffer=True, qlimit=200, limit_bytes=True)
     retained = RetainingSink()
@@ -170,6 +179,7 @@ def test_delayed_downstream_release_does_not_release_next_local_service():
     retained.release()
     assert port.busy_packet_size == 100
     assert port.byte_size == 100
+    env.run(until=seconds(to_ns(env.now) + 1))
     assert port.put(Packet(env.now, 100, 3)) is not None
     assert port.put(Packet(env.now, 1, 4)) is None
     env.run()

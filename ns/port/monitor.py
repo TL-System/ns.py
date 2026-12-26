@@ -4,11 +4,11 @@ A monitor for a Port.
 
 from collections.abc import Callable, Generator
 from math import isfinite
-from typing import Any
 
 import simpy
 
 from ns.port.port import Port
+from ns.utils.schedule import ARRIVAL, ScheduledEvent, to_ns
 
 
 class PortMonitor:
@@ -25,8 +25,8 @@ class PortMonitor:
     port: Port
         the switch port object to be monitored.
     dist: function
-        a no-parameter function returning positive, finite sampling intervals
-        in simulation seconds
+        a no-parameter function returning finite intervals in seconds that
+        round to at least one nanosecond
     """
 
     def __init__(
@@ -36,30 +36,25 @@ class PortMonitor:
         self.port = port
         self.env = env
         self.dist = dist
-        self.sizes = []
-        self.sizes_byte = []
+        self.sizes: list[int] = []
+        self.sizes_byte: list[float] = []
         self.action = env.process(self.run())
         self.pkt_in_service_included = pkt_in_service_included
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, None, None]:
         """Wait one sampling interval before each instantaneous occupancy reading."""
         while True:
             interval = self.dist()
-            if not isfinite(interval) or interval <= 0:
-                raise ValueError("Sampling interval must be positive and finite.")
-            # Recurring observations must advance time: timeout(0) would keep
-            # generating samples forever at one instant and stall the simulator.
-            yield self.env.timeout(interval)
+            delay = to_ns(interval) if isfinite(interval) else 0
+            if delay <= 0:
+                raise ValueError(
+                    "Sampling interval must be positive and finite and round to "
+                    "at least one nanosecond."
+                )
+            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, ARRIVAL)
 
             total_byte = self.port.byte_size
-            # Store.get() can hand off a packet before its process resumes; a
-            # conservation count also covers that brief transition and packets
-            # retained for downstream backpressure, without counting any twice.
-            total = (
-                self.port.packets_received
-                - self.port.packets_dropped
-                - self.port._packets_removed
-            )
+            total = self.port.packet_count
             if not self.pkt_in_service_included:
                 total_byte -= self.port.busy_packet_size
                 total -= self.port.busy
