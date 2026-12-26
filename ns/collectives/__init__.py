@@ -14,11 +14,14 @@ from .exchange import (
     ring_reduce_scatter,
 )
 from .message import Message
+from .tree import double_tree_all_reduce, nvls_all_reduce
 
 __all__ = [
     "Message",
+    "double_tree_all_reduce",
     "halving_doubling_all_reduce",
     "hierarchical_all_reduce",
+    "nvls_all_reduce",
     "ring_all_gather",
     "ring_all_reduce",
     "ring_broadcast",

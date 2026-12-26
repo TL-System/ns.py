@@ -9,8 +9,10 @@ import pytest
 
 from ns.collectives import (
     Message,
+    double_tree_all_reduce,
     halving_doubling_all_reduce,
     hierarchical_all_reduce,
+    nvls_all_reduce,
     ring_all_gather,
     ring_all_reduce,
     ring_broadcast,
@@ -151,6 +153,65 @@ def test_halving_pairs_by_doubling_distance_then_retraces_the_path() -> None:
     assert [m.reduce for m in sends] == [True] * 3 + [False] * 3
 
 
+@pytest.mark.parametrize("ranks", [1, 2, 3, 5, 6, 8, 9])
+@pytest.mark.parametrize("size", [0, 1, 14, 17])
+def test_double_tree(ranks: int, size: int) -> None:
+    messages = double_tree_all_reduce(ranks, size)
+    check_all_reduce(messages, ranks, size)
+    assert len(messages) == 2 * (ranks - 1) * min(2, size)
+    # No rank relays both halves. A parent sends its result to at most two children.
+    for rank in range(ranks):
+        down = [m for m in messages if m.src == rank and not m.reduce]
+        assert len(down) <= 2
+        assert len({m.offset for m in down}) <= 1
+        assert len({m.after for m in down}) <= 1
+
+
+def test_mirrored_tree_edges_and_bytes() -> None:
+    messages = double_tree_all_reduce(8, 21)
+    first = {(0, 4), (4, 2), (4, 6), (2, 1), (2, 3), (6, 5), (6, 7)}
+    second = {(7 - parent, 7 - child) for parent, child in first}
+    for offset, width, tree in [(0, 10, first), (10, 11, second)]:
+        stripe = [m for m in messages if m.offset == offset]
+        assert {(m.src, m.dst) for m in stripe if not m.reduce} == tree
+        assert {(m.dst, m.src) for m in stripe if m.reduce} == tree
+        for rank in range(8):
+            degree = sum(rank in edge for edge in tree)
+            sends = [m for m in stripe if m.src == rank]
+            assert len(sends) == degree
+            assert sum(m.size for m in sends) == degree * width
+            children = {m.id for m in stripe if m.dst == rank and m.reduce}
+            parent = {m.id for m in stripe if m.dst == rank and not m.reduce}
+            for m in sends:
+                assert set(m.after) == (children if m.reduce else parent or children)
+
+
+def test_odd_tree_rotates_the_second_stripe() -> None:
+    messages = double_tree_all_reduce(5, 2001)
+    assert len(messages) == 16
+    assert sum(m.size for m in messages) == 16008
+    first = {(m.src, m.dst) for m in messages if m.reduce and m.offset == 0}
+    second = {(m.src, m.dst) for m in messages if m.reduce and m.offset == 1000}
+    assert second == {((src + 1) % 5, (dst + 1) % 5) for src, dst in first}
+
+
+@pytest.mark.parametrize("ranks, head", [(1, 0), (2, 1), (5, 2)])
+@pytest.mark.parametrize("size", [0, 1, 17])
+def test_nvls(ranks: int, head: int, size: int) -> None:
+    messages = nvls_all_reduce(ranks, size, head=head)
+    check_all_reduce(messages, ranks, size)
+    peers = set(range(ranks)) - {head} if size else set()
+    up = [m for m in messages if m.reduce]
+    down = [m for m in messages if not m.reduce]
+    assert len(up) == len(down) == len(peers)
+    assert {m.src for m in up} == {m.dst for m in down} == peers
+    assert all(m.size == size for m in messages)
+    assert all(m.dst == head and not m.after for m in up)
+    for m in down:
+        assert m.src == head
+        assert set(m.after) == {u.id for u in up}
+
+
 def test_invalid_dimensions() -> None:
     with pytest.raises(ValueError, match="ranks"):
         ring_all_reduce(0, 10)
@@ -158,6 +219,8 @@ def test_invalid_dimensions() -> None:
         ring_all_gather(3, -1)
     with pytest.raises(ValueError, match="root"):
         ring_broadcast(3, 10, root=3)
+    with pytest.raises(ValueError, match="head"):
+        nvls_all_reduce(3, 10, head=-1)
     with pytest.raises(ValueError, match="power of two"):
         halving_doubling_all_reduce(3, 10)
     for gpus in (0, 3):
