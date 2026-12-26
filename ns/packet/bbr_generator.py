@@ -34,6 +34,11 @@ class SegmentState(TCPSegment):
     tx_in_flight: int = 0
     self_lost: bool = False
 
+    @property
+    def partial_acked(self) -> bool:
+        """Whether an ACK has trimmed this segment to a suffix."""
+        return not self.rtt_eligible
+
 
 class BBRPacketGenerator(_Sender):
     """Send application bytes with a congestion window and BBR pacing.
@@ -288,7 +293,7 @@ class BBRPacketGenerator(_Sender):
         # Without timestamps/SACK, sample exactly one complete unretransmitted
         # segment. Cumulative/partial ACKs and retransmissions are ambiguous.
         if (oldest.seq == self.last_ack and frontier == oldest.seq + oldest.size
-                and oldest.retransmit_count == 0 and oldest.rtt_eligible):
+                and oldest.retransmit_count == 0 and not oldest.partial_acked):
             # A synchronous ACK is a valid zero RTT for BBR.
             elapsed = to_ns(self.env.now) - oldest.first_tx_ns
             sample = seconds(elapsed)

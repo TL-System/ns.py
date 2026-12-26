@@ -60,8 +60,10 @@ def test_partial_ack_frees_exact_bytes_and_retransmits_suffix():
     env, sender, capture = sender_for(size=512)
     env.run(until=0.01)
     original = capture.packets[0]
+    assert not sender.segment_state[0].partial_acked
     sender.put(ack(123))
     assert sender.packet_in_flight == 389
+    assert sender.segment_state[123].partial_acked
     assert sender.congestion_control.C.delivered == 123
     sender.timeout_callback()
     retransmitted = capture.packets[-1]

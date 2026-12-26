@@ -174,9 +174,11 @@ def test_reno_short_final_ack_grows_only_by_delivered_bytes():
     assert sender.timer.stopped
 
 
-def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler():
+def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler() -> None:
     class RecordingReno(TCPReno):
-        def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
+        def ack_received_bytes(
+            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+        ) -> None:
             observations.append((acknowledged_bytes, rtt, self.flight_size))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
 
@@ -201,9 +203,11 @@ def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler():
     assert sender.timer.stopped
 
 
-def test_reno_ack_bridge_floors_zero_rtt_at_one_nanosecond():
+def test_reno_ack_bridge_floors_zero_rtt_at_one_nanosecond() -> None:
     class RecordingReno(TCPReno):
-        def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
+        def ack_received_bytes(
+            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+        ) -> None:
             observations.append((acknowledged_bytes, rtt))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
 
