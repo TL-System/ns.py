@@ -4,6 +4,8 @@ Days' scalar/round_robin.rs scans fixed class numbers instead of the paper's
 active list. A wrap grants byte credit to every head that needs more.
 """
 
+from bisect import bisect_left, insort
+from collections import defaultdict
 from collections.abc import Hashable
 from fractions import Fraction
 from math import isfinite
@@ -48,8 +50,10 @@ class DRRServer(Scheduler):
         self.weights = weights
         classes = class_values(weights, "weights")
         self._order = class_order(classes)
+        self._rank = {key: i for i, key in enumerate(self._order)}
+        self._active: list[int] = []
         self._cursor = 0
-        self.downstream_stores = {key: FIFO[Packet]() for key in self._order}
+        self.downstream_stores: dict[Hashable, FIFO[Packet]] = defaultdict(FIFO)
         self.deficit: dict[Hashable, float] = dict.fromkeys(classes, 0)
         self.base_quantum = max(self.MIN_QUANTUM, mtu_bytes)
         minimum = Fraction(min(classes.values()))
@@ -60,22 +64,33 @@ class DRRServer(Scheduler):
         }
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
-        if class_id not in self.downstream_stores:
+        if class_id not in self._rank:
             raise ValueError(f"No weight configured for class {class_id!r}.")
-        self.downstream_stores[class_id].append(packet)
+        queue = self.downstream_stores[class_id]
+        if not queue:
+            # Keep the fixed class order even when flows activate in reverse.
+            insort(self._active, self._rank[class_id])
+        queue.append(packet)
 
     def _dequeue(self) -> QueuedPacket:
+        pos = bisect_left(self._active, self._cursor)
         while True:
+            if pos == len(self._active):
+                # Wrap and grant bytes to every head that needs more credit.
+                for rank in self._active:
+                    key = self._order[rank]
+                    if self.downstream_stores[key][0].size > self.deficit[key]:
+                        self.deficit[key] += self.quantum[key]
+                pos = 0
+
+            self._cursor = self._active[pos]
             key = self._order[self._cursor]
             queue = self.downstream_stores[key]
-            if queue and queue[0].size <= self.deficit[key]:
+            if queue[0].size <= self.deficit[key]:
                 packet = queue.popleft()
-                self.deficit[key] = self.deficit[key] - packet.size if queue else 0
+                self.deficit[key] -= packet.size
+                if not queue:
+                    self.deficit[key] = 0
+                    self._active.pop(pos)
                 return key, packet
-
-            self._cursor += 1
-            if self._cursor == len(self._order):
-                self._cursor = 0
-                for key, queue in self.downstream_stores.items():
-                    if queue and queue[0].size > self.deficit[key]:
-                        self.deficit[key] += self.quantum[key]
+            pos += 1

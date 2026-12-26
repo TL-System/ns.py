@@ -68,6 +68,20 @@ def test_skipping_an_empty_class_starts_its_next_visit_with_full_weight() -> Non
     assert sink.times == [1, 5, 6, 7, 8]
 
 
+def test_an_idle_interval_does_not_advance_the_visit() -> None:
+    env = simpy.Environment()
+    server = WRRServer(env, 800, [2, 1])
+    server.out = sink = Sink(env)
+    server.put(Packet(0, 100, 0))
+    env.run(until=10)
+    for i, flow in enumerate([0, 0, 1], start=1):
+        server.put(Packet(env.now, 100, i, flow_id=flow))
+    env.run()
+    # The first visit to class 0 still has a single packet left.
+    assert [p.packet_id for p in sink.packets] == [0, 1, 3, 2]
+    assert sink.times == [to_ns(t) for t in (1, 11, 12, 13)]
+
+
 @pytest.mark.parametrize("weights", [[], [0], [-1], [1.5], [float("inf")]])
 def test_packet_weights_are_positive_integers(weights: list[float]) -> None:
     with pytest.raises(ValueError, match="weight"):

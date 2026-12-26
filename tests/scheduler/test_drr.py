@@ -155,6 +155,21 @@ def test_quantum_rounds_down_to_whole_bytes() -> None:
     assert [p for _, p in server.out.received] == [*small, jumbo]
 
 
+def test_sparse_class_numbers_keep_the_cursor_when_a_queue_drains() -> None:
+    env = simpy.Environment()
+    server = DRRServer(env, 12000, {9000: 1, 7: 1, 110: 1})
+    server.out = CaptureSink(env)
+    low, middle, high = packet(0, 7), packet(1, 110), packet(2, 9000)
+    server.put(high)
+    server.put(middle)
+    # The first visit to 110 drains it. Both new arrivals wait until 9000
+    # spends its existing grant, then 7 precedes 110 at the wrap.
+    later = packet(3, 110)
+    enqueue_at(env, server, 0.5, later, low)
+    env.run()
+    assert_departures(server, [middle, high, low, later], [1, 2, 3, 4])
+
+
 def test_weights_are_byte_quanta_and_fifo_holds_within_a_mapped_class(capsys):
     env = simpy.Environment()
     server = DRRServer(
