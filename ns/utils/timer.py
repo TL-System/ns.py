@@ -52,17 +52,14 @@ class Timer:
     def run(self) -> Generator[simpy.Event, None, None]:
         """Check the current deadline after arrivals, before service selection."""
         while not self.stopped:
-            # Even an elapsed deadline waits for the timer phase at this instant.
-            when = max(to_ns(self.env.now), self._deadline_ns)
-            self._pending = ScheduledEvent(self.env, when, TIMER, self._key)
+            if self._pending is None or self._pending.processed:
+                when = max(to_ns(self.env.now), self._deadline_ns)
+                self._pending = ScheduledEvent(self.env, when, TIMER, self._key)
             try:
                 yield self._pending
             except simpy.Interrupt:
-                if self._pending is not None:  # Direct interrupt of timer.action.
-                    self._pending.cancel()
                 continue
 
-            self._pending = None
             if to_ns(self.env.now) < self._deadline_ns:
                 # Later restarts share the original wakeup until it runs.
                 continue
@@ -73,12 +70,11 @@ class Timer:
             self.timeout_callback(self.timer_id)
 
     def stop(self) -> None:
-        """Cancel the callback and wake a waiting process so it can finish."""
+        """Interrupt the waiting process but leave its wakeup queued for reuse."""
         self.stopped = True
         self._deadline_ns = to_ns(self.env.now)
-        if self._pending is not None:
-            self._pending.cancel()
-            self._pending = None
+        pending = self._pending
+        if pending is not None and not pending.processed and self.action.is_alive:
             self.action.interrupt()
 
     def restart(self, revised_rto: float, start_time: float | None = None) -> None:
@@ -86,6 +82,8 @@ class Timer:
         self._arm(revised_rto, start_time)
         if not self.action.is_alive:
             self.action = self.env.process(self.run())
-        elif self._pending is not None and self._deadline_ns <= self._pending.time_ns:
-            when = max(to_ns(self.env.now), self._deadline_ns)
-            self._pending.reschedule(when, self._key)
+        pending = self._pending
+        if pending is not None and not pending.processed:
+            if self._deadline_ns <= pending.time_ns:
+                when = max(to_ns(self.env.now), self._deadline_ns)
+                pending.reschedule(when, self._key)

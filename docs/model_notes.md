@@ -1,9 +1,8 @@
 # Model notes for network experiments
 
 ns.py teaches network behavior through small SimPy components. A source calls
-`out.put(packet)`; a port or scheduler waits for work and serialization; a wire
-adds propagation; a sink records arrivals. These are algorithm models with
-explicit boundaries, rather than full operating-system network stacks.
+`out.put(packet)`. A port or scheduler serializes packets, a wire adds propagation
+delay, and a sink records arrivals.
 
 The [test suite](../tests/) groups checks by component. Cross-simulator
 claims refer to pinned Days CPU revision
@@ -17,17 +16,37 @@ Ordinary pytest runs consume recorded CPU fixtures without Rust or Days.
 | --- | --- |
 | Simulation clocks, arrival distributions, RTT/RTO | Seconds; ordinary SimPy uses floating-point time. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
-| Port/scheduler/shaper link rates | Bits/second; service takes `8 * packet.size / rate`. Port rate zero means unlimited service; scheduler service assumes a positive rate. |
+| Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
 | BBR delivery and pacing rate | Bytes/second; new-data pacing takes `segment_bytes / pacing_rate`. |
 | `StackDelayer.speed` | Bytes/second. |
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary; controller windows can retain fractional credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-`Port.qlimit` includes waiting packets, local service, and objects retained for a
-zero-buffer downstream component. An exact fit is accepted; `None` is unlimited;
-zero admits nothing. `PortMonitor` includes retention until release, optionally
-subtracting local service. Scheduler `size()`/`byte_size()` describe only work
-waiting for that scheduler's local service. `ServerMonitor` optionally adds its
+At admission, a FIFO `Port` reads its rate and schedules one delivery for the
+end of serialization. Service starts when both the packet and the link are
+ready. Changing `rate` affects later arrivals. Changing `out` also affects
+packets already queued, because the port reads it at delivery. Rate zero
+forwards inside `put()` without scheduling an event. The port's `store.items`
+shows pending packets, including local service and downstream retention.
+
+- `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
+  local service and packets retained for a zero-buffer downstream component.
+  An exact fit is accepted, `None` is unlimited, and zero admits nothing.
+  A departure or downstream release at the arrival's nanosecond still counts
+  for admission, even if the callback already ran.
+- `waiting_limit` counts packets whose service starts at or after the arrival's
+  nanosecond. With a limit of one, an idle port accepts only the first of two
+  simultaneous arrivals. One nanosecond later that packet can still be in
+  service while a second packet joins the queue. As in Days, zero means
+  unlimited here. Both limits apply when set together.
+
+`PortMonitor` samples occupancy after deliveries at the same instant. It counts
+retained packets until release and subtracts local service by default. Sampling
+intervals in seconds must round to at least one nanosecond. A drained port
+reports zero packets and bytes.
+
+Scheduler `size()`/`byte_size()` describe only work waiting for that scheduler's
+local service. `ServerMonitor` optionally adds its
 current packet by mapped class, and excludes downstream retention. A retained
 object is therefore physical ownership, not necessarily eligible local work.
 `SimplePacketSwitch` and `FairPacketSwitch` use the same resident-capacity rule.
@@ -37,11 +56,20 @@ can drain with `env.run()` if no monitor or source runs forever; otherwise use a
 explicit observation boundary and inspect outstanding work. Samples at an exact
 completion timestamp can reflect whichever event SimPy processes first.
 
-Days uses integer nanoseconds and rounds every serialization interval upward;
-ns.py keeps floating-point intervals. Integral-nanosecond fixtures permit close
-comparison. For fractional intervals, the rounding bound grows with the number
-of causal service steps. Floating-point tag rounding can also change near ties.
-A tolerance cannot justify a different packet selection or retransmission.
+`Wire` tests loss on entry, then draws a delay in seconds for each survivor.
+It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
+packets cannot overtake one another. Each survivor schedules one delivery.
+In v0.5.0 the wire drew loss and delay when its process reached the packet.
+With a shared random generator, a seeded run with random loss or delay can now differ.
+For both `Port` and `Wire`, `put()` returns `None` on a drop. On admission it
+returns an already processed event, so a yielding sender can continue immediately.
+
+Pass `origin=port.origin` to the wire following a port. Simultaneous FIFO
+deliveries run in origin order, then in sequence within each origin. The
+[FIFO replay](../tests/port/test_fifo_replay.py) uses a separate set of
+[recorded Days scalar runs](../tests/reference/days/). It compares admission
+decisions and complete departure rows for FIFO ports without marking, pauses
+or credits. Times must agree to the nanosecond.
 
 Days orders equal-time arrivals before completions/timeouts and service
 selection. SimPy orders by time, priority, then insertion. Local zero-time
@@ -140,12 +168,11 @@ lists its gains, sampling rules, probe timing, and omitted production mechanisms
 
 ## RED, shaping, sources, and real traffic
 
-RED updates a pre-arrival occupancy EWMA on every arrival, including capacity
-drops. It drops unconditionally at/above the maximum threshold and draws
-independently between thresholds. There is no count correction, ECN marking, or
-continuous idle decay. Days uses deterministic counter signaling and waiting
-occupancy; Python uses random draws and Port resident occupancy. Aligning seeds
-or numeric queue limits cannot establish equal drops. The
+On every arrival, `REDPort` updates its exponentially weighted average of
+resident packets or bytes, including departures at that instant. A capacity
+drop updates the average without consuming a random draw. RED drops at or
+above the maximum threshold and draws independently between thresholds.
+There is no count correction, ECN marking, or continuous idle decay. The
 [RED tests](../tests/port/test_red_port.py) use explicit draws to check
 thresholds and capacity limits.
 

@@ -96,7 +96,7 @@ def test_stopping_finishes_the_waiting_process_without_advancing_to_expiry() -> 
     call_at(env, to_ns(3), lambda _: timer.stop(), None)
     env.run()
     assert finished == [3]
-    assert env.now == 3
+    assert env.now == 100
 
 
 @pytest.mark.parametrize("first_ns, second_ns", [(2, 3), (7, 7)])

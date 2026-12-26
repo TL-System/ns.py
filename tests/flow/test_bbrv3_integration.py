@@ -88,7 +88,9 @@ def test_bbr_fast_loss_counts_unique_bytes_and_uses_attempt_clock():
     assert not cc.packet_conservation
     assert sender.packet_in_flight == 0
     assert sender.timer is None
-    assert cc.min_rtt >= 0.01 - 1e-12  # Ambiguous recovery ACKs never teach zero.
+    # Ambiguous recovery ACKs must not produce a zero RTT. Allow 1 ns for
+    # rounding a paced send's entry time at the wire.
+    assert cc.min_rtt >= 0.01 - 1e-9
 
 
 def test_synchronous_ack_has_delivery_credit_but_no_rate():
