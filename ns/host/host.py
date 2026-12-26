@@ -104,10 +104,15 @@ class Host:
     def put(self, packet: Packet) -> None:
         """Deliver data to its receiver or feedback to the original sender."""
         flow = packet.flow_id
-        if flow in self.receivers:
-            self.receivers[flow].put(packet)
-        else:
-            self.senders[flow].put(packet)
+        endpoint = self.receivers.get(flow)
+        if endpoint is None:
+            endpoint = self.senders.get(flow)
+        if endpoint is None:
+            raise ValueError(
+                f"No receiver or sender registered for flow {flow!r}. "
+                "Pass sink= to the source or register the sink in host.receivers."
+            )
+        endpoint.put(packet)
 
 
 type _Entry = tuple[int, int, Hashable, int, Packet]
