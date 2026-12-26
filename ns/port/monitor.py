@@ -7,7 +7,7 @@ from math import isfinite
 
 import simpy
 
-from ns.port.port import Port
+from ns.port.port import PortStats
 from ns.utils.schedule import TIMER, ScheduledEvent, to_ns
 
 
@@ -22,15 +22,15 @@ class PortMonitor:
     ----------
     env: simpy.Environment
         the simulation environment.
-    port: Port
-        the switch port object to be monitored.
+    port: PortStats
+        A FIFO port or the resident counters at switch.egress_ports[i].
     dist: function
         a no-parameter function returning finite intervals in seconds that
         round to at least one nanosecond
     """
 
     def __init__(
-        self, env: simpy.Environment, port: Port, dist: Callable[[], float],
+        self, env: simpy.Environment, port: PortStats, dist: Callable[[], float],
         pkt_in_service_included: bool = False,
     ) -> None:
         self.port = port

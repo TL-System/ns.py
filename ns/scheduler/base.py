@@ -10,6 +10,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.port.port import PortStats
 from ns.scheduler.credit import Credit, CreditReturn, refuse_loss
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
@@ -77,7 +78,7 @@ class Scheduler:
     __slots__ = (
         "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_ecn_port",
         "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
-        "_returns", "__dict__", "__weakref__",
+        "_returns", "resident", "__dict__", "__weakref__",
     )
 
     def __init__(
@@ -123,6 +124,7 @@ class Scheduler:
         self.flow_queue_count: defaultdict[Hashable, int] = defaultdict(int)
         self.byte_sizes: defaultdict[Hashable, float] = defaultdict(int)
         self._waiting = Occupancy()
+        self.resident: PortStats | None = None
         self._choice: ScheduledEvent | None = None
         self._admitted = processed(env)
 
@@ -131,6 +133,11 @@ class Scheduler:
         self.stores: defaultdict[Hashable, RetainedStore] = defaultdict(RetainedStore)
         self.upstream_stores: dict[Packet, Any] = {}
         self.upstream_updates: dict[Packet, Callable[[Packet], None]] = {}
+
+    def set_buffer(self, limit: int | None, name: str) -> PortStats:
+        """Attach a switch's resident counters before the first arrival."""
+        self.resident = PortStats(self.env, limit, name, self.debug, out=self)
+        return self.resident
 
     def size(self, queue_id: Hashable) -> int:
         """Return packets waiting in a class."""
@@ -146,7 +153,7 @@ class Scheduler:
 
     def total_packets(self) -> int:
         """Return the number of packets waiting for local service."""
-        return self._waiting.packets
+        return self._waiting.packet_count
 
     def packet_in_service(self) -> Packet | None:
         """Return the packet being serialized, if any."""
@@ -169,7 +176,7 @@ class Scheduler:
         """Release one receiver's hold, waking only on the last release."""
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
-        elif self._paused.pop(cls, 0) and self._waiting.packets:
+        elif self._paused.pop(cls, 0) and self._waiting.packet_count:
             self._schedule_choice(to_ns(self.env.now))
 
     def refund(self, units: int) -> None:
@@ -177,7 +184,7 @@ class Scheduler:
         if self.credit is None:
             raise ValueError("This link has no credits.")
         self.available_credits = self.credit.refund(self.available_credits, units)
-        if self._waiting.packets:
+        if self._waiting.packet_count:
             self._schedule_choice(to_ns(self.env.now))
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
@@ -221,7 +228,15 @@ class Scheduler:
     def _admit(
         self, packet: Packet, class_id: Hashable, now: int, upstream: Any,
     ) -> bool:
-        """Check the input link first, then apply the queue policy."""
+        """Check the waiting limit and link before enqueueing or marking."""
+        limit = self.waiting_limit
+        if not limit and not self._has_policy:
+            # An unlimited queue needs only the packet total between choices.
+            self._enqueue(packet, class_id, now)
+            self._waiting._packets += 1
+            return True
+        if limit and self._waiting.packets_for_arrival(now) >= limit:
+            return False
         monitor = None
         priority = class_id
         if self.pfc is not None:
@@ -238,7 +253,7 @@ class Scheduler:
         if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         if self.ecn is not None:
-            depth = self._waiting.for_arrival(now)[1] + packet.size
+            depth = self._waiting.bytes_for_arrival(now) + packet.size
             if depth > self.ecn.capacity:
                 return False
         # Class validation must precede any marking or PAUSE side effects.
@@ -249,6 +264,7 @@ class Scheduler:
             self._priorities[packet] = priority, monitor
             if monitor is not None:
                 monitor.change(ceil(packet.size), now, self.origin)
+        self._waiting.admit(packet.size)
         return True
 
     def put(
@@ -260,31 +276,31 @@ class Scheduler:
         if not isfinite(packet.size) or packet.size < 0:
             raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
+        # A hand-wired zero-buffer sender already owns the packet.
+        retained = upstream_update is not None and upstream_store is not None
+        resident = None if self.zero_buffer and retained else self.resident
+        if resident is not None and not resident.accepts(packet, now):
+            refuse_loss(packet)
+            return None
+
         class_id = self.flow_classes(packet)
         upstream = getattr(packet, "upstream", None)
-        limit = self.waiting_limit
-        full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
-        if not full:
-            if self._has_policy:
-                full = not self._admit(packet, class_id, now, upstream)
-            else:
-                self._enqueue(packet, class_id, now)
+        accepted = self._admit(packet, class_id, now, upstream)
         self.packets_received += 1
-        if (
-            self.zero_buffer
-            and upstream_update is not None
-            and upstream_store is not None
-        ):
+        if self.zero_buffer and retained:
             self.retain(packet, upstream_update, upstream_store)
-        if full:
+        if not accepted:
             refuse_loss(packet)
             self.packets_dropped += 1
+            if resident is not None:
+                resident.packets_dropped += 1
             self.update(packet)
             return None
 
+        if resident is not None:
+            resident.admit(packet.size)
         self.flow_queue_count[class_id] += 1
         self.byte_sizes[class_id] += packet.size
-        self._waiting.admit(packet.size)
         incoming = getattr(upstream, "credit", None)
         if incoming is not None:
             if upstream not in self._returns:
@@ -343,7 +359,10 @@ class Scheduler:
             self.byte_sizes[class_id] -= packet.size
         else:
             self.byte_sizes[class_id] = 0
-        self._waiting.depart(packet.size, now)
+        if self._has_policy or self.waiting_limit:
+            self._waiting.depart(packet.size, now)
+        else:
+            self._waiting._packets -= 1
         if self._has_policy or self._returns:
             self._start(packet, now)
         if self.debug:
@@ -363,16 +382,21 @@ class Scheduler:
         self.current_class = None
         setattr(packet, "upstream", self)
         if self.zero_downstream_buffer:
+            # The later stage frees the packet's place, here or further upstream.
+            here = self.resident is not None and packet not in self.upstream_stores
             self.out.put(
-                packet, upstream_update=self.update,
+                packet, upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
-            self.update(packet)
+            if self.resident is not None and packet not in self.upstream_stores:
+                self.resident.depart(packet.size, now)
+            else:
+                self.update(packet)
             self.out.put(packet)
 
         # A reentrant put may have already requested this choice.
-        if self._waiting.packets:
+        if self._waiting.packet_count:
             self._schedule_choice(now)
 
     def retain(

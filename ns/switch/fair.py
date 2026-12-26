@@ -6,9 +6,9 @@ import simpy
 
 from ns.demux.fib_demux import FIBDemux
 from ns.packet.packet import Packet
-from ns.port.port import Port
+from ns.port.port import PortStats
 from ns.scheduler.base import Classifier, Scheduler, by_flow
-from ns.scheduler.credit import Credit, refuse_loss
+from ns.scheduler.credit import Credit
 from ns.scheduler.drr import DRRServer
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
@@ -16,7 +16,6 @@ from ns.scheduler.sp import SPServer
 from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
-from ns.utils.schedule import to_ns
 
 
 SERVERS = {
@@ -39,40 +38,10 @@ def port_credits(credit: PortCredits, nports: int) -> list[Credit | None]:
     return credit
 
 
-class EgressBuffer(Port):
-    """A rate-zero buffer that retains only packets accepted for service."""
-
-    def __init__(
-        self, scheduler: Scheduler, limit: int | None, element_id: str,
-    ) -> None:
-        super().__init__(
-            scheduler.env, 0, qlimit=limit, zero_downstream_buffer=True,
-            element_id=element_id, debug=scheduler.debug,
-        )
-        self.out = scheduler
-
-    def put(self, packet: Packet) -> simpy.Event | None:
-        """A policy drop must not occupy a resident slot even for an instant."""
-        self.packets_received += 1
-        packet.perhop_time[self.element_id] = self.env.now
-        count, _ = self._occupancy.for_arrival(to_ns(self.env.now))
-        if self.qlimit is None or count < self.qlimit:
-            accepted = self.out.put(packet)
-            if accepted is not None:
-                self._occupancy.admit(packet.size)
-                assert self._retained is not None
-                self._retained.put(packet)
-                self.out.retain(packet, self.update, self._retained)
-                return accepted
-        refuse_loss(packet)
-        self.packets_dropped += 1
-        return None
-
-
 class FairPacketSwitch:
     """Route by flow ID, then schedule by the class returned by flow_classes.
 
-    Each rate-zero Port owns up to buffer_size resident packets, including
+    Each scheduler holds up to buffer_size resident packets, including
     the packet being serialized by the scheduler at port_rate bits/s. None
     allows unlimited residency and zero admits nothing. Connect outputs
     through ports[i].out and inspect buffer occupancy on egress_ports[i].
@@ -103,26 +72,17 @@ class FairPacketSwitch:
         server_type = SERVERS[server]
         self.env = env
         self.ports: list[Scheduler] = []
-        self.egress_ports: list[Port] = []
-        plain = ecn is None and pfc is None and credit is None
+        self.egress_ports: list[PortStats] = []
         for port, pool in enumerate(port_credits(credit, nports)):
             scheduler = server_type(
                 env, port_rate, weights, flow_classes, zero_buffer=True, debug=debug,
                 ecn=ecn, pfc=pfc, credit=pool,
             )
-            name = f"{element_id}_{port}"
-            if plain:
-                buffer = Port(
-                    env, rate=0, qlimit=buffer_size, zero_downstream_buffer=True,
-                    element_id=name, debug=debug,
-                )
-                buffer.out = scheduler
-            else:
-                buffer = EgressBuffer(scheduler, buffer_size, name)
-            self.egress_ports.append(buffer)
             self.ports.append(scheduler)
+            name = f"{element_id}_{port}"
+            self.egress_ports.append(scheduler.set_buffer(buffer_size, name))
         self.demux = FIBDemux(outs=self.egress_ports)
 
     def put(self, packet: Packet) -> Any:
-        """Return the selected output's admission result or None on a drop."""
+        """Route through the current demux and return the admission result."""
         return self.demux.put(packet)

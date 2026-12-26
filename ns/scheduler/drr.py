@@ -83,7 +83,7 @@ class DRRServer(Scheduler):
         queue.append(packet)
 
     def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
-        if self._waiting.packets == 1 and not self._paused and not peek:
+        if self.total_packets() == 1 and not self._paused and not peek:
             # The only head must win, and draining it erases any new credit.
             self._cursor = self._active.pop()
             key = self._order[self._cursor]

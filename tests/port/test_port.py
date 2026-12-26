@@ -43,6 +43,27 @@ def make_port(env, rate=800, **kwargs):
     return port
 
 
+def test_subclass_counters_are_independent_of_resident_counts() -> None:
+    class CountingPort(Port):
+        packets = 0
+        bytes = 0.0
+
+        def put(self, packet: Packet) -> simpy.Event | None:
+            self.packets += 1
+            self.bytes += packet.size
+            return super().put(packet)
+
+    env = simpy.Environment()
+    port = CountingPort(env, 800, qlimit=2)
+    port.out = sink = CaptureSink(env)
+    for i in range(3):
+        port.put(Packet(0, 100, i))
+    env.run()
+    assert (port.packets, port.bytes) == (3, 300)
+    assert len(sink.received) == 2 and port.packets_dropped == 1
+    assert (port.packet_count, port.byte_size) == (0, 0)
+
+
 @pytest.mark.parametrize("limit_bytes,qlimit", [(False, 1), (True, 100)])
 def test_exact_capacity_accepts_first_packet_and_rejects_overflow(limit_bytes, qlimit):
     env = simpy.Environment()
