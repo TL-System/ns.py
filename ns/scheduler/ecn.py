@@ -13,7 +13,7 @@ class ECNRamp:
     The probability rises from zero at kmin towards pmax, then jumps to one
     at kmax. Equal thresholds give a step. Above capacity, drop instead.
     Unlike RFC 3168 §5, Days marks even data whose sender ignores ECN.
-    ACKs occupy space but never receive a mark.
+    ACKs, NACKs and CNPs occupy space but never receive a mark.
 
     Give each run a new ramp to repeat its draws for the same seed.
     """
@@ -41,7 +41,7 @@ class ECNRamp:
         A numbered port draws by port and transmission ID, as in Days. Any
         other port takes the next number, since its IDs can repeat.
         """
-        if packet.ack is not None or depth < self.kmin:
+        if depth < self.kmin or packet.ack is not None or packet.is_roce_control:
             return
         if depth >= self.kmax:
             packet.ce = True

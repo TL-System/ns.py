@@ -15,7 +15,7 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
     "name",
     [
         "fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic", "dctcp",
-        "ecn_step", "ecn_ramp", "pfc", "link_credits", "roce_go_back_n",
+        "ecn_step", "ecn_ramp", "pfc", "link_credits", "roce_go_back_n", "dcqcn",
     ],
 )
 def test_days_bytes(
