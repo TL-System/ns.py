@@ -60,7 +60,7 @@ class Recorder:
         payload = _payload(packet)
         if payload not in self.packets:
             size = int(packet.size) if packet.size.is_integer() else packet.size
-            self.packets[payload] = _Record(packet.flow_id, size)
+            self.packets[payload] = _Record(packet.flow_id, size, packet.kind)
         record = self.packets[payload]
         if record.flow != packet.flow_id:
             raise ValueError(
@@ -68,11 +68,14 @@ class Recorder:
             )
         if link is not None and len(record.route) == record.hop:
             record.route.append(link)
-        record.marked |= packet.ce or packet.ece
+        # Days keeps the RoCE echo in its ACK header, separate from the CE bit.
+        record.marked |= packet.ce or (packet.ece and not packet.is_roce_control)
         return record
 
-    def source(self, out: Any, *, route: Sequence[int], kind: str = "data") -> Tap:
-        """Observe the complete path before the packet enters the host queue."""
+    def source(
+        self, out: Any = None, *, route: Sequence[int], kind: str | None = None,
+    ) -> Tap:
+        """Record a route at creation. Omit out for a card-built frame."""
         assign_uid = getattr(out, "assign_uid", None)
 
         def put(packet: Packet, **kwargs: Any) -> Any:
@@ -82,9 +85,11 @@ class Recorder:
             if payload in self.packets:
                 raise ValueError(f"Packet ID {payload} was reused. {_ID_HINT}")
             record = self._observe(packet)
-            record.kind = kind
+            if kind is not None:
+                record.kind = kind
             record.route = list(route)
-            return out.put(packet, **kwargs)
+            if out is not None:
+                return out.put(packet, **kwargs)
 
         return Tap(put)
 
