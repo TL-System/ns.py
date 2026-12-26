@@ -5,11 +5,11 @@ from collections import Counter
 
 import pytest
 
-from ns.topos import fattree, rail
+from ns.topos import fattree, rail, routing
 from ns.topos.routing import all_shortest_paths, spray
 
 
-@pytest.mark.parametrize("mode", ["round_robin", "random", "permutation"])
+@pytest.mark.parametrize("mode", ["round_robin", "random", "permute"])
 def test_spraying_is_replayable_in_any_order(mode: str) -> None:
     paths = all_shortest_paths(fattree.build(4), 20, 35)
     original = [path.copy() for path in paths]
@@ -56,7 +56,7 @@ def test_permutation_uses_every_path_once_each_round(paths: list[list[int]]) -> 
     rounds = []
     for start in range(0, 8 * size, size):
         order = [
-            spray(paths, 3, n, "permutation", seed=12)
+            spray(paths, 3, n, "permute", seed=12)
             for n in range(start, start + size)
         ]
         assert sorted(order) == paths
@@ -64,7 +64,7 @@ def test_permutation_uses_every_path_once_each_round(paths: list[list[int]]) -> 
     assert any(order != rounds[0] for order in rounds[1:])
 
 
-@pytest.mark.parametrize("mode", ["round_robin", "random", "permutation"])
+@pytest.mark.parametrize("mode", ["round_robin", "random", "permute"])
 def test_single_path_and_empty_path_set(mode: str) -> None:
     paths = all_shortest_paths(rail.build(8, 2, 2, 3), 0, 2)
     assert spray(paths, 19, 123, mode) == [0, 12, 2]
@@ -78,3 +78,54 @@ def test_spraying_requires_a_send_ordinal_and_known_mode() -> None:
         spray(paths, 1, -1)
     with pytest.raises(ValueError, match="mode"):
         spray(paths, 1, 0, "unknown")
+    with pytest.raises(ValueError, match="mode"):
+        spray(paths, 1, 0, "feedback")
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("random", [1, 1, 2, 2, 1, 1, 3, 2]),
+        ("permute", [3, 0, 1, 2, 1, 0, 3, 2]),
+    ],
+)
+def test_days_spray_paths(mode: str, expected: list[int]) -> None:
+    # Days fa99eb32 scalar, spray_random and spray_permute fixtures.
+    # Days hosts 0 and 6 are on edges 0 and 6, like ns.py hosts 20 and 32.
+    paths = all_shortest_paths(fattree.build(4), 20, 32)
+    key = 7044965913799401231
+    assert [spray(paths, key, n, mode, seed=7)[3] for n in range(8)] == expected
+
+
+def test_days_spray_flow_keys() -> None:
+    # rng_state and flow_key pairs from scalar state.txt.
+    assert routing.spray_flow_key(7, 945238140537774391, 0, 6) == 7044965913799401231
+    assert routing.spray_flow_key(42, 11896437106005821406, 0, 3) == 88340425746084185
+    assert routing.spray_flow_key(77, 2732325239732177419, 0, 4) == 18363411844174210256
+
+
+@pytest.mark.parametrize(
+    "mode, cores, spines",
+    [
+        (
+            "random",
+            [4, 5, 2, 2, 4, 2, 4, 1, 2, 6, 8, 0, 2, 1, 3, 6, 4, 6],
+            [2, 1, 0, 1, 1, 1],
+        ),
+        (
+            "permute",
+            [3, 4, 5, 6, 7, 8, 0, 1, 2, 5, 4, 3, 2, 1, 0, 8, 7, 6],
+            [0, 1, 2, 0, 1, 2],
+        ),
+    ],
+)
+def test_days_non_power_of_two_spraying(
+    mode: str, cores: list[int], spines: list[int]
+) -> None:
+    # Days tests/spray_witness.rs k6_toml and rail_toml run in both modes.
+    paths = all_shortest_paths(fattree.build(6), 45, 54)
+    for n, core in enumerate(cores):
+        assert spray(paths, 88340425746084185, n, mode, seed=42)[3] == core
+    paths = all_shortest_paths(rail.build(8, 4, 1, 3), 0, 4)
+    for n, spine in enumerate(spines):
+        assert spray(paths, 18363411844174210256, n, mode, seed=77)[2] == 18 + spine
