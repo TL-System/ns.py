@@ -181,6 +181,9 @@ def test_refuse_invalid_sender_settings() -> None:
     with pytest.raises(ValueError, match="finish_time"):
         timed = Flow(0, 0, 1, size=100, finish_time=1)
         RoCEPacketGenerator(env, timed, host=a, mtu=100, rto=0)
+    with pytest.raises(ValueError, match="start_time"):
+        early = Flow(0, 0, 1, size=100, start_time=-1)
+        RoCEPacketGenerator(env, early, host=a, mtu=100, rto=0)
     with pytest.raises(ValueError, match="mtu"):
         RoCEPacketGenerator(env, flow, host=a, mtu=0, rto=0)
     with pytest.raises(ValueError, match="rate"):

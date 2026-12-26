@@ -98,6 +98,8 @@ def roce_key(traffic: Table, priority: int) -> RoCE:
     """A controller-free queue pair paces at the host's line rate."""
     if "duration" in traffic or traffic.get("size", 0) <= 0:
         raise ValueError("RoCE requires a positive byte size.")
+    if not 0 <= priority <= 7:
+        raise ValueError("RoCE priority must be between 0 and 7.")
     if {"tcp", "dcqcn", "swift", "hpcc"} & traffic.keys():
         raise ValueError("Fixed-rate RoCE takes no controller table.")
     options = traffic.get("roce", {}).copy()

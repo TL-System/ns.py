@@ -33,6 +33,8 @@ class RoCEPacketGenerator:
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("RoCE needs a positive integer flow size in bytes.")
+        if flow.start_time is not None and flow.start_time < 0:
+            raise ValueError("start_time must be nonnegative.")
         if flow.finish_time is not None:
             raise ValueError("RoCE takes a byte size and has no finish_time.")
         if type(mtu) is not int or mtu <= 0:

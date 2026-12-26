@@ -7,7 +7,7 @@ import pytest
 
 from ns.utils.schedule import seconds
 from scripts.compare_days import simulate
-from scripts.days_reference import flow, line, traffic
+from scripts.days_reference import flow, line, tcp, traffic
 
 
 def pair(options: str) -> str:
@@ -16,6 +16,19 @@ congestion_control = "none"
 retransmit_timeout_ns = 0
 {options}"""
     return flow("RoCE", traffic(300, 100, interval_ns=42) + settings)
+
+
+def test_ordinary_card_keeps_its_event_count(tmp_path: Path) -> None:
+    topology = line(rate_bps=8_000_000_000, capacity=0)
+    sources = (
+        flow("TCP", tcp(6000, "TCPReno"))
+        + flow("PacketDistribution", traffic(6000))
+        + flow("TCP", tcp(6000, "TCPCubic"), 1, 0)
+    )
+    counts = simulate(tomllib.loads(topology + sources), tmp_path)
+    # Measured before adding RoCE. No extra timer or service event per host.
+    assert counts.delivered == 18
+    assert counts.events == 228
 
 
 def test_only_a_served_sender_has_a_frame_at_the_cutoff(tmp_path: Path) -> None:
@@ -75,8 +88,17 @@ def test_invalid_or_unsupported_options(
         simulate(tomllib.loads(line() + pair(options)), tmp_path)
 
 
-def test_a_timeout_is_required_even_for_nack_only_recovery(tmp_path: Path) -> None:
+def test_nack_only_recovery_requires_an_explicit_zero_timeout(tmp_path: Path) -> None:
     scenario = tomllib.loads(line() + pair(""))
     del scenario["flow"][0]["traffic"]["roce"]["retransmit_timeout_ns"]
     with pytest.raises(ValueError, match="retransmit_timeout_ns"):
+        simulate(scenario, tmp_path)
+
+
+def test_separate_feedback_priority_does_not_hide_invalid_data_priority(
+    tmp_path: Path,
+) -> None:
+    scenario = tomllib.loads(line() + pair("feedback_priority = 1"))
+    scenario["flow"][0]["priority"] = 8
+    with pytest.raises(ValueError, match="priority"):
         simulate(scenario, tmp_path)
