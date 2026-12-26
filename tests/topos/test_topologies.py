@@ -94,26 +94,26 @@ def test_rail_requires_whole_servers_and_segments(
 
 
 @pytest.mark.parametrize("dim", [1, 2, 3])
-@pytest.mark.parametrize("n", [1, 2, 3, 5])
+@pytest.mark.parametrize("n", [2, 3, 5])
 def test_torus_cables_and_wraparound(dim: int, n: int) -> None:
     graph = torus.build(dim, n)
+    assert not graph.is_multigraph()
     routers = n**dim
-    check_counts(graph, routers, routers, dim * routers + routers)
+    neighbors = dim if n == 2 else 2 * dim
+    check_counts(graph, routers, routers, routers * neighbors // 2 + routers)
     distances = nx.single_source_shortest_path_length(graph, 0)
     for switch, point in enumerate(product(range(n), repeat=dim)):
         assert graph.nodes[switch]["type"] == "switch"
-        assert graph.degree[switch] == 2 * dim + 1
+        assert graph.degree[switch] == neighbors + 1
         assert distances[switch] == sum(min(i, n - i) for i in point)
-        if n == 1:
-            assert graph.number_of_edges(switch, switch) == dim
         if n == 2:
             for axis in range(dim):
-                assert graph.number_of_edges(switch, switch ^ (1 << axis)) == 2
+                assert graph.number_of_edges(switch, switch ^ (1 << axis)) == 1
 
 
-@pytest.mark.parametrize("dim,n", [(0, 3), (4, 3), (2, 0), (3, -1)])
+@pytest.mark.parametrize("dim,n", [(0, 3), (4, 3), (1, 1), (2, 0), (3, -1)])
 def test_torus_requires_supported_dimensions(dim: int, n: int) -> None:
-    with pytest.raises(ValueError, match="dim|positive"):
+    with pytest.raises(ValueError, match="dim|at least 2"):
         torus.build(dim, n)
 
 

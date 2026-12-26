@@ -6,19 +6,18 @@ import networkx as nx
 
 
 def build(dim: int, n: int) -> nx.Graph:
-    """Build a torus with n switches per axis and dim * n**dim switch links.
+    """Build a torus with at least two switches per axis.
 
     Switch IDs follow lexicographic coordinate order. Host IDs start at n**dim
-    in the same order. For n of 1 or 2 a MultiGraph keeps each axis's loops
-    or parallel cables. Node paths still describe distinct sequences of hops.
+    in the same order. For n = 2 each switch has one link per axis where Days
+    models two parallel cables. For n > 2 there are dim * n**dim switch links.
     """
     if dim not in (1, 2, 3):
         raise ValueError("dim must be 1, 2 or 3")
-    if n < 1:
-        raise ValueError("n must be positive")
+    if n < 2:
+        raise ValueError("n must be at least 2")
 
-    graph = nx.MultiGraph() if n <= 2 else nx.Graph()
-    graph.name = f"torus({dim}, {n})"
+    graph = nx.Graph(name=f"torus({dim}, {n})")
     points = product(range(n), repeat=dim)
     switches = {point: i for i, point in enumerate(points)}
     hosts = range(len(switches), 2 * len(switches))

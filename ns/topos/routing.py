@@ -51,7 +51,7 @@ def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
     return paths[_region(flow, len(paths))]
 
 
-@lru_cache
+@lru_cache(maxsize=4096)
 def _permutation(flow: str, round_number: int, count: int) -> tuple[int, ...]:
     """Reuse a round's shuffle without retaining the caller's paths or graph."""
     order = list(range(count))

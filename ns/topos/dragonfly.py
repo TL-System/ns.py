@@ -12,7 +12,8 @@ def build(
 
     There are routers_per_group * global_ports_per_router + 1 groups.
     Routers are numbered by group, then hosts by router. Both carry the
-    zero-based group ID.
+    zero-based group ID. Equal-hop paths between groups may cross two global
+    links, so ECMP over them differs from the minimal routing of Kim et al.
     """
     if routers_per_group < 2:
         raise ValueError("routers_per_group must be at least 2")

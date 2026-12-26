@@ -26,7 +26,7 @@ def hosts(graph: nx.Graph) -> list[int]:
         rail.build(8, 2, 2, 3),
         fattree.build(4),
     ],
-    ids=["leaf-spine", "torus", "parallel-torus", "dragonfly", "rail", "fat-tree"],
+    ids=["leaf-spine", "torus", "torus-n2", "dragonfly", "rail", "fat-tree"],
 )
 def test_host_routes_use_only_shortest_paths(graph: nx.Graph) -> None:
     for src, dst in combinations(hosts(graph), 2):
