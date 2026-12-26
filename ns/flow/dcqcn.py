@@ -37,13 +37,28 @@ class DCQCN:
         fast_recovery_times: int = 1,
         clamp_target_rate: bool = False,
     ) -> None:
+        if rate is None:
+            rate = max_rate
+        rates = (max_rate, rate, min_rate, ai_rate, hai_rate)
+        if any(not r.is_integer() or r < 0 for r in rates):
+            raise ValueError("DCQCN rates must be nonnegative whole bits/s.")
+        if min(min_rate, rate) < 3 or rate > max_rate:
+            raise ValueError("DCQCN needs rates of at least 3 bit/s and rate <= max_rate.")
+        intervals = (alpha_resume_interval_ns, rate_decrease_interval_ns, rp_timer_ns)
+        if any(type(t) is not int or t <= 0 for t in intervals):
+            raise ValueError("DCQCN timer intervals must be positive whole nanoseconds.")
+        if fast_recovery_times < 0:
+            raise ValueError("fast_recovery_times must be nonnegative.")
         self.max_rate = int(max_rate)
-        self.rate = self.target_rate = self.max_rate if rate is None else int(rate)
-        self.min_rate = min(min_rate, self.rate)
+        self.rate = self.target_rate = int(rate)
+        self.min_rate = min(int(min_rate), self.rate)
         # Round the decimal gain to nearest, ties to even, once at setup.
-        self.g_q63 = round(Fraction(str(g)) * DCQCN_ALPHA_ONE)
-        self.ai_rate = ai_rate
-        self.hai_rate = hai_rate
+        gain = Fraction(str(g))
+        if not 0 <= gain <= 1:
+            raise ValueError("DCQCN gain g must be between 0 and 1.")
+        self.g_q63 = round(gain * DCQCN_ALPHA_ONE)
+        self.ai_rate = int(ai_rate)
+        self.hai_rate = int(hai_rate)
         self.alpha_resume_interval_ns = alpha_resume_interval_ns
         self.rate_decrease_interval_ns = rate_decrease_interval_ns
         self.rp_timer_ns = rp_timer_ns
