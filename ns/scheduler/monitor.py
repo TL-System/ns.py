@@ -7,6 +7,8 @@ from typing import Any
 
 import simpy
 
+from ns.utils.schedule import ARRIVAL, ScheduledEvent, to_ns
+
 
 class ServerMonitor:
     """Sample waiting packets/bytes for each observed scheduler class.
@@ -22,8 +24,8 @@ class ServerMonitor:
         server: SPServer, WFQServer, DRRServer, WRRServer, or VirtualClockServer
             The server object to be monitored.
         dist: function
-            A no-parameter function returning positive, finite sampling intervals
-            in simulation seconds.
+            A no-parameter function returning finite intervals in seconds
+            that round to at least one nanosecond.
         pkt_in_service_included: bool
             If True, monitor packets in service + in the queue;
             If False, only monitor packets in queue.
@@ -56,14 +58,17 @@ class ServerMonitor:
 
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
-        """Wait one sampling interval, then observe waiting work and service."""
+    def run(self) -> Generator[simpy.Event, None, None]:
+        """Sample in the arrival phase after each whole-nanosecond interval."""
         while True:
             interval = self.dist()
-            if not isfinite(interval) or interval <= 0:
-                raise ValueError("Sampling interval must be positive and finite.")
-            # A recurring zero-time sample would prevent simulated time advancing.
-            yield self.env.timeout(interval)
+            delay = to_ns(interval) if isfinite(interval) else 0
+            if delay <= 0:
+                raise ValueError(
+                    "Sampling interval must be positive and finite and round to "
+                    "at least one nanosecond."
+                )
+            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, ARRIVAL)
 
             current = (
                 self.server.packet_in_service()

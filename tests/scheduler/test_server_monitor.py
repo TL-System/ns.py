@@ -14,13 +14,26 @@ from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 
 
-@pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf")])
-def test_invalid_sampling_interval_fails_without_livelock(interval):
+@pytest.mark.parametrize("interval", [0, -1, 1e-10, float("nan"), float("inf")])
+def test_invalid_sampling_interval_fails_without_livelock(interval: float) -> None:
     env = simpy.Environment()
     ServerMonitor(env, SPServer(env, 800, {0: 1}), lambda: interval)
     with pytest.raises(ValueError, match="positive and finite"):
         for _ in range(5):
             env.step()
+
+
+def test_repeated_samples_land_on_the_delivery_nanosecond() -> None:
+    env = simpy.Environment()
+    server = SPServer(env, 800, [1])
+    server.out = PacketSink(env)
+    monitor = ServerMonitor(env, server, lambda: 0.1, pkt_in_service_included=True)
+    server.put(Packet(0, 30, 0))
+    env.run(until=0.41)
+    # The third sample is tied with the 0.3 s delivery. An ordinary SimPy
+    # event runs before a port's origin-ordered delivery in the same phase.
+    assert monitor.sizes[0] == [1, 1, 1, 0]
+    assert monitor.byte_sizes[0] == [30, 30, 30, 0]
 
 
 @pytest.mark.parametrize(
