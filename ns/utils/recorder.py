@@ -13,9 +13,14 @@ from ns.packet.packet import Packet
 from ns.utils.schedule import to_ns
 
 _ID_HINT = (
-    "Share one Host to number packets across ConstantSource flows. "
-    "DistPacketGenerator and TCP will get unique IDs in the next step."
+    "Use a shared Host transmit queue to number attempts across "
+    "ConstantSource, DistPacketGenerator and TCP flows."
 )
+
+
+def _payload(packet: Packet) -> int:
+    """Keep local packet IDs for scripts that do not use a host."""
+    return packet.packet_id if packet.uid is None else packet.uid
 
 
 @dataclass
@@ -52,7 +57,7 @@ class Recorder:
         self.packets: dict[int, _Record] = {}
 
     def _observe(self, packet: Packet, link: int | None = None) -> _Record:
-        payload = packet.packet_id
+        payload = _payload(packet)
         if payload not in self.packets:
             size = int(packet.size) if packet.size.is_integer() else packet.size
             self.packets[payload] = _Record(packet.flow_id, size)
@@ -63,15 +68,19 @@ class Recorder:
             )
         if link is not None and len(record.route) == record.hop:
             record.route.append(link)
-        record.marked |= getattr(packet, "ce", False) or getattr(packet, "ece", False)
+        record.marked |= packet.ce or packet.ece
         return record
 
     def source(self, out: Any, *, route: Sequence[int], kind: str = "data") -> Tap:
         """Observe the complete path before the packet enters the host queue."""
+        assign_uid = getattr(out, "assign_uid", None)
 
         def put(packet: Packet, **kwargs: Any) -> Any:
-            if packet.packet_id in self.packets:
-                raise ValueError(f"Packet ID {packet.packet_id} was reused. {_ID_HINT}")
+            if assign_uid is not None:
+                assign_uid(packet)
+            payload = _payload(packet)
+            if payload in self.packets:
+                raise ValueError(f"Packet ID {payload} was reused. {_ID_HINT}")
             record = self._observe(packet)
             record.kind = kind
             record.route = list(route)
@@ -85,7 +94,7 @@ class Recorder:
         def put(packet: Packet, **kwargs: Any) -> Any:
             self._observe(packet, link)
             self.departures.append(
-                (packet.packet_id, to_ns(self.env.now), link, source, target)
+                (_payload(packet), to_ns(self.env.now), link, source, target)
             )
             return out.put(packet, **kwargs)
 
@@ -106,7 +115,7 @@ class Recorder:
         """
 
         def put(packet: Packet, **kwargs: Any) -> Any:
-            payload, now = packet.packet_id, to_ns(self.env.now)
+            payload, now = _payload(packet), to_ns(self.env.now)
             # Reserve this row before put() can cause a synchronous reply.
             index = len(self.arrivals)
             self.arrivals.append((payload, now, disposition or "admitted", node, link))
@@ -116,7 +125,7 @@ class Recorder:
             if disposition is None and result is None:
                 self.arrivals[index] = (payload, now, "dropped", node, link)
             # A queue may set the congestion mark during admission.
-            record.marked |= getattr(packet, "ce", False)
+            record.marked |= packet.ce
             return result
 
         return Tap(put)

@@ -1,22 +1,29 @@
 """Compare ns.py packet CSVs with a Days reference or a fresh scalar run."""
 
 import argparse
-from itertools import pairwise, zip_longest
 import json
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import tomllib
+from enum import IntEnum
+from itertools import pairwise, zip_longest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 import networkx as nx
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
+from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
+from ns.flow.dctcp import DCTCP
+from ns.flow.flow import Flow as TCPFlow
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
 from ns.scheduler.base import Scheduler
@@ -31,6 +38,15 @@ type Endpoint = tuple[str, int]
 type Cable = tuple[Endpoint, Endpoint]
 
 
+class Transport(IntEnum):
+    """Final tie breaker in the Days traffic key."""
+
+    CONSTANT = 0
+    RENO = 1
+    CUBIC = 2
+    DCTCP = 3
+
+
 class Flow(NamedTuple):
     """Days' explicit flow key, in sort order (src/scenario/compile.rs)."""
 
@@ -41,6 +57,7 @@ class Flow(NamedTuple):
     interval_ns: int
     packet_size: int
     termination: tuple[str, int]
+    transport: Transport
 
 
 class Counts(NamedTuple):
@@ -57,18 +74,29 @@ def constant(dist: Table) -> float:
 
 
 def flow_key(flow: Table) -> Flow:
-    if flow["flow_type"] != "PacketDistribution":
-        raise ValueError("Only PacketDistribution flows are supported.")
     ((src, dst),) = flow["graph"]
     traffic = flow["traffic"]
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
         bound = ("duration", to_ns(traffic["duration"]))
+    if flow["flow_type"] == "PacketDistribution":
+        interval = to_ns(constant(traffic["arr_dist"]))
+        transport = Transport.CONSTANT
+    elif flow["flow_type"] == "TCP":
+        if bound[0] != "bytes" or bound[1] <= 0:
+            raise ValueError("TCP requires a positive byte size.")
+        # ACKs clock TCP. Days ignores arr_dist even when ordering the flows.
+        interval = 0
+        name = traffic["tcp"]["cc_algorithm"].removeprefix("TCP").upper()
+        if name not in ("RENO", "CUBIC", "DCTCP"):
+            raise ValueError(f"Unsupported TCP congestion control {name!r}.")
+        transport = Transport[name]
+    else:
+        raise ValueError("Only PacketDistribution and TCP flows are supported.")
     return Flow(
         src, dst, flow.get("priority", 0), to_ns(traffic.get("initial_delay", 0)),
-        to_ns(constant(traffic["arr_dist"])), int(constant(traffic["pkt_size_dist"])),
-        bound,
+        interval, int(constant(traffic["pkt_size_dist"])), bound, transport,
     )
 
 
@@ -161,11 +189,29 @@ def simulate(scenario: Table, output: Path) -> Counts:
         devices.append(device)
         wires.append(wire)
 
+    def connect(fid: int, path: list[Endpoint], *, feedback: bool = False) -> list[int]:
+        """Wire one path and tap both sides of each link."""
+        route = [ids[edge] for edge in pairwise(path)]
+        destination = hosts[path[-1][1]]
+        disposition = "feedback" if feedback else "delivered"
+        # At a switch the next egress owns the arrival. A descriptor's
+        # target_lp would send the packet to the reverse port instead.
+        for link, target in pairwise([*route, destination.origin.number]):
+            departures[link][fid] = rec.departure(
+                wires[link], link=link, source=link, target=target
+            )
+            receiver = devices[target]
+            arrivals[link][fid] = rec.arrival(
+                receiver, link=link, node=target,
+                disposition=disposition if receiver is destination else None,
+            )
+        return route
+
     # Days includes events at duration. SimPy's stopping horizon is exclusive.
     horizon = to_ns(scenario.get("duration", 1500)) + 1
     warned = False
     for fid, flow in enumerate(flows):
-        path = [("host", flow.source)]
+        path: list[Endpoint] = [("host", flow.source)]
         switches = shortest_path(graph, flow.source, flow.target)
         if not warned and len(switches) > 2:
             # A tied route must branch somewhere on the chosen path.
@@ -178,29 +224,35 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 warned = True
         path.extend(("switch", s) for s in switches)
         path.append(("host", flow.target))
-        route = [ids[edge] for edge in pairwise(path)]
-        destination = hosts[flow.target]
+        route = connect(fid, path)
+        sender, destination = hosts[flow.source], hosts[flow.target]
+        kind, limit = flow.termination
+        if flow.transport != Transport.CONSTANT:
+            reverse = connect(fid, path[::-1], feedback=True)
+            mss = flow.packet_size
+            if flow.transport == Transport.CUBIC:
+                cc = TCPCubic(mss=mss, cwnd=mss)
+            elif flow.transport == Transport.DCTCP:
+                cc = DCTCP(mss=mss)
+            else:
+                cc = TCPReno(mss=mss, cwnd=2 * mss)
+            stream = TCPFlow(
+                fid, flow.source, flow.target, size=limit, start_time=seconds(flow.start_ns)
+            )
+            tcp = TCPPacketGenerator(env, stream, cc, host=sender)
+            sink = TCPSink(env, rec_arrivals=False, rec_waits=False, host=destination)
+            destination.receivers[fid] = sink
+            tcp.out = rec.source(sender.tx, route=route, kind="tcp_data")
+            sink.out = rec.source(destination.tx, route=reverse, kind="tcp_ack")
+            continue
+
         destination.receivers[fid] = PacketSink(
             env, rec_arrivals=False, rec_waits=False
         )
-        # At a switch the next egress owns the arrival. A descriptor's
-        # target_lp would send the packet to the reverse port instead.
-        for link, target in pairwise([*route, destination.origin.number]):
-            departures[link][fid] = rec.departure(
-                wires[link], link=link, source=link, target=target
-            )
-            receiver = devices[target]
-            arrivals[link][fid] = rec.arrival(
-                receiver, link=link, node=target,
-                disposition="delivered" if receiver is destination else None,
-            )
-
         # Every nonempty flow reserves its first ID, even beyond the cutoff.
         finish = max(horizon, flow.start_ns + 1)
-        kind, limit = flow.termination
         if kind == "duration":
             finish = min(finish, flow.start_ns + limit)
-        sender = hosts[flow.source]
         source = ConstantSource(
             sender, flow.packet_size, seconds(flow.interval_ns),
             initial_delay=seconds(flow.start_ns), finish=seconds(finish),

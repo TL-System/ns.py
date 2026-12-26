@@ -160,18 +160,21 @@ def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail()
 
     # The second ACK reaches the sender at .22, resetting its 1 s timer.
     # At 1.22 the shaper has 183 tokens; the 300-byte retry waits .78 s.
-    # Its ACK at 2.12 starts the backed-off 2 s timer for the missing tail.
+    # Its ACK at 2 + 300*8/24000 + .02 = 2.12 exposes the missing tail.
+    # Retry immediately. Starting empty at t=2, the shaper needs another
+    # 101 bytes at 1200 bits/s before the link can serialize the tail.
+    tail_release = 2 + 101 * 8 / 1200
     assert [(p.packet_id, p.size) for _, p in attempts.items] == [
         (0, 300), (300, 300), (600, 300), (900, 101), (600, 300), (900, 101)
     ]
     assert [time for time, _ in attempts.items] == pytest.approx(
-        [0, 0, 0, 0, 1.22, 4.12]
+        [0, 0, 0, 0, 1.22, 2.12]
     )
     assert [time for time, _ in shaped.items] == pytest.approx(
-        [0, 0, 0, 0, 2, 4.12]
+        [0, 0, 0, 0, 2, tail_release]
     )
     assert [time for time, _ in arrivals.items] == pytest.approx(
-        [.11, .21, 2.11, 4.12 + 101 * 8 / 24000 + .01]
+        [.11, .21, 2.11, tail_release + 101 * 8 / 24000 + .01]
     )
     assert [packet.ack for _, packet in acks.items] == [300, 600, 900, 1001]
     for original, (_, retry) in zip(originals[2:], attempts.items[4:]):
@@ -190,7 +193,7 @@ def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail()
     assert sender.bytes_in_flight == 0
     assert not sender.segment_state and not sender.sent_packets and not sender.timers
     assert sender.timer is not None
-    assert sender.timer.stopped and not sender.action.is_alive
+    assert sender.timer.stopped and sender.action.triggered
     assert bottleneck.packets_received == 6
     assert bottleneck._packets_removed == data_wire.packets_rec == 4
     assert bottleneck.byte_size == bottleneck.busy == bottleneck.busy_packet_size == 0

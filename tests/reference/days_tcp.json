@@ -1,14 +1,14 @@
 {
   "reference": {
-    "revision": "9ff20eac16dcdf752510b05cbcf526684dc05146",
+    "revision": "fa99eb32e57762c635f57904a269093d93f4fcbf",
     "backend": "cpu",
     "workers": 2,
     "observation_mode": "full",
     "scalar_equal": true,
     "regeneration_command": "uv run --locked python tests/reference/regenerate_days_fifo.py --case tcp --days-root /path/to/days",
     "helper_lock_sha256": "427d9746ac16cf3edf711730f44750178511162ec063ab4bdcc8d3fd83834208",
-    "helper_source_sha256": "07810889cefeee201eaa37a1fd55006b4d892ef052584abf835290b5717ec415",
-    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+    "helper_source_sha256": "43c1ae43d0cfdc15d4852336c63b6e9bab9abb9bad50aae382d2906139fa5a8d",
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)"
   },
   "cases": [
     {
@@ -3069,13 +3069,13 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 7168,
+              "cwnd_bytes": 6779,
               "ssthresh_bytes": 65535,
               "phase": 0,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
               "ca_credit": 0,
-              "cwnd_scaled": 14000000000,
+              "cwnd_scaled": 13240234375,
               "ssthresh_scaled": 127998046875,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -3316,7 +3316,7 @@
             "size_bytes": 123,
             "kind": "data",
             "sequence": 6144,
-            "sent_ns": 5088,
+            "sent_ns": 4576,
             "retransmission": false
           },
           {
@@ -3324,7 +3324,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 6267,
-            "echoed_sent_ns": 5088
+            "echoed_sent_ns": 4576
           }
         ],
         "departures": [
@@ -3682,11 +3682,11 @@
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
+              "ca_credit": 4000000000,
               "cwnd_scaled": 4000000000,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 816,
               "k_ns": 0
@@ -3709,26 +3709,26 @@
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
+              "ca_credit": 4000000000,
               "cwnd_scaled": 4000000000,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 816,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2176,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4250000000,
+              "cwnd_scaled": 4250000000,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 842,
               "k_ns": 0
@@ -3746,31 +3746,31 @@
               "acknowledgment": 2560
             },
             "before": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2176,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4250000000,
+              "cwnd_scaled": 4250000000,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 842,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2296,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4485294117,
+              "cwnd_scaled": 4485294117,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 928,
               "k_ns": 0
@@ -3788,31 +3788,31 @@
               "acknowledgment": 3072
             },
             "before": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2296,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4485294117,
+              "cwnd_scaled": 4485294117,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 928,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2410,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4708244936,
+              "cwnd_scaled": 4708244936,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1004,
               "k_ns": 0
@@ -3830,31 +3830,31 @@
               "acknowledgment": 3584
             },
             "before": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2410,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4708244936,
+              "cwnd_scaled": 4708244936,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1004,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2519,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4920638304,
+              "cwnd_scaled": 4920638304,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1134,
               "k_ns": 0
@@ -3872,31 +3872,31 @@
               "acknowledgment": 4096
             },
             "before": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2519,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 4920638304,
+              "cwnd_scaled": 4920638304,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1134,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2623,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 5123863970,
+              "cwnd_scaled": 5123863970,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1248,
               "k_ns": 0
@@ -3910,35 +3910,35 @@
               "kind": "new_ack",
               "acknowledged_bytes": 512,
               "rtt_sample_ns": 2048,
-              "flight_size_bytes": 2048,
+              "flight_size_bytes": 2171,
               "acknowledgment": 4608
             },
             "before": {
-              "cwnd_bytes": 2048,
+              "cwnd_bytes": 2623,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4000000000,
+              "ca_credit": 5123863970,
+              "cwnd_scaled": 5123863970,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1248,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2051,
+              "cwnd_bytes": 2723,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4006493279,
+              "ca_credit": 5319029182,
+              "cwnd_scaled": 5319029182,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1348,
               "k_ns": 0
@@ -3956,31 +3956,31 @@
               "acknowledgment": 5120
             },
             "before": {
-              "cwnd_bytes": 2051,
+              "cwnd_bytes": 2723,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4006493279,
+              "ca_credit": 5319029182,
+              "cwnd_scaled": 5319029182,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1348,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2110,
+              "cwnd_bytes": 2819,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4122238163,
+              "ca_credit": 5507033414,
+              "cwnd_scaled": 5507033414,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1435,
               "k_ns": 0
@@ -3998,31 +3998,31 @@
               "acknowledgment": 5632
             },
             "before": {
-              "cwnd_bytes": 2110,
+              "cwnd_bytes": 2819,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4122238163,
+              "ca_credit": 5507033414,
+              "cwnd_scaled": 5507033414,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1435,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2168,
+              "cwnd_bytes": 2912,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4235122824,
+              "ca_credit": 5688619383,
+              "cwnd_scaled": 5688619383,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1511,
               "k_ns": 0
@@ -4040,31 +4040,31 @@
               "acknowledgment": 6144
             },
             "before": {
-              "cwnd_bytes": 2168,
+              "cwnd_bytes": 2912,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4235122824,
+              "ca_credit": 5688619383,
+              "cwnd_scaled": 5688619383,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1511,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2225,
+              "cwnd_bytes": 3002,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4345962871,
+              "ca_credit": 5864408960,
+              "cwnd_scaled": 5864408960,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1578,
               "k_ns": 0
@@ -4077,38 +4077,38 @@
             "input": {
               "kind": "new_ack",
               "acknowledged_bytes": 123,
-              "rtt_sample_ns": 1659,
+              "rtt_sample_ns": 2171,
               "flight_size_bytes": 123,
               "acknowledgment": 6267
             },
             "before": {
-              "cwnd_bytes": 2225,
+              "cwnd_bytes": 3002,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4345962871,
+              "ca_credit": 5864408960,
+              "cwnd_scaled": 5864408960,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
               "srtt_ns": 1578,
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 2241,
+              "cwnd_bytes": 3023,
               "ssthresh_bytes": 2048,
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 4377233664,
+              "ca_credit": 5905373765,
+              "cwnd_scaled": 5905373765,
               "ssthresh_scaled": 4000000000,
               "w_max_scaled": 4000000000,
-              "w_last_max_scaled": 0,
+              "w_last_max_scaled": 4000000000,
               "epoch_start_ns": 2016,
-              "srtt_ns": 1588,
+              "srtt_ns": 1652,
               "k_ns": 0
             }
           }
@@ -4366,8 +4366,8 @@
             "packet_id": 40,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 5632,
-            "echoed_sent_ns": 7868
+            "acknowledgment": 4608,
+            "echoed_sent_ns": 6952
           },
           {
             "packet_id": 42,
@@ -4381,8 +4381,8 @@
             "packet_id": 43,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 6656,
-            "echoed_sent_ns": 8784
+            "acknowledgment": 5632,
+            "echoed_sent_ns": 7868
           },
           {
             "packet_id": 45,
@@ -4396,8 +4396,8 @@
             "packet_id": 46,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 6656,
-            "echoed_sent_ns": 8784
+            "acknowledgment": 5632,
+            "echoed_sent_ns": 7868
           },
           {
             "packet_id": 48,
@@ -4411,8 +4411,8 @@
             "packet_id": 49,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 7680,
-            "echoed_sent_ns": 9700
+            "acknowledgment": 5632,
+            "echoed_sent_ns": 8124
           },
           {
             "packet_id": 51,
@@ -4426,8 +4426,8 @@
             "packet_id": 52,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 7680,
-            "echoed_sent_ns": 9700
+            "acknowledgment": 6656,
+            "echoed_sent_ns": 8784
           },
           {
             "packet_id": 54,
@@ -4442,7 +4442,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 7680,
-            "echoed_sent_ns": 9700
+            "echoed_sent_ns": 10187
           },
           {
             "packet_id": 57,
@@ -4457,7 +4457,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 8704,
-            "echoed_sent_ns": 10616
+            "echoed_sent_ns": 11103
           },
           {
             "packet_id": 60,
@@ -4476,6 +4476,14 @@
           },
           {
             "packet_id": 63,
+            "size_bytes": 256,
+            "kind": "data",
+            "sequence": 9216,
+            "sent_ns": 6952,
+            "retransmission": false
+          },
+          {
+            "packet_id": 66,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 4608,
@@ -4483,7 +4491,23 @@
             "retransmission": true
           },
           {
-            "packet_id": 66,
+            "packet_id": 69,
+            "size_bytes": 512,
+            "kind": "data",
+            "sequence": 9472,
+            "sent_ns": 7868,
+            "retransmission": false
+          },
+          {
+            "packet_id": 72,
+            "size_bytes": 379,
+            "kind": "data",
+            "sequence": 9984,
+            "sent_ns": 8124,
+            "retransmission": false
+          },
+          {
+            "packet_id": 75,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 5632,
@@ -4491,43 +4515,19 @@
             "retransmission": true
           },
           {
-            "packet_id": 69,
-            "size_bytes": 256,
-            "kind": "data",
-            "sequence": 9216,
-            "sent_ns": 8784,
-            "retransmission": false
-          },
-          {
-            "packet_id": 72,
+            "packet_id": 78,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 6656,
-            "sent_ns": 9700,
+            "sent_ns": 10187,
             "retransmission": true
-          },
-          {
-            "packet_id": 75,
-            "size_bytes": 512,
-            "kind": "data",
-            "sequence": 9472,
-            "sent_ns": 9700,
-            "retransmission": false
-          },
-          {
-            "packet_id": 78,
-            "size_bytes": 379,
-            "kind": "data",
-            "sequence": 9984,
-            "sent_ns": 9700,
-            "retransmission": false
           },
           {
             "packet_id": 81,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 7680,
-            "sent_ns": 10616,
+            "sent_ns": 11103,
             "retransmission": true
           },
           {
@@ -4721,6 +4721,10 @@
             "time_ns": 7016
           },
           {
+            "packet_id": 63,
+            "time_ns": 7048
+          },
+          {
             "packet_id": 60,
             "time_ns": 7628
           },
@@ -4730,79 +4734,75 @@
           },
           {
             "packet_id": 63,
-            "time_ns": 7932
-          },
-          {
-            "packet_id": 63,
-            "time_ns": 8544
-          },
-          {
-            "packet_id": 40,
-            "time_ns": 8684
+            "time_ns": 7884
           },
           {
             "packet_id": 66,
+            "time_ns": 7932
+          },
+          {
+            "packet_id": 69,
+            "time_ns": 7996
+          },
+          {
+            "packet_id": 40,
+            "time_ns": 8024
+          },
+          {
+            "packet_id": 72,
+            "time_ns": 8172
+          },
+          {
+            "packet_id": 66,
+            "time_ns": 8544
+          },
+          {
+            "packet_id": 43,
+            "time_ns": 8684
+          },
+          {
+            "packet_id": 75,
             "time_ns": 8848
           },
           {
             "packet_id": 69,
-            "time_ns": 8880
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 9460
-          },
-          {
-            "packet_id": 43,
-            "time_ns": 9600
-          },
-          {
-            "packet_id": 69,
-            "time_ns": 9716
-          },
-          {
-            "packet_id": 72,
-            "time_ns": 9764
-          },
-          {
-            "packet_id": 75,
-            "time_ns": 9828
+            "time_ns": 9056
           },
           {
             "packet_id": 46,
-            "time_ns": 9856
-          },
-          {
-            "packet_id": 78,
-            "time_ns": 9876
+            "time_ns": 9196
           },
           {
             "packet_id": 72,
-            "time_ns": 10376
+            "time_ns": 9435
           },
           {
             "packet_id": 49,
-            "time_ns": 10516
-          },
-          {
-            "packet_id": 81,
-            "time_ns": 10680
+            "time_ns": 9575
           },
           {
             "packet_id": 75,
-            "time_ns": 10888
+            "time_ns": 9947
           },
           {
             "packet_id": 52,
-            "time_ns": 11028
+            "time_ns": 10087
           },
           {
             "packet_id": 78,
-            "time_ns": 11267
+            "time_ns": 10251
+          },
+          {
+            "packet_id": 78,
+            "time_ns": 10863
           },
           {
             "packet_id": 55,
-            "time_ns": 11407
+            "time_ns": 11003
+          },
+          {
+            "packet_id": 81,
+            "time_ns": 11167
           },
           {
             "packet_id": 81,
@@ -5052,6 +5052,11 @@
             "disposition": "admitted"
           },
           {
+            "packet_id": 63,
+            "time_ns": 7148,
+            "disposition": "admitted"
+          },
+          {
             "packet_id": 60,
             "time_ns": 7728,
             "disposition": "delivered"
@@ -5063,98 +5068,93 @@
           },
           {
             "packet_id": 63,
+            "time_ns": 7984,
+            "disposition": "delivered"
+          },
+          {
+            "packet_id": 66,
             "time_ns": 8032,
             "disposition": "admitted"
           },
           {
-            "packet_id": 63,
+            "packet_id": 69,
+            "time_ns": 8096,
+            "disposition": "admitted"
+          },
+          {
+            "packet_id": 40,
+            "time_ns": 8124,
+            "disposition": "feedback"
+          },
+          {
+            "packet_id": 72,
+            "time_ns": 8272,
+            "disposition": "admitted"
+          },
+          {
+            "packet_id": 66,
             "time_ns": 8644,
             "disposition": "delivered"
           },
           {
-            "packet_id": 40,
+            "packet_id": 43,
             "time_ns": 8784,
             "disposition": "feedback"
           },
           {
-            "packet_id": 66,
+            "packet_id": 75,
             "time_ns": 8948,
             "disposition": "admitted"
           },
           {
             "packet_id": 69,
-            "time_ns": 8980,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 9560,
+            "time_ns": 9156,
             "disposition": "delivered"
-          },
-          {
-            "packet_id": 43,
-            "time_ns": 9700,
-            "disposition": "feedback"
-          },
-          {
-            "packet_id": 69,
-            "time_ns": 9816,
-            "disposition": "delivered"
-          },
-          {
-            "packet_id": 72,
-            "time_ns": 9864,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 75,
-            "time_ns": 9928,
-            "disposition": "admitted"
           },
           {
             "packet_id": 46,
-            "time_ns": 9956,
+            "time_ns": 9296,
             "disposition": "feedback"
           },
           {
-            "packet_id": 78,
-            "time_ns": 9976,
-            "disposition": "admitted"
-          },
-          {
             "packet_id": 72,
-            "time_ns": 10476,
+            "time_ns": 9535,
             "disposition": "delivered"
           },
           {
             "packet_id": 49,
-            "time_ns": 10616,
+            "time_ns": 9675,
             "disposition": "feedback"
           },
           {
-            "packet_id": 81,
-            "time_ns": 10780,
-            "disposition": "admitted"
-          },
-          {
             "packet_id": 75,
-            "time_ns": 10988,
+            "time_ns": 10047,
             "disposition": "delivered"
           },
           {
             "packet_id": 52,
-            "time_ns": 11128,
+            "time_ns": 10187,
             "disposition": "feedback"
           },
           {
             "packet_id": 78,
-            "time_ns": 11367,
+            "time_ns": 10351,
+            "disposition": "admitted"
+          },
+          {
+            "packet_id": 78,
+            "time_ns": 10963,
             "disposition": "delivered"
           },
           {
             "packet_id": 55,
-            "time_ns": 11507,
+            "time_ns": 11103,
             "disposition": "feedback"
+          },
+          {
+            "packet_id": 81,
+            "time_ns": 11267,
+            "disposition": "admitted"
           },
           {
             "packet_id": 81,
@@ -5620,13 +5620,13 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5647,13 +5647,13 @@
               "acknowledgment": 3584
             },
             "before": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5662,13 +5662,13 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5685,17 +5685,17 @@
               "kind": "new_ack",
               "acknowledged_bytes": 1024,
               "rtt_sample_ns": 916,
-              "flight_size_bytes": 5632,
+              "flight_size_bytes": 5888,
               "acknowledgment": 4608
             },
             "before": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5704,13 +5704,53 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5376,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 10500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 8124,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "duplicate_ack",
+              "flight_size_bytes": 5376,
+              "recovery_high_sequence": 9984
+            },
+            "before": {
+              "cwnd_bytes": 5376,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 10500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 5888,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 1,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5727,114 +5767,32 @@
               "kind": "new_ack",
               "acknowledged_bytes": 1024,
               "rtt_sample_ns": 916,
-              "flight_size_bytes": 4608,
+              "flight_size_bytes": 5755,
               "acknowledgment": 5632
             },
             "before": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            }
-          },
-          {
-            "time_ns": 9700,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "new_ack",
-              "acknowledged_bytes": 1024,
-              "rtt_sample_ns": 916,
-              "flight_size_bytes": 3840,
-              "acknowledgment": 6656
-            },
-            "before": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            }
-          },
-          {
-            "time_ns": 9956,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "duplicate_ack",
-              "flight_size_bytes": 3707,
-              "recovery_high_sequence": 10363
-            },
-            "before": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 1,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 5376,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 10500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5844,7 +5802,129 @@
             }
           },
           {
-            "time_ns": 10616,
+            "time_ns": 9296,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "duplicate_ack",
+              "flight_size_bytes": 4731,
+              "recovery_high_sequence": 10363
+            },
+            "before": {
+              "cwnd_bytes": 5376,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 10500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 5888,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 1,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 11500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 9675,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "duplicate_ack",
+              "flight_size_bytes": 4731,
+              "recovery_high_sequence": 10363
+            },
+            "before": {
+              "cwnd_bytes": 5888,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 1,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 11500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 6400,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 2,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 12500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 10187,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "new_ack",
+              "acknowledged_bytes": 1024,
+              "rtt_sample_ns": 1403,
+              "flight_size_bytes": 4731,
+              "acknowledgment": 6656
+            },
+            "before": {
+              "cwnd_bytes": 6400,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 2,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 12500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 5888,
+              "ssthresh_bytes": 3328,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 11500000000,
+              "ssthresh_scaled": 6500000000,
+              "w_max_scaled": 0,
+              "w_last_max_scaled": 0,
+              "epoch_start_ns": null,
+              "srtt_ns": 0,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 11103,
             "node_id": 0,
             "flow_id": 0,
             "input": {
@@ -5855,108 +5935,28 @@
               "acknowledgment": 7680
             },
             "before": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5888,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 11500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
               "epoch_start_ns": null,
               "srtt_ns": 0,
               "k_ns": 0
-            }
-          },
-          {
-            "time_ns": 11128,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "duplicate_ack",
-              "flight_size_bytes": 2683,
-              "recovery_high_sequence": 10363
             },
-            "before": {
-              "cwnd_bytes": 3840,
+            "after": {
+              "cwnd_bytes": 5376,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            }
-          },
-          {
-            "time_ns": 11507,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "duplicate_ack",
-              "flight_size_bytes": 2683,
-              "recovery_high_sequence": 10363
-            },
-            "before": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
-              "ssthresh_scaled": 6500000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 3840,
-              "ssthresh_bytes": 3328,
-              "phase": 2,
-              "duplicate_acks": 2,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 10500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5972,18 +5972,18 @@
             "input": {
               "kind": "new_ack",
               "acknowledged_bytes": 1024,
-              "rtt_sample_ns": 1403,
+              "rtt_sample_ns": 916,
               "flight_size_bytes": 2683,
               "acknowledgment": 8704
             },
             "before": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 5376,
               "ssthresh_bytes": 3328,
               "phase": 2,
-              "duplicate_acks": 2,
+              "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 10500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -5992,13 +5992,13 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 4864,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 9500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -6019,13 +6019,13 @@
               "acknowledgment": 10363
             },
             "before": {
-              "cwnd_bytes": 3840,
+              "cwnd_bytes": 4864,
               "ssthresh_bytes": 3328,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 7500000000,
+              "cwnd_scaled": 9500000000,
               "ssthresh_scaled": 6500000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -6199,7 +6199,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 3195,
-            "echoed_sent_ns": 2000002856
+            "echoed_sent_ns": 1000002856
           },
           {
             "packet_id": 21,
@@ -6214,7 +6214,7 @@
             "size_bytes": 512,
             "kind": "data",
             "sequence": 2560,
-            "sent_ns": 2000002856,
+            "sent_ns": 1000002856,
             "retransmission": true
           }
         ],
@@ -6301,15 +6301,15 @@
           },
           {
             "packet_id": 24,
-            "time_ns": 2000002920
+            "time_ns": 1000002920
           },
           {
             "packet_id": 24,
-            "time_ns": 2000003532
+            "time_ns": 1000003532
           },
           {
             "packet_id": 19,
-            "time_ns": 2000003672
+            "time_ns": 1000003672
           }
         ],
         "arrivals": [
@@ -6415,17 +6415,17 @@
           },
           {
             "packet_id": 24,
-            "time_ns": 2000003020,
+            "time_ns": 1000003020,
             "disposition": "admitted"
           },
           {
             "packet_id": 24,
-            "time_ns": 2000003632,
+            "time_ns": 1000003632,
             "disposition": "delivered"
           },
           {
             "packet_id": 19,
-            "time_ns": 2000003772,
+            "time_ns": 1000003772,
             "disposition": "feedback"
           }
         ],
@@ -6642,7 +6642,8 @@
             "flow_id": 0,
             "input": {
               "kind": "timeout",
-              "flight_size_bytes": 1659
+              "flight_size_bytes": 1659,
+              "recovery_high_sequence": 3195
             },
             "before": {
               "cwnd_bytes": 2560,
@@ -6664,7 +6665,7 @@
               "ssthresh_bytes": 1024,
               "phase": 0,
               "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
+              "recovery_high_sequence": 3195,
               "ca_credit": 0,
               "cwnd_scaled": 1000000000,
               "ssthresh_scaled": 2000000000,
@@ -6691,7 +6692,7 @@
               "ssthresh_bytes": 1024,
               "phase": 0,
               "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
+              "recovery_high_sequence": 3195,
               "ca_credit": 0,
               "cwnd_scaled": 1000000000,
               "ssthresh_scaled": 2000000000,
@@ -6706,7 +6707,7 @@
               "ssthresh_bytes": 1024,
               "phase": 1,
               "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
+              "recovery_high_sequence": 3195,
               "ca_credit": 0,
               "cwnd_scaled": 2000000000,
               "ssthresh_scaled": 2000000000,
@@ -6718,46 +6719,7 @@
             }
           },
           {
-            "time_ns": 2000002856,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "timeout",
-              "flight_size_bytes": 635
-            },
-            "before": {
-              "cwnd_bytes": 1024,
-              "ssthresh_bytes": 1024,
-              "phase": 1,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 2000000000,
-              "ssthresh_scaled": 2000000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            },
-            "after": {
-              "cwnd_bytes": 512,
-              "ssthresh_bytes": 1024,
-              "phase": 0,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
-              "ca_credit": 0,
-              "cwnd_scaled": 1000000000,
-              "ssthresh_scaled": 2000000000,
-              "w_max_scaled": 0,
-              "w_last_max_scaled": 0,
-              "epoch_start_ns": null,
-              "srtt_ns": 0,
-              "k_ns": 0
-            }
-          },
-          {
-            "time_ns": 2000003772,
+            "time_ns": 1000003772,
             "node_id": 0,
             "flow_id": 0,
             "input": {
@@ -6768,13 +6730,13 @@
               "acknowledgment": 3195
             },
             "before": {
-              "cwnd_bytes": 512,
+              "cwnd_bytes": 1024,
               "ssthresh_bytes": 1024,
-              "phase": 0,
+              "phase": 1,
               "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
+              "recovery_high_sequence": 3195,
               "ca_credit": 0,
-              "cwnd_scaled": 1000000000,
+              "cwnd_scaled": 2000000000,
               "ssthresh_scaled": 2000000000,
               "w_max_scaled": 0,
               "w_last_max_scaled": 0,
@@ -6787,8 +6749,8 @@
               "ssthresh_bytes": 1024,
               "phase": 1,
               "duplicate_acks": 0,
-              "recovery_high_sequence": 0,
-              "ca_credit": 0,
+              "recovery_high_sequence": 3195,
+              "ca_credit": 635,
               "cwnd_scaled": 2000000000,
               "ssthresh_scaled": 2000000000,
               "w_max_scaled": 0,
@@ -7022,8 +6984,8 @@
             "packet_id": 34,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 3584,
-            "echoed_sent_ns": 6036
+            "acknowledgment": 3072,
+            "echoed_sent_ns": 5524
           },
           {
             "packet_id": 36,
@@ -7037,8 +6999,8 @@
             "packet_id": 37,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 4608,
-            "echoed_sent_ns": 6952
+            "acknowledgment": 3584,
+            "echoed_sent_ns": 6036
           },
           {
             "packet_id": 39,
@@ -7052,8 +7014,8 @@
             "packet_id": 40,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 4608,
-            "echoed_sent_ns": 6952
+            "acknowledgment": 3584,
+            "echoed_sent_ns": 6036
           },
           {
             "packet_id": 42,
@@ -7067,8 +7029,8 @@
             "packet_id": 43,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 5632,
-            "echoed_sent_ns": 7868
+            "acknowledgment": 3584,
+            "echoed_sent_ns": 6548
           },
           {
             "packet_id": 45,
@@ -7082,8 +7044,8 @@
             "packet_id": 46,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 5632,
-            "echoed_sent_ns": 7868
+            "acknowledgment": 4608,
+            "echoed_sent_ns": 7060
           },
           {
             "packet_id": 48,
@@ -7098,7 +7060,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 5632,
-            "echoed_sent_ns": 7868
+            "echoed_sent_ns": 8207
           },
           {
             "packet_id": 51,
@@ -7113,7 +7075,7 @@
             "size_bytes": 40,
             "kind": "ack",
             "acknowledgment": 6656,
-            "echoed_sent_ns": 8784
+            "echoed_sent_ns": 9123
           },
           {
             "packet_id": 54,
@@ -7127,11 +7089,26 @@
             "packet_id": 55,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 6656,
-            "echoed_sent_ns": 8784
+            "acknowledgment": 7680,
+            "echoed_sent_ns": 10039
           },
           {
             "packet_id": 57,
+            "size_bytes": 512,
+            "kind": "data",
+            "sequence": 9216,
+            "sent_ns": 5524,
+            "retransmission": false
+          },
+          {
+            "packet_id": 58,
+            "size_bytes": 40,
+            "kind": "ack",
+            "acknowledgment": 8704,
+            "echoed_sent_ns": 10955
+          },
+          {
+            "packet_id": 60,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 3072,
@@ -7139,104 +7116,74 @@
             "retransmission": true
           },
           {
-            "packet_id": 58,
-            "size_bytes": 40,
-            "kind": "ack",
-            "acknowledgment": 7680,
-            "echoed_sent_ns": 10320
-          },
-          {
-            "packet_id": 60,
-            "size_bytes": 512,
-            "kind": "data",
-            "sequence": 3584,
-            "sent_ns": 6952,
-            "retransmission": true
-          },
-          {
             "packet_id": 61,
             "size_bytes": 40,
             "kind": "ack",
-            "acknowledgment": 8704,
-            "echoed_sent_ns": 11236
+            "acknowledgment": 10363,
+            "echoed_sent_ns": 11871
           },
           {
             "packet_id": 63,
-            "size_bytes": 51,
+            "size_bytes": 512,
             "kind": "data",
-            "sequence": 9216,
-            "sent_ns": 6952,
+            "sequence": 9728,
+            "sent_ns": 6036,
             "retransmission": false
           },
           {
-            "packet_id": 64,
-            "size_bytes": 40,
-            "kind": "ack",
-            "acknowledgment": 10363,
-            "echoed_sent_ns": 12152
-          },
-          {
             "packet_id": 66,
-            "size_bytes": 512,
+            "size_bytes": 123,
             "kind": "data",
-            "sequence": 4608,
-            "sent_ns": 7868,
-            "retransmission": true
+            "sequence": 10240,
+            "sent_ns": 6548,
+            "retransmission": false
           },
           {
             "packet_id": 69,
             "size_bytes": 512,
             "kind": "data",
-            "sequence": 9267,
-            "sent_ns": 7868,
-            "retransmission": false
+            "sequence": 3584,
+            "sent_ns": 7060,
+            "retransmission": true
           },
           {
             "packet_id": 72,
             "size_bytes": 512,
             "kind": "data",
-            "sequence": 9779,
-            "sent_ns": 7868,
-            "retransmission": false
+            "sequence": 4608,
+            "sent_ns": 8207,
+            "retransmission": true
           },
           {
             "packet_id": 75,
             "size_bytes": 512,
             "kind": "data",
             "sequence": 5632,
-            "sent_ns": 8784,
+            "sent_ns": 9123,
             "retransmission": true
           },
           {
             "packet_id": 78,
-            "size_bytes": 72,
+            "size_bytes": 512,
             "kind": "data",
-            "sequence": 10291,
-            "sent_ns": 8784,
-            "retransmission": false
+            "sequence": 6656,
+            "sent_ns": 10039,
+            "retransmission": true
           },
           {
             "packet_id": 81,
             "size_bytes": 512,
             "kind": "data",
-            "sequence": 6656,
-            "sent_ns": 10320,
+            "sequence": 7680,
+            "sent_ns": 10955,
             "retransmission": true
           },
           {
             "packet_id": 84,
             "size_bytes": 512,
             "kind": "data",
-            "sequence": 7680,
-            "sent_ns": 11236,
-            "retransmission": true
-          },
-          {
-            "packet_id": 87,
-            "size_bytes": 512,
-            "kind": "data",
             "sequence": 8704,
-            "sent_ns": 12152,
+            "sent_ns": 11871,
             "retransmission": true
           }
         ],
@@ -7398,6 +7345,10 @@
             "time_ns": 5424
           },
           {
+            "packet_id": 57,
+            "time_ns": 5588
+          },
+          {
             "packet_id": 54,
             "time_ns": 5796
           },
@@ -7406,136 +7357,120 @@
             "time_ns": 5936
           },
           {
-            "packet_id": 57,
+            "packet_id": 60,
             "time_ns": 6100
           },
           {
+            "packet_id": 63,
+            "time_ns": 6164
+          },
+          {
             "packet_id": 57,
-            "time_ns": 6712
+            "time_ns": 6308
           },
           {
             "packet_id": 34,
-            "time_ns": 6852
+            "time_ns": 6448
+          },
+          {
+            "packet_id": 66,
+            "time_ns": 6564
           },
           {
             "packet_id": 60,
-            "time_ns": 7016
-          },
-          {
-            "packet_id": 63,
-            "time_ns": 7023
-          },
-          {
-            "packet_id": 60,
-            "time_ns": 7628
-          },
-          {
-            "packet_id": 63,
-            "time_ns": 7679
+            "time_ns": 6820
           },
           {
             "packet_id": 37,
-            "time_ns": 7768
+            "time_ns": 6960
+          },
+          {
+            "packet_id": 69,
+            "time_ns": 7124
+          },
+          {
+            "packet_id": 63,
+            "time_ns": 7332
+          },
+          {
+            "packet_id": 66,
+            "time_ns": 7455
           },
           {
             "packet_id": 40,
-            "time_ns": 7819
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 7932
-          },
-          {
-            "packet_id": 69,
-            "time_ns": 7996
-          },
-          {
-            "packet_id": 72,
-            "time_ns": 8060
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 8544
+            "time_ns": 7472
           },
           {
             "packet_id": 43,
-            "time_ns": 8684
-          },
-          {
-            "packet_id": 75,
-            "time_ns": 8848
-          },
-          {
-            "packet_id": 78,
-            "time_ns": 8857
+            "time_ns": 7595
           },
           {
             "packet_id": 69,
-            "time_ns": 9056
+            "time_ns": 7967
           },
           {
             "packet_id": 46,
-            "time_ns": 9196
+            "time_ns": 8107
           },
           {
             "packet_id": 72,
-            "time_ns": 9568
+            "time_ns": 8271
+          },
+          {
+            "packet_id": 72,
+            "time_ns": 8883
           },
           {
             "packet_id": 49,
-            "time_ns": 9708
+            "time_ns": 9023
           },
           {
             "packet_id": 75,
-            "time_ns": 10080
+            "time_ns": 9187
           },
           {
-            "packet_id": 78,
-            "time_ns": 10152
+            "packet_id": 75,
+            "time_ns": 9799
           },
           {
             "packet_id": 52,
-            "time_ns": 10220
+            "time_ns": 9939
+          },
+          {
+            "packet_id": 78,
+            "time_ns": 10103
+          },
+          {
+            "packet_id": 78,
+            "time_ns": 10715
           },
           {
             "packet_id": 55,
-            "time_ns": 10292
+            "time_ns": 10855
           },
           {
             "packet_id": 81,
-            "time_ns": 10384
+            "time_ns": 11019
           },
           {
             "packet_id": 81,
-            "time_ns": 10996
+            "time_ns": 11631
           },
           {
             "packet_id": 58,
-            "time_ns": 11136
+            "time_ns": 11771
           },
           {
             "packet_id": 84,
-            "time_ns": 11300
+            "time_ns": 11935
           },
           {
             "packet_id": 84,
-            "time_ns": 11912
+            "time_ns": 12547
           },
           {
             "packet_id": 61,
-            "time_ns": 12052
-          },
-          {
-            "packet_id": 87,
-            "time_ns": 12216
-          },
-          {
-            "packet_id": 87,
-            "time_ns": 12828
-          },
-          {
-            "packet_id": 64,
-            "time_ns": 12968
+            "time_ns": 12687
           }
         ],
         "arrivals": [
@@ -7735,6 +7670,11 @@
             "disposition": "feedback"
           },
           {
+            "packet_id": 57,
+            "time_ns": 5688,
+            "disposition": "admitted"
+          },
+          {
             "packet_id": 54,
             "time_ns": 5896,
             "disposition": "delivered"
@@ -7745,168 +7685,148 @@
             "disposition": "feedback"
           },
           {
-            "packet_id": 57,
+            "packet_id": 60,
             "time_ns": 6200,
             "disposition": "admitted"
           },
           {
+            "packet_id": 63,
+            "time_ns": 6264,
+            "disposition": "admitted"
+          },
+          {
             "packet_id": 57,
-            "time_ns": 6812,
+            "time_ns": 6408,
             "disposition": "delivered"
           },
           {
             "packet_id": 34,
-            "time_ns": 6952,
+            "time_ns": 6548,
             "disposition": "feedback"
           },
           {
-            "packet_id": 60,
-            "time_ns": 7116,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 63,
-            "time_ns": 7123,
+            "packet_id": 66,
+            "time_ns": 6664,
             "disposition": "admitted"
           },
           {
             "packet_id": 60,
-            "time_ns": 7728,
-            "disposition": "delivered"
-          },
-          {
-            "packet_id": 63,
-            "time_ns": 7779,
+            "time_ns": 6920,
             "disposition": "delivered"
           },
           {
             "packet_id": 37,
-            "time_ns": 7868,
+            "time_ns": 7060,
             "disposition": "feedback"
-          },
-          {
-            "packet_id": 40,
-            "time_ns": 7919,
-            "disposition": "feedback"
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 8032,
-            "disposition": "admitted"
           },
           {
             "packet_id": 69,
-            "time_ns": 8096,
+            "time_ns": 7224,
             "disposition": "admitted"
           },
           {
-            "packet_id": 72,
-            "time_ns": 8160,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 66,
-            "time_ns": 8644,
+            "packet_id": 63,
+            "time_ns": 7432,
             "disposition": "delivered"
           },
           {
-            "packet_id": 43,
-            "time_ns": 8784,
+            "packet_id": 66,
+            "time_ns": 7555,
+            "disposition": "delivered"
+          },
+          {
+            "packet_id": 40,
+            "time_ns": 7572,
             "disposition": "feedback"
           },
           {
-            "packet_id": 75,
-            "time_ns": 8948,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 78,
-            "time_ns": 8957,
-            "disposition": "admitted"
+            "packet_id": 43,
+            "time_ns": 7695,
+            "disposition": "feedback"
           },
           {
             "packet_id": 69,
-            "time_ns": 9156,
+            "time_ns": 8067,
             "disposition": "delivered"
           },
           {
             "packet_id": 46,
-            "time_ns": 9296,
+            "time_ns": 8207,
             "disposition": "feedback"
           },
           {
             "packet_id": 72,
-            "time_ns": 9668,
+            "time_ns": 8371,
+            "disposition": "admitted"
+          },
+          {
+            "packet_id": 72,
+            "time_ns": 8983,
             "disposition": "delivered"
           },
           {
             "packet_id": 49,
-            "time_ns": 9808,
+            "time_ns": 9123,
             "disposition": "feedback"
           },
           {
             "packet_id": 75,
-            "time_ns": 10180,
-            "disposition": "delivered"
+            "time_ns": 9287,
+            "disposition": "admitted"
           },
           {
-            "packet_id": 78,
-            "time_ns": 10252,
+            "packet_id": 75,
+            "time_ns": 9899,
             "disposition": "delivered"
           },
           {
             "packet_id": 52,
-            "time_ns": 10320,
+            "time_ns": 10039,
             "disposition": "feedback"
           },
           {
+            "packet_id": 78,
+            "time_ns": 10203,
+            "disposition": "admitted"
+          },
+          {
+            "packet_id": 78,
+            "time_ns": 10815,
+            "disposition": "delivered"
+          },
+          {
             "packet_id": 55,
-            "time_ns": 10392,
+            "time_ns": 10955,
             "disposition": "feedback"
           },
           {
             "packet_id": 81,
-            "time_ns": 10484,
+            "time_ns": 11119,
             "disposition": "admitted"
           },
           {
             "packet_id": 81,
-            "time_ns": 11096,
+            "time_ns": 11731,
             "disposition": "delivered"
           },
           {
             "packet_id": 58,
-            "time_ns": 11236,
+            "time_ns": 11871,
             "disposition": "feedback"
           },
           {
             "packet_id": 84,
-            "time_ns": 11400,
+            "time_ns": 12035,
             "disposition": "admitted"
           },
           {
             "packet_id": 84,
-            "time_ns": 12012,
+            "time_ns": 12647,
             "disposition": "delivered"
           },
           {
             "packet_id": 61,
-            "time_ns": 12152,
-            "disposition": "feedback"
-          },
-          {
-            "packet_id": 87,
-            "time_ns": 12316,
-            "disposition": "admitted"
-          },
-          {
-            "packet_id": 87,
-            "time_ns": 12928,
-            "disposition": "delivered"
-          },
-          {
-            "packet_id": 64,
-            "time_ns": 13068,
+            "time_ns": 12787,
             "disposition": "feedback"
           }
         ],
@@ -8226,19 +8146,19 @@
               "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 4659,
+              "cwnd_bytes": 6195,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 3,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 9100000000,
+              "cwnd_scaled": 12100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             }
           },
           {
@@ -8251,34 +8171,34 @@
               "recovery_high_sequence": 9216
             },
             "before": {
-              "cwnd_bytes": 4659,
+              "cwnd_bytes": 6195,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 3,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 9100000000,
+              "cwnd_scaled": 12100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5171,
+              "cwnd_bytes": 6707,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 4,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 10100000000,
+              "cwnd_scaled": 13100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             }
           },
           {
@@ -8291,34 +8211,34 @@
               "recovery_high_sequence": 9216
             },
             "before": {
-              "cwnd_bytes": 5171,
+              "cwnd_bytes": 6707,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 4,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 10100000000,
+              "cwnd_scaled": 13100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7219,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 5,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 14100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             }
           },
           {
@@ -8329,370 +8249,330 @@
               "kind": "new_ack",
               "acknowledged_bytes": 512,
               "rtt_sample_ns": 1536,
-              "flight_size_bytes": 6656,
+              "flight_size_bytes": 7168,
               "acknowledgment": 3072
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7219,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 5,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 14100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1480,
-              "k_ns": 2136329340
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7219,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 14100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1487,
-              "k_ns": 2136329340
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 6952,
+            "time_ns": 6548,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "duplicate_ack",
+              "flight_size_bytes": 7168,
+              "recovery_high_sequence": 10240
+            },
+            "before": {
+              "cwnd_bytes": 7219,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 14100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1487,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 7731,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 1,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 15100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1487,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 7060,
             "node_id": 0,
             "flow_id": 0,
             "input": {
               "kind": "new_ack",
               "acknowledged_bytes": 512,
-              "rtt_sample_ns": 916,
-              "flight_size_bytes": 6144,
+              "rtt_sample_ns": 1024,
+              "flight_size_bytes": 7291,
               "acknowledgment": 3584
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7731,
               "ssthresh_bytes": 4659,
               "phase": 2,
-              "duplicate_acks": 0,
+              "duplicate_acks": 1,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 15100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
+              "epoch_start_ns": null,
               "srtt_ns": 1487,
-              "k_ns": 2136329340
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7731,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 15100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1415,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 7868,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "new_ack",
-              "acknowledged_bytes": 1024,
-              "rtt_sample_ns": 916,
-              "flight_size_bytes": 5683,
-              "acknowledgment": 4608
-            },
-            "before": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1415,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1352,
-              "k_ns": 2136329340
-            }
-          },
-          {
-            "time_ns": 7919,
+            "time_ns": 7572,
             "node_id": 0,
             "flow_id": 0,
             "input": {
               "kind": "duplicate_ack",
-              "flight_size_bytes": 5683,
-              "recovery_high_sequence": 10291
-            },
-            "before": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1352,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1352,
-              "k_ns": 2136329340
-            }
-          },
-          {
-            "time_ns": 8784,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "new_ack",
-              "acknowledged_bytes": 1024,
-              "rtt_sample_ns": 916,
-              "flight_size_bytes": 5683,
-              "acknowledgment": 5632
-            },
-            "before": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1352,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 0,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
-            }
-          },
-          {
-            "time_ns": 9296,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "duplicate_ack",
-              "flight_size_bytes": 4731,
+              "flight_size_bytes": 6779,
               "recovery_high_sequence": 10363
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7731,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 15100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 8243,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 1,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 16100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 9808,
+            "time_ns": 7695,
             "node_id": 0,
             "flow_id": 0,
             "input": {
               "kind": "duplicate_ack",
-              "flight_size_bytes": 4731,
+              "flight_size_bytes": 6779,
               "recovery_high_sequence": 10363
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 8243,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 1,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 16100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 8755,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 2,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 17100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 10320,
+            "time_ns": 8207,
             "node_id": 0,
             "flow_id": 0,
             "input": {
               "kind": "new_ack",
               "acknowledged_bytes": 1024,
-              "rtt_sample_ns": 1536,
+              "rtt_sample_ns": 1147,
+              "flight_size_bytes": 6779,
+              "acknowledgment": 4608
+            },
+            "before": {
+              "cwnd_bytes": 8755,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 2,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 17100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1429,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 8243,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 16100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1393,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 9123,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "new_ack",
+              "acknowledged_bytes": 1024,
+              "rtt_sample_ns": 916,
+              "flight_size_bytes": 5755,
+              "acknowledgment": 5632
+            },
+            "before": {
+              "cwnd_bytes": 8243,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 16100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1393,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 7731,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 15100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1333,
+              "k_ns": 0
+            }
+          },
+          {
+            "time_ns": 10039,
+            "node_id": 0,
+            "flow_id": 0,
+            "input": {
+              "kind": "new_ack",
+              "acknowledged_bytes": 1024,
+              "rtt_sample_ns": 916,
               "flight_size_bytes": 4731,
               "acknowledgment": 6656
             },
             "before": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 2,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1297,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7731,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 15100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1326,
-              "k_ns": 2136329340
-            }
-          },
-          {
-            "time_ns": 10392,
-            "node_id": 0,
-            "flow_id": 0,
-            "input": {
-              "kind": "duplicate_ack",
-              "flight_size_bytes": 3707,
-              "recovery_high_sequence": 10363
+              "epoch_start_ns": null,
+              "srtt_ns": 1333,
+              "k_ns": 0
             },
-            "before": {
-              "cwnd_bytes": 5683,
+            "after": {
+              "cwnd_bytes": 7219,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 14100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1326,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1326,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1280,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 11236,
+            "time_ns": 10955,
             "node_id": 0,
             "flow_id": 0,
             "input": {
@@ -8703,38 +8583,38 @@
               "acknowledgment": 7680
             },
             "before": {
-              "cwnd_bytes": 5683,
-              "ssthresh_bytes": 4659,
-              "phase": 2,
-              "duplicate_acks": 1,
-              "recovery_high_sequence": 9216,
-              "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
-              "ssthresh_scaled": 9100000000,
-              "w_max_scaled": 13000000000,
-              "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1326,
-              "k_ns": 2136329340
-            },
-            "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 7219,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 14100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1274,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1280,
+              "k_ns": 0
+            },
+            "after": {
+              "cwnd_bytes": 6707,
+              "ssthresh_bytes": 4659,
+              "phase": 2,
+              "duplicate_acks": 0,
+              "recovery_high_sequence": 9216,
+              "ca_credit": 0,
+              "cwnd_scaled": 13100000000,
+              "ssthresh_scaled": 9100000000,
+              "w_max_scaled": 13000000000,
+              "w_last_max_scaled": 13000000000,
+              "epoch_start_ns": null,
+              "srtt_ns": 1234,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 12152,
+            "time_ns": 11871,
             "node_id": 0,
             "flow_id": 0,
             "input": {
@@ -8745,38 +8625,38 @@
               "acknowledgment": 8704
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 6707,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 13100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1274,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1234,
+              "k_ns": 0
             },
             "after": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 6195,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 12100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1229,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1194,
+              "k_ns": 0
             }
           },
           {
-            "time_ns": 13068,
+            "time_ns": 12787,
             "node_id": 0,
             "flow_id": 0,
             "input": {
@@ -8787,19 +8667,19 @@
               "acknowledgment": 10363
             },
             "before": {
-              "cwnd_bytes": 5683,
+              "cwnd_bytes": 6195,
               "ssthresh_bytes": 4659,
               "phase": 2,
               "duplicate_acks": 0,
               "recovery_high_sequence": 9216,
               "ca_credit": 0,
-              "cwnd_scaled": 11100000000,
+              "cwnd_scaled": 12100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1229,
-              "k_ns": 2136329340
+              "epoch_start_ns": null,
+              "srtt_ns": 1194,
+              "k_ns": 0
             },
             "after": {
               "cwnd_bytes": 4659,
@@ -8807,22 +8687,22 @@
               "phase": 1,
               "duplicate_acks": 0,
               "recovery_high_sequence": 0,
-              "ca_credit": 0,
+              "ca_credit": 9100000000,
               "cwnd_scaled": 9100000000,
               "ssthresh_scaled": 9100000000,
               "w_max_scaled": 13000000000,
               "w_last_max_scaled": 13000000000,
-              "epoch_start_ns": 4500,
-              "srtt_ns": 1189,
+              "epoch_start_ns": 12787,
+              "srtt_ns": 1159,
               "k_ns": 2136329340
             }
           }
         ],
         "highest_ack": 10363,
         "bytes_in_flight": 0,
-        "received_data_packets": 22,
+        "received_data_packets": 21,
         "received_data_bytes": 10363,
-        "feedback_packets": 22,
+        "feedback_packets": 21,
         "dropped_packets": 8,
         "pending_events": 0,
         "resident_packets": 0

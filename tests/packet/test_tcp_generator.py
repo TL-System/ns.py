@@ -3,10 +3,12 @@ import pytest
 simpy = pytest.importorskip("simpy")
 
 from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
 from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from ns.utils.schedule import seconds
 
 
 class CaptureSink:
@@ -172,9 +174,11 @@ def test_reno_short_final_ack_grows_only_by_delivered_bytes():
     assert sender.timer.stopped
 
 
-def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
+def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler() -> None:
     class RecordingReno(TCPReno):
-        def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
+        def ack_received_bytes(
+            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+        ) -> None:
             observations.append((acknowledged_bytes, rtt, self.flight_size))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
 
@@ -188,10 +192,10 @@ def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
     receiver.out = sender
     env.run(until=0.1)
     # Two out-of-order segments produce two duplicate ACKs; filling the gap
-    # then ACKs three segments together, so Karn supplies no fresh RTT sample.
+    # then ACKs three segments together and echoes the first attempt at t=0.
     for index in (1, 2, 0):
         receiver.put(captured.packets[index])
-    assert observations == [(3000, None, 3000)]
+    assert observations == [(3000, 0.1, 3000)]
     assert cc.cwnd == 4000
     assert sender.last_ack == receiver.bytes_delivered == 3000
     assert sender.segment_state == {}
@@ -199,9 +203,11 @@ def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
     assert sender.timer.stopped
 
 
-def test_reno_ack_bridge_preserves_measured_zero_rtt():
+def test_reno_ack_bridge_floors_zero_rtt_at_one_nanosecond() -> None:
     class RecordingReno(TCPReno):
-        def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
+        def ack_received_bytes(
+            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+        ) -> None:
             observations.append((acknowledged_bytes, rtt))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
 
@@ -213,8 +219,8 @@ def test_reno_ack_bridge_preserves_measured_zero_rtt():
     sender.out = receiver
     receiver.out = sender
     env.run(until=0.1)
-    assert observations == [(123, 0)]
-    assert sender._rtt_initialized
+    assert observations == [(123, seconds(1))]
+    assert sender.smoothed_rtt == seconds(1)
 
 
 @pytest.mark.parametrize("loss", ["timeout", "duplicate_acks"])
@@ -248,7 +254,7 @@ def test_reno_recovery_ack_transitions_have_no_extra_window_growth():
         sender.put(make_ack(0))
     assert cc.cwnd == 9000
     sender.put(make_ack(2000))
-    assert cc.cwnd == 6000  # partial ACK: threshold plus one replacement segment
+    assert cc.cwnd == 8000  # 9000 minus 2000 ACKed bytes plus one MSS
     env.run(until=0.11)
     assert captured.packets[-1].packet_id == 2000
     sender.put(make_ack(10000))
@@ -271,3 +277,89 @@ def test_first_two_duplicate_acks_do_not_leave_unused_controller_context():
     # must therefore use its documented window fallback, not unused flight.
     cc.timer_expired()
     assert cc.ssthresh == 15000
+
+
+@pytest.mark.parametrize(
+    "size, first_window", [(2500, [1000]), (1750, [1000]), (1250, [1000, 250])]
+)
+def test_cubic_saves_credit_for_a_whole_segment_or_tail(
+    size: int, first_window: list[int],
+) -> None:
+    env = simpy.Environment()
+    cc = TCPCubic(mss=1000, cwnd=1500)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=size), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    assert [p.size for p in attempts.packets] == first_window
+    sender.put(make_ack(1000))
+    assert sender.next_seq == size
+    assert [p.size for p in attempts.packets][:-1] == [1000] * (size // 1000)
+
+
+def test_cubic_coalesces_small_writes_to_a_segment_then_sends_the_tail() -> None:
+    env = simpy.Environment()
+    flow = Flow(1, "a", "b", size=1100, arrival_dist=lambda: 0.1,
+                size_dist=lambda: 400)
+    sender = TCPPacketGenerator(env, flow, TCPCubic(mss=1000, cwnd=1500))
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=sender.action)
+    assert [(p.time, p.size) for p in attempts.packets] == [(0.3, 1000), (0.3, 100)]
+
+
+def test_reno_can_use_a_fraction_of_a_segment_immediately() -> None:
+    env = simpy.Environment()
+    cc = TCPReno(mss=1000, cwnd=1500)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=2500), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    assert [p.size for p in attempts.packets] == [1000, 500]
+    sender.put(make_ack(1000))
+    assert [p.size for p in attempts.packets] == [1000, 500, 1000]
+
+
+def test_cubic_custom_mss_can_start_with_the_default_window() -> None:
+    env = simpy.Environment()
+    cc = TCPCubic(mss=1460)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=2000), cc)
+    receiver = TCPSink(env)
+    sender.out, receiver.out = receiver, sender
+    env.run()
+    assert receiver.packet_sizes[1] == [1460, 540]
+    assert sender.last_ack == 2000
+
+
+def test_tcp_floors_each_rtt_estimator_update_in_nanoseconds() -> None:
+    env = simpy.Environment()
+    sender, _ = make_sender(env, 1024)
+    env.run(until=seconds(500_000_001))
+    sender.put(make_ack(512))
+    assert sender.rtt_var == seconds(250_000_000)
+    assert sender.rto == seconds(1_500_000_001)
+    env.run(until=0.7)
+    sender.put(make_ack(1024))
+    # Deviation uses the old SRTT. Both integer averages lose a fraction.
+    assert sender.smoothed_rtt == seconds(525_000_000)
+    assert sender.rtt_var == seconds(237_499_999)
+    assert sender.rto == seconds(1_474_999_996)
+
+
+@pytest.mark.parametrize("controller", [TCPReno, TCPCubic])
+def test_recovery_retries_first_and_sends_at_most_one_new_segment(
+    controller: type[TCPReno | TCPCubic],
+) -> None:
+    env = simpy.Environment()
+    cc = controller(mss=100, cwnd=400)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=1000), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    for _ in range(3):
+        sender.put(make_ack(0))
+    assert [p.packet_id for p in attempts.packets] == [0, 100, 200, 300, 0]
+    sender.put(make_ack(0))
+    assert [p.packet_id for p in attempts.packets[5:]] == [400]
+    sender.put(make_ack(100))
+    assert [p.packet_id for p in attempts.packets[6:]] == [100, 500]

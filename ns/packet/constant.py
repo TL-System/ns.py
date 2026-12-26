@@ -69,6 +69,7 @@ class ConstantSource:
                 self.env.now, self.packet_size, packet_id,
                 src=self.host.origin.number, dst=self.dst, flow_id=self.flow_id,
             )
+            packet.uid = packet_id
             self.packets_sent += 1
             self.sent_size += self.packet_size
             # Reserve the next packet before the card can request service.

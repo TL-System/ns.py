@@ -8,6 +8,7 @@ from ns.packet.bbr_generator import BBRPacketGenerator
 from ns.packet.packet import Packet
 from ns.packet.tcp_sink import TCPSink
 from tests.packet.test_bbr_generator import CaptureSink, DummyCC
+from tests.packet.test_tcp_events import retry_with_feedback
 
 
 def sender_for(*, size=1024, mss=512, cwnd=4096, pacing=0, finish=10,
@@ -59,8 +60,10 @@ def test_partial_ack_frees_exact_bytes_and_retransmits_suffix():
     env, sender, capture = sender_for(size=512)
     env.run(until=0.01)
     original = capture.packets[0]
+    assert not sender.segment_state[0].partial_acked
     sender.put(ack(123))
     assert sender.packet_in_flight == 389
+    assert sender.segment_state[123].partial_acked
     assert sender.congestion_control.C.delivered == 123
     sender.timeout_callback()
     retransmitted = capture.packets[-1]
@@ -158,13 +161,13 @@ def test_exclusive_deadline_is_rechecked_after_pacing_and_cwnd_waits():
     env.run(until=1.01)
     assert [p.packet_id for p in capture.packets if p.time == 0] == [0, 0]
     assert sender.next_seq == 512
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     sender.put(ack(512))
     assert sender.timer is None
 
     env, sender, capture = sender_for(size=1024, cwnd=512, finish=0.2)
     env.run(until=0.21)
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     sender.put(ack(512))
     env.run(until=0.3)
     assert sender.next_seq == 512
@@ -312,11 +315,12 @@ def test_subbyte_window_waits_and_deadline_ends_the_process():
     env.run(until=0.11)
     assert capture.packets == []
     assert sender.next_seq == 0
-    assert not sender.action.is_alive
+    assert sender.action.triggered
 
 
 def test_synchronous_burst_loss_recovery_drains_without_recursive_ack_stack():
     from collections import Counter
+
     from ns.flow.bbr import BBR
 
     env = simpy.Environment()
@@ -352,10 +356,7 @@ def test_synchronous_burst_loss_recovery_drains_without_recursive_ack_stack():
 def test_ack_can_retire_a_deferred_recovery_attempt_before_forwarding():
     env, sender, capture = sender_for(size=2048)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(512))
-    sender.put(ack(2048))
+    retry_with_feedback(sender, 512, 2048)
     env.run(until=0.02)
     assert [packet.packet_id for packet in capture.packets] == [0, 512, 1024, 1536, 0]
     assert sender.timer is None
@@ -365,10 +366,7 @@ def test_ack_can_retire_a_deferred_recovery_attempt_before_forwarding():
 def test_partial_ack_replaces_pending_recovery_with_only_its_remaining_suffix():
     env, sender, capture = sender_for(size=2048)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(512))
-    sender.put(ack(600))
+    retry_with_feedback(sender, 512, 600)
     env.run(until=0.02)
     assert [(packet.packet_id, packet.size) for packet in capture.packets[-2:]] == [
         (0, 512), (600, 424),
@@ -380,10 +378,7 @@ def test_partial_ack_replaces_pending_recovery_with_only_its_remaining_suffix():
 def test_timeout_supersedes_a_pending_partial_recovery_attempt():
     env, sender, capture = sender_for(size=2048)
     env.run(until=0.01)
-    for _ in range(3):
-        sender.put(ack(0))
-    sender.put(ack(512))
-    sender.timeout_callback()
+    retry_with_feedback(sender, 512, None)
     env.run(until=0.02)
     assert [packet.packet_id for packet in capture.packets] == [
         0, 512, 1024, 1536, 0, 512,
@@ -420,3 +415,16 @@ def test_zero_rtt_ack_learns_rto_floor_before_next_segment_loss():
     assert sender.timer is None
     env.run(until=5)
     assert len(attempts) == 3
+
+
+def test_recovery_limits_fresh_data_even_with_unpaced_credit() -> None:
+    env, sender, capture = sender_for(size=1200, mss=100, cwnd=400)
+    env.run(until=0.1)
+    for _ in range(3):
+        sender.put(ack(0))
+    assert [p.packet_id for p in capture.packets] == [0, 100, 200, 300, 0]
+    sender.congestion_control.cwnd = 900
+    sender.put(ack(0))
+    assert [p.packet_id for p in capture.packets[5:]] == [400]
+    sender.put(ack(200))
+    assert [p.packet_id for p in capture.packets[6:]] == [200, 500]

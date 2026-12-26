@@ -145,7 +145,7 @@ def test_data_loss_retransmits_gap_after_new_data_deadline(sender_type):
     assert retransmission is not original
     assert original.time == retransmission.time == 0
     assert sender.congestion_control.events.count("timeout") == 1
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 601)
 
 
@@ -164,7 +164,12 @@ def test_ack_loss_repeats_physical_delivery_but_not_application_bytes(sender_typ
     assert receiver.packets_received[7] == 2
     assert receiver.bytes_received[7] == 246
     assert receiver.waits[7] == pytest.approx([0.01, 1.01])
-    assert sender.rto == 2  # Karn: the retransmitted ACK supplies no RTT sample.
+    if isinstance(sender, TCPPacketGenerator):
+        # The receiver echoes the retry at t=1, independently of packet.time.
+        assert sender.last_rtt_sample == 0.02
+        assert sender.rto == 1
+    else:
+        assert sender.rto == 2  # BBR still applies Karn's rule.
     assert_drained(env, sender, receiver, data, 123)
 
 
@@ -226,7 +231,7 @@ def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data(sender_
     sender.out = data
     receiver.out = feedback
     env.run(until=0.6)
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert sender.next_seq == 300
     assert receiver.bytes_delivered == 0
     env.run(until=1.1)
@@ -245,7 +250,7 @@ def test_ack_at_exclusive_finish_cannot_release_new_application_bytes(sender_typ
     env.run(until=0.6)
     assert [p.packet_id for _, p in data.attempts] == [0]
     assert sender.last_ack == 300
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 300)
 
 
@@ -262,5 +267,22 @@ def test_application_arrival_at_exclusive_finish_sends_no_data(sender_type):
     receiver.out = sender
     env.run(until=0.6)
     assert data.attempts == []
-    assert not sender.action.is_alive
+    assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 0)
+
+
+def test_one_timeout_repairs_three_losses_in_a_window(
+    sender_type: type[TCPPacketGenerator | BBRPacketGenerator],
+) -> None:
+    env, sender, receiver = connection(sender_type, size=900, cwnd=900)
+    data = ExplicitPath(env, receiver, lambda _, i: () if i < 3 else (0.01,))
+    sender.out = data
+    receiver.out = ExplicitPath(env, sender, lambda *_: (0.01,))
+    env.run(until=1.07)
+    # At t=1 retry byte 0. Each subsequent ACK below 900 exposes another
+    # hole one RTT later, even though the new-data deadline has passed.
+    assert [(t, p.packet_id) for t, p in data.attempts] == [
+        (0, 0), (0, 300), (0, 600), (1, 0), (1.02, 300), (1.04, 600)
+    ]
+    assert sender.congestion_control.events.count("timeout") == 1
+    assert_drained(env, sender, receiver, data, 900)

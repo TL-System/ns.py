@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 import simpy
 
@@ -114,3 +115,15 @@ def test_zero_byte_draw_is_a_packet_and_does_not_spend_the_byte_budget():
     env.run()
     assert [(p.time, p.size) for p in sink.packets] == [(0, 0), (1, 10)]
     assert (source.packets_sent, source.sent_size) == (2, 10)
+
+
+def test_numpy_packet_sizes_do_not_overflow_or_truncate_a_fractional_tail() -> None:
+    env = simpy.Environment()
+    draw = np.array([123], dtype=np.int64)
+    source = DistPacketGenerator(env, "a", lambda: 1, lambda: draw[0], size=123.5)
+    source.out = sink = Collector()
+    env.run()
+    first, tail = sink.packets
+    assert type(first.size) is int
+    assert first.size * 10**17 == 123 * 10**17
+    assert tail.size == 0.5

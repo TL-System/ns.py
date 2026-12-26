@@ -54,12 +54,13 @@ serves class 0 first.
 
 ## Current Days CPU TCP fixtures
 
-`days_tcp.rs` builds seven small Reno/CUBIC TCP flows, runs the actual public CPU
-observation API with two workers and Full observations, and records packet
-headers, departures, delivery/drop/feedback records, and controller before/after
-transitions. Complete Scalar-result equality is a secondary check. The same
-wrapper, pinned revision checks, temporary build, retained lock, and provenance
-hashes apply:
+The TCP cases use Days `fa99eb32e57762c635f57904a269093d93f4fcbf`.
+[`days_tcp.rs`](days_tcp.rs) sets the initial controller state directly so
+each case retains its own initial window and threshold. It runs the public
+CPU observation API with two workers and full observations, then checks the
+whole result and the TCP transition CSV against the scalar engine. The
+wrapper checks the TCP revision and builds in a temporary directory with the
+retained lockfile.
 
 ```sh
 uv run --locked python tests/reference/regenerate_days_fifo.py \
@@ -67,32 +68,17 @@ uv run --locked python tests/reference/regenerate_days_fifo.py \
 uv run --locked pytest -q tests/flow/test_days_tcp_reference.py
 ```
 
-The direct-host cases use MSS 512 bytes, 40-byte immediate ACKs, 8 Gbit/s in
-both directions, 100 ns propagation per direction, a 6267-byte transfer with a
-123-byte tail, and the controllers' Days initial windows: Reno 1024 bytes and
-CUBIC 512 bytes. Two cases explicitly lower the initial threshold to 2048 bytes
-to reach congestion avoidance in a small flow. Python compares all four cases'
-exact data sequence/size decisions, cumulative ACKs/counts, and link-local
-departure/delivery times. Integer-nanosecond serialization permits a one-
-femtosecond floating-point tolerance. Global ordering across links is irrelevant.
+The four direct cases send 6,267 bytes with a 512-byte MSS, a 123-byte tail,
+40-byte immediate ACKs, 8 Gbit/s links and 100 ns propagation per direction.
+Reno starts with 1,024 bytes and CUBIC with 512. Two cases set a 2,048-byte
+threshold to exercise avoidance. Two loss cases start at 4,096 bytes and
+feed a 64 Gbit/s source into an 8 Gbit/s bottleneck with four waiting slots.
+The shorter Reno timeout case starts at 1,024 bytes with one waiting slot.
 
-Three CPU bottleneck cases generate real queue drops and retransmissions.
-Reno/CUBIC fast recovery use initial windows of 4096 bytes, a 64 Gbit/s source,
-and an 8 Gbit/s FIFO bottleneck with four waiting slots; a smaller Reno transfer
-with its ordinary 1024-byte window and one waiting slot produces timeouts.
-These cases supply actual CPU feedback to Python controller hooks; they are
-controller comparisons, not claims of identical end-to-end loss timing.
-
-Reno windows, thresholds, avoidance credit, and recovery decisions compare
-exactly. CUBIC compares floating segment windows with Days nanosegments and
-bounds RTT EWMA flooring by less than 8 ns. The observed short no-loss avoidance
-curve permits an analytic window bound below 5.12 bytes; recovery window changes
-have only lattice/float error. No identity or recovery decision tolerance applies.
-A separate counterexample test intentionally omits fresh recovery RTT samples,
-as Python transport does under conservative Karn handling, and requires the
-CUBIC state comparison to fail. The explicit CPU sample replay does not erase
-that transport difference. The [TCP fixture](days_tcp.json) records each case
-and the regeneration command. The
-[comparison tests](../flow/test_days_tcp_reference.py) derive the rounding
-limits and reject a changed packet identity, a departure shifted by 1 ns,
-or a window changed by one MSS.
+The [comparison tests](../flow/test_days_tcp_reference.py) replay the
+[recorded feedback](days_tcp.json) through a sender and compare the state
+before and after each transition. All times are integer nanoseconds and
+CUBIC windows use one billion units per segment. The tests also simulate
+all seven paths and compare data sequences, sizes, cumulative ACKs,
+departures and deliveries exactly. A change of one nanosecond or one
+scaled CUBIC unit fails the comparison.
