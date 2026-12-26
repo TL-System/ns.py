@@ -72,7 +72,7 @@ class Config:
                 return values
             try:
                 fields = sorted(values)
-                namedtuple_type = namedtuple("Config", fields)  # ty: ignore[mismatched-type-name]
+                namedtuple_type = namedtuple("Config", fields)
                 return namedtuple_type(*(values[field] for field in fields))
             except (TypeError, ValueError):
                 return values
