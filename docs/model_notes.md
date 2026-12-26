@@ -175,10 +175,13 @@ On a scheduled output, `PortMonitor` on these counters includes service even
 with its default settings. For example, with one packet waiting and one in
 service, the monitors report one waiting and two resident packets.
 
-To watch every arrival on a scheduled output, set `egress_ports[i].out` to
-a tap whose `put(packet)` forwards to `ports[i].put(packet)`.
-A [second scheduler](../examples/two_level_drr.py) placed there holds packets
-outside `buffer_size` until it forwards them to `ports[i]`.
+A switch output can be extended in the same way, and `buffer_size` then covers
+all its stages. To add a scheduler before the one in the switch, give it both
+flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. To add one
+after it, set `ports[i].zero_downstream_buffer = True` and `ports[i].out` to a
+scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
+to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must
+forward `upstream_update` and `upstream_store` with the packet.
 
 ## Marking and link control
 
