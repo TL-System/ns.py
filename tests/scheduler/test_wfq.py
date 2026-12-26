@@ -172,12 +172,16 @@ def test_virtual_clock_counts_a_class_until_its_fluid_finish() -> None:
     assert_departures(sink, [0, 2, 4, 3, 1], [10, 23, 33, 47, 147])
 
 
-def test_virtual_clock_uses_weights_before_activating_an_arriving_class() -> None:
-    env, server, sink = make_server([1, 3, 2, 5])
+@pytest.mark.parametrize("probe", [False, True])
+def test_virtual_clock_uses_weights_before_activating_an_arriving_class(
+    probe: bool,
+) -> None:
+    env, server, sink = make_server([1, 3, 2, 5] if probe else [1, 3, 2])
     server.put(packet(0, 0, 4))
     server.put(packet(1, 1, 30))
     arrive(env, server, 2, packet(2, 2))
-    arrive(env, server, 4, packet(3, 3))
+    if probe:
+        arrive(env, server, 4, packet(3, 3))
 
     env.run(until=2.5)
 
@@ -187,7 +191,10 @@ def test_virtual_clock_uses_weights_before_activating_an_arriving_class() -> Non
     assert server.size(1) == server.size(2) == 1
     assert server.total_packets() == 2
     env.run()
-    assert_departures(sink, [0, 2, 3, 1], [4, 5, 6, 36])
+    if probe:
+        assert_departures(sink, [0, 2, 3, 1], [4, 5, 6, 36])
+    else:
+        assert_departures(sink, [0, 2, 1], [4, 5, 35])
 
 
 def test_arrival_at_completion_joins_next_selection():
