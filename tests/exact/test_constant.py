@@ -25,11 +25,9 @@ def test_ticks_do_not_drift_and_the_last_packet_is_full() -> None:
 def test_first_ids_in_flow_order_then_next_id_at_emission() -> None:
     env = simpy.Environment()
     host = Host(env, rate=8e9, origin=Origin(1), process_count=4)
-    late = ConstantSource(
-        host, 100, seconds(1), flow_id=0, size=100, initial_delay=seconds(5)
-    )
-    early = ConstantSource(host, 100, seconds(5), flow_id=1, size=200)
-    assert host.senders == {0: late, 1: early}
+    ConstantSource(host, 100, seconds(1), flow_id=0, size=100, initial_delay=seconds(5))
+    ConstantSource(host, 100, seconds(5), flow_id=1, size=200)
+    assert not host.senders  # Constant sources receive no feedback.
     packets: list[Packet] = []
 
     class Link:

@@ -49,7 +49,6 @@ class ConstantSource:
         self.packets_sent = 0
         self.sent_size = 0
         self.out: Any = host.tx
-        host.senders[flow_id] = self
         self._next = self._schedule(to_ns(self.env.now) + to_ns(initial_delay))
         self.action = self.env.process(self.run())
 
