@@ -6,6 +6,7 @@ import simpy
 from ns.packet.packet import Packet
 from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.virtual_clock import VirtualClockServer
+from ns.utils.retained_store import remove_packet
 
 
 class CaptureSink:
@@ -191,7 +192,7 @@ def test_queue_counts_exclude_local_service_and_downstream_retention(
     assert server.packets_received == 2
     assert server.packets_dropped == 0
     if zero_downstream_buffer:
-        assert [entry[2] for entry in server.store.items] == [first, waiting]
+        assert server.out.handoffs[0][2].items == [first, waiting]
 
 
 def test_monitor_adds_current_packet_once_to_waiting_telemetry():
@@ -258,8 +259,8 @@ def test_upstream_callback_is_released_at_completion_or_downstream_pull(
         assert upstream.items == [item]
         forwarded, update, store = server.out.handoffs[0]
         assert forwarded is item
-        assert store is server.store
-        assert store.get().value is item
+        assert store.items == [item]
+        assert remove_packet(store, item) is item
         update(item)
         assert released == [(2, None)]
     else:
@@ -282,5 +283,5 @@ def test_unknown_class_is_rejected_without_partial_admission():
     env.run()
     assert server.packets_received == 0
     assert list(server.all_flows()) == []
-    assert server.flow_queue_count == {"a": 0}
-    assert server.store.items == []
+    assert server.size("a") == server.byte_size("a") == 0
+    assert server.total_packets() == 0 and not server.out.received

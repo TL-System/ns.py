@@ -310,7 +310,7 @@ def test_virtual_clock_zero_downstream_buffer_propagates_callbacks():
 
     record = sink.observed[0]
     assert record["upstream_update"] == server.update
-    assert record["upstream_store"] == server.store
+    assert record["upstream_store"].items == [record["packet"]]
 
 
 def test_server_monitor_counts_queue_and_service_packets():

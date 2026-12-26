@@ -1,11 +1,15 @@
 """Observable strict-priority service, queue accounting, and buffer ownership."""
 
+from collections.abc import Generator
+from math import inf
+
 import pytest
 import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.sp import SPServer
+from ns.utils.retained_store import remove_packet
 
 
 class CaptureSink:
@@ -120,7 +124,8 @@ def test_class_queues_exclude_service_and_retained_downstream_packets(
     assert server.size("silver") == server.byte_size("silver") == 0
     assert server.total_packets() == 0
     if zero_downstream_buffer:
-        assert server.stores[7].items == [first, second, third]
+        assert server.out.handoffs[0][2].items == [first, second]
+        assert server.out.handoffs[2][2].items == [third]
 
 
 def test_monitor_adds_service_once_and_counts_flow_queue_separately():
@@ -192,7 +197,7 @@ def test_downstream_release_propagates_only_when_the_packet_is_pulled():
     assert upstream.items == [low, high]
     assert server.out.received == [(1, high), (2, low)]
     for item, update, store in server.out.handoffs:
-        assert store.get().value is item
+        assert remove_packet(store, item) is item
         update(item)
     assert released == [high, low]
     assert not upstream.items
@@ -213,25 +218,26 @@ def test_idle_wakeup_does_not_leave_eligible_packets_without_service():
     assert server.out.received == [(1, first), (3, high), (4, low)]
 
 
-def test_wakeup_storage_stays_bounded_when_arrivals_overlap_each_service():
+def test_arrivals_during_service_do_not_schedule_extra_wakeups() -> None:
     env = simpy.Environment()
     server = server_with_sink(env, [1])
     packets = [packet(i) for i in range(5)]
     server.put(packets[0])
-    token_counts = []
+    next_events = []
 
-    def arrivals():
+    def arrivals() -> Generator[simpy.Event, None, None]:
+        """Inject one packet halfway through each transmission."""
         yield env.timeout(0.5)
         for item in packets[1:]:
             server.put(item)
-            token_counts.append(len(server.packets_available.items))
+            next_events.append(env.peek())
             yield env.timeout(1)
 
     env.process(arrivals())
     env.run()
     assert server.out.received == [(i + 1, item) for i, item in enumerate(packets)]
-    assert max(token_counts) <= 1
-    assert not server.packets_available.items
+    assert next_events == [1, 2, 3, 4]
+    assert env.peek() == inf
 
 
 def test_synchronous_downstream_observes_completed_service_state():
