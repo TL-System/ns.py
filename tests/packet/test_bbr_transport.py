@@ -271,7 +271,7 @@ def test_start_time_is_absolute_even_when_environment_starts_later():
 
 
 @pytest.mark.parametrize("ack_first", [False, True])
-def test_ack_timeout_same_timestamp_follows_simpy_insertion_order(ack_first):
+def test_ack_at_deadline_cancels_timeout_in_either_scheduling_order(ack_first):
     env, sender, capture = sender_for(size=512)
 
     def acknowledge():
@@ -288,7 +288,7 @@ def test_ack_timeout_same_timestamp_follows_simpy_insertion_order(ack_first):
             sender.put(ack(512))
         env.process(acknowledge_later())
     env.run(until=1.01)
-    assert len(capture.packets) == (1 if ack_first else 2)
+    assert len(capture.packets) == 1
     assert sender.last_ack == 512
     assert sender.timer is None
 

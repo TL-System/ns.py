@@ -320,7 +320,7 @@ def test_feedback_context_uses_outstanding_bytes_before_ack():
 
 
 @pytest.mark.parametrize("ack_first", [True, False])
-def test_ack_timeout_same_timestamp_follows_simpy_order_and_stays_complete(ack_first):
+def test_ack_at_deadline_cancels_timeout_in_either_scheduling_order(ack_first):
     env = simpy.Environment()
     sender, output = sender_for(env, 512)
 
@@ -335,7 +335,7 @@ def test_ack_timeout_same_timestamp_follows_simpy_order_and_stays_complete(ack_f
         env.run(until=0.01)
         env.process(feedback())
     env.run(until=4)
-    assert len(output.records) == (1 if ack_first else 2)
+    assert len(output.records) == 1
     assert sender.last_ack == sender.next_seq == 512
     assert sender.segment_state == sender.timers == {}
 
