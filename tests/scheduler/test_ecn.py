@@ -89,3 +89,12 @@ def test_ramp_matches_days_seeded_share(node: int, expected: int, use_uid: bool)
 def test_invalid_ramp(low: int, high: int, pmax: float, capacity: int) -> None:
     with pytest.raises(ValueError, match="kmin|pmax"):
         ECNRamp(low, high, pmax, capacity)
+
+
+def test_invalid_class_cannot_leave_a_mark() -> None:
+    server = SERVERS["DRR"](simpy.Environment(), 8e9, [1], ecn=ECNRamp(1, 1, 1, 100))
+    invalid = Packet(0, 100, 0, flow_id=1)
+    with pytest.raises(ValueError, match="class"):
+        server.put(invalid)
+    assert not invalid.ce
+    assert server.total_packets() == 0

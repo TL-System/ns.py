@@ -91,11 +91,12 @@ class Scheduler:
         self.rate = rate
         self.flow_classes = flow_classes
         self.origin = origin if origin is not None else Origin()
-        self.waiting_limit = 0 if waiting_limit is None else waiting_limit
+        self.waiting_limit = 0 if ecn is not None else (waiting_limit or 0)
+        self._has_policy = ecn is not None or pfc is not None or credit is not None
         self.ecn = ecn
         self.pfc = pfc
         self._paused: Counter[Hashable] = Counter()
-        self._priorities: dict[Packet, Hashable] = {}
+        self._priorities: dict[Packet, tuple[Hashable, PFCMonitor | None]] = {}
         self._monitors: dict[tuple[object, Hashable], PFCMonitor | None] = {}
         self.credit = credit
         self.available_credits = credit.initial_credits if credit else 0
@@ -167,7 +168,9 @@ class Scheduler:
             self._schedule_choice(to_ns(self.env.now))
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
-        return self._priorities.get(packet, class_id) not in self._paused
+        if self.pfc is not None:
+            class_id = self._priorities[packet][0]
+        return class_id not in self._paused
 
     def _from_fifo(
         self, queue: deque[QueuedPacket], peek: bool,
@@ -202,19 +205,10 @@ class Scheduler:
                 return index
         return None
 
-    def put(
-        self, packet: Packet,
-        upstream_update: Callable[[Packet], None] | None = None,
-        upstream_store: Any = None,
-    ) -> simpy.Event | None:
-        """Admit a packet and wake an idle port, or return None on tail drop."""
-        if not isfinite(packet.size) or packet.size < 0:
-            raise ValueError("Packet size must be finite and nonnegative.")
-        if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
-            raise ValueError("Even the initial credits cannot cover this packet.")
-        now = to_ns(self.env.now)
-        class_id = self.flow_classes(packet)
-        upstream = getattr(packet, "upstream", None)
+    def _admit(
+        self, packet: Packet, class_id: Hashable, now: int, upstream: Any,
+    ) -> bool:
+        """Check the input link first, then apply the queue policy."""
         monitor = None
         priority = class_id
         if self.pfc is not None:
@@ -224,19 +218,42 @@ class Scheduler:
             if link not in self._monitors:
                 self._monitors[link] = self.pfc.monitor(*link)
             monitor = self._monitors[link]
-        if monitor is not None and monitor.waiting + packet.size > monitor.capacity:
-            full = True
-        elif self.ecn is None:
-            limit = self.waiting_limit
-            full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
-        else:
+            if monitor is not None and monitor.waiting + packet.size > monitor.capacity:
+                return False
+        if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
+            raise ValueError("Even the initial credits cannot cover this packet.")
+        if self.ecn is not None:
             depth = self._waiting.for_arrival(now)[1] + packet.size
-            full = depth > self.ecn.capacity
-            if not full:
-                self.ecn.mark(packet, depth, self.origin.number)
+            if depth > self.ecn.capacity:
+                return False
+        # Class validation must precede any marking or PAUSE side effects.
+        self._enqueue(packet, class_id, now)
+        if self.ecn is not None:
+            self.ecn.mark(packet, depth, self.origin.number)
+        if self.pfc is not None:
+            self._priorities[packet] = priority, monitor
+            if monitor is not None:
+                monitor.change(packet.size, now, self.origin)
+        return True
+
+    def put(
+        self, packet: Packet,
+        upstream_update: Callable[[Packet], None] | None = None,
+        upstream_store: Any = None,
+    ) -> simpy.Event | None:
+        """Admit a packet and wake an idle port, or return None on tail drop."""
+        if not isfinite(packet.size) or packet.size < 0:
+            raise ValueError("Packet size must be finite and nonnegative.")
+        now = to_ns(self.env.now)
+        class_id = self.flow_classes(packet)
+        upstream = getattr(packet, "upstream", None)
+        limit = self.waiting_limit
+        full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
         if not full:
-            # Validate the class before changing any admission counters.
-            self._enqueue(packet, class_id, now)
+            if self._has_policy:
+                full = not self._admit(packet, class_id, now, upstream)
+            else:
+                self._enqueue(packet, class_id, now)
         self.packets_received += 1
         if (
             self.zero_buffer
@@ -252,10 +269,6 @@ class Scheduler:
         self.flow_queue_count[class_id] += 1
         self.byte_sizes[class_id] += packet.size
         self._waiting.admit(packet.size)
-        if self.pfc is not None:
-            self._priorities[packet] = priority
-            if monitor is not None:
-                monitor.change(packet.size, now, self.origin)
         incoming = getattr(upstream, "credit", None)
         if incoming is not None:
             if upstream not in self._returns:
@@ -263,7 +276,9 @@ class Scheduler:
             self._returns[upstream].waiting += incoming.units(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
-        if self.current_packet is None and priority not in self._paused:
+        if self.current_packet is None and (
+            not self._paused or self._open(class_id, packet)
+        ):
             self._schedule_choice(now)
         return self._admitted
 
@@ -285,6 +300,19 @@ class Scheduler:
             self._choice = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
             self._choice.callbacks.append(self._choose)
 
+    def _start(self, packet: Packet, now: int) -> None:
+        """Charge the selected packet and free its space on the incoming link."""
+        if self.credit is not None:
+            self.available_credits -= self.credit.units(packet.size)
+        if self.pfc is not None:
+            _, monitor = self._priorities.pop(packet)
+            if monitor is not None:
+                monitor.change(-packet.size, now, self.origin)
+        if self._returns:
+            batch = self._returns.get(getattr(packet, "upstream", None))
+            if batch is not None:
+                batch.release(packet.size, now, self.origin)
+
     def _choose(self, event: ScheduledEvent) -> None:
         """Start service only after all arrivals and timers of this instant."""
         now = event.time_ns
@@ -292,8 +320,6 @@ class Scheduler:
         winner = self._dequeue()
         assert winner is not None
         class_id, packet = winner
-        if self.credit is not None:
-            self.available_credits -= self.credit.units(packet.size)
         self.current_packet = packet
         self.current_class = class_id
         self.flow_queue_count[class_id] -= 1
@@ -302,15 +328,8 @@ class Scheduler:
         else:
             self.byte_sizes[class_id] = 0
         self._waiting.depart(packet.size, now)
-        if self.pfc is not None:
-            priority = self._priorities.pop(packet)
-            monitor = self._monitors[getattr(packet, "upstream", None), priority]
-            if monitor is not None:
-                monitor.change(-packet.size, now, self.origin)
-        if self._returns:
-            batch = self._returns.get(getattr(packet, "upstream", None))
-            if batch is not None:
-                batch.release(packet.size, now, self.origin)
+        if self._has_policy or self._returns:
+            self._start(packet, now)
         if self.debug:
             print(
                 f"At {self.env.now} started packet {packet.packet_id} "
