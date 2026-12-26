@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all twelve cases with pytest. These commands work without a Days
+or check all thirteen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -18,6 +18,7 @@ uv run --locked python scripts/compare_days.py tests/reference/days/reno
 uv run --locked python scripts/compare_days.py tests/reference/days/cubic
 uv run --locked python scripts/compare_days.py tests/reference/days/dctcp
 uv run --locked python scripts/compare_days.py tests/reference/days/pfc
+uv run --locked python scripts/compare_days.py tests/reference/days/roce_go_back_n
 uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
 
@@ -46,6 +47,11 @@ for mechanism in ecn pfc credit
 do
     uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
         --mechanism "$mechanism" --seed 20261226 --cases 200
+done
+for traffic in roce mixed
+do
+    uv run --locked python tests/exact/random_roce.py --days "$DAYS" \
+        --traffic "$traffic" --seed 20261226 --cases 200
 done
 ```
 
@@ -83,6 +89,31 @@ Longer runs exercise timeouts and repeated backoff.
 The `dctcp` reference uses a switch ECN step. The receiver echoes marks
 on the reverse path so the sender can adjust its window. The switch may mark
 Reno and CUBIC data too, but the receiver echoes marks only for DCTCP.
+
+## RoCE Go-back-N
+
+For a byte-limited `RoCE` flow, use `congestion_control = "none"` and
+specify `retransmit_timeout_ns` in `[flow.traffic.roce]`. The host link
+sets the pacing rate and the constant packet size sets the MTU. Days
+ignores `arr_dist` and sorts these flows with interval zero. TCP precedes
+RoCE on a tie. Feedback priority, timeout, ACK cadence, NACK interval,
+duplicate ACK policy, ACK size and window break ties between pairs.
+
+Each pair reserves one ID for its pacing timer. The token has no packet
+row. A frame gets a fresh ID and its full route when the card chooses the
+sender, even if serialization ends after the cutoff. To record that instant
+in a Python simulation, set `sender.on_frame = rec.source(route=path).put`.
+Use `sink.out = rec.source(destination.tx, route=reverse)` for replies.
+An ACK or NACK can echo congestion while its own `ecn_marked` stays zero.
+
+The [reference](../tests/reference/days/roce_go_back_n.json) loses the
+third of four frames. The receiver discards the fourth and NACKs byte 2000.
+The sender replays both frames and receives the final ACK at 15,712 ns.
+The [random incasts](../tests/exact/random_roce.py) combine five disciplines
+with ECN on and off, lossy queues, PFC and credits. Both traffic sets send
+data in both directions. The mixed cases also put TCP and a constant source
+on the same cards as RoCE. Use `--discipline WFQ`, for example, to hold the
+scheduler fixed. See the [transport rules](model_notes.md#roce-go-back-n).
 
 ## Switch settings
 
@@ -161,9 +192,9 @@ rec.write("build/trace")
 
 ## Coverage
 
-The twelve references cover constant `PacketDistribution` flows, Reno,
-CUBIC, DCTCP, marking and link control with TailDrop. Fresh runs support
-explicit flows on custom graphs with a unique
+The thirteen references cover constant `PacketDistribution` flows, Reno,
+CUBIC, DCTCP, fixed-rate RoCE Go-back-N, marking and link control with
+TailDrop. Fresh runs support explicit flows on custom graphs with a unique
 shortest path, including per-edge delays and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
 when a flow has a choice, then compares the actual routes. Each link rounds
@@ -173,9 +204,8 @@ can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
-- Transport and routing include `dcqcn`, `roce_go_back_n`,
-  `roce_selective`, `hpcc`, `swift`, `ecmp_fat_tree`, `ecmp_rail`, `spray_random`
-  and `spray_permute`.
+- Transport and routing include `dcqcn`, `roce_selective`, `hpcc`, `swift`,
+  `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
   `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.
