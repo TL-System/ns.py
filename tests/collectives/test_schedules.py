@@ -73,7 +73,9 @@ def test_ring_phases(ranks: int, size: int) -> None:
     for seed in range(5):
         reduced = execute(scatter, ranks, size, seed)
         for i, owner in enumerate(owners):
-            assert reduced[owner][i] == set(range(ranks))
+            # Days starts a scatter with the sender's own block, so the
+            # fully reduced block finishes one hop short of its origin.
+            assert reduced[(owner - 1) % ranks][i] == set(range(ranks))
             assert sum(len(row[i]) == ranks for row in reduced) == 1
         gathered = execute(gather, ranks, size, seed)
         assert gathered == [[{r} for r in owners]] * ranks
@@ -84,7 +86,7 @@ def test_ring_phases(ranks: int, size: int) -> None:
         assert all(m.dst == (m.src + 1) % ranks for m in phase)
         for rank in range(ranks):
             # The only block never sent is the one that ends its trip here.
-            last = rank if phase is scatter else (rank + 1) % ranks
+            last = (rank + 1) % ranks
             sent = [m for m in phase if m.src == rank]
             assert len(sent) == len(set(owners) - {last})
             assert sum(m.size for m in sent) == size - owners.count(last)
@@ -99,12 +101,41 @@ def test_ring_phases(ranks: int, size: int) -> None:
 def test_broadcast(ranks: int, root: int) -> None:
     messages = ring_broadcast(ranks, 7, root=root)
     assert len(messages) == ranks - 1
-    for step, m in enumerate(messages):
+    path = sorted(messages, key=lambda m: (m.src - root) % ranks)
+    for step, m in enumerate(path):
         assert (m.src, m.dst) == ((root + step) % ranks, (root + step + 1) % ranks)
         assert m.size == 7 and not m.reduce
-        assert m.after == ((step - 1,) if step else ())
+        assert m.after == ((path[step - 1].id,) if step else ())
     for seed in range(5):
         assert execute(messages, ranks, 7, seed) == [[{root}] * 7] * ranks
+
+
+def test_independent_channels() -> None:
+    rings = [[0, 1, 2, 3], [1, 0, 3, 2]]
+    messages = ring_all_reduce(4, 16, channels=rings)
+    check_all_reduce(messages, 4, 16)
+    for m in messages:
+        assert all(messages[p].channel == m.channel for p in m.after)
+
+    broadcast = ring_broadcast(4, 17, root=3, channels=rings)
+    for seed in range(5):
+        assert execute(broadcast, 4, 17, seed) == [[{3}] * 17] * 4
+
+
+@pytest.mark.parametrize("channels", [[], [[0, 1, 1]], [[0, 2]], [[1, 2, 3]]])
+def test_invalid_channels(channels: list[list[int]]) -> None:
+    with pytest.raises(ValueError, match="channel"):
+        ring_broadcast(3, 12, channels=channels)
+    with pytest.raises(ValueError, match="channel"):
+        ring_all_reduce(3, 12, channels=channels)
+
+
+def test_channels_require_nonempty_stripes() -> None:
+    channels = [[0, 1], [1, 0]]
+    with pytest.raises(ValueError, match="channel"):
+        ring_all_gather(2, 3, channels=channels)
+    with pytest.raises(ValueError, match="channel"):
+        ring_broadcast(2, 1, channels=channels)
 
 
 @pytest.mark.parametrize("ranks", [1, 2, 4, 8])
@@ -140,9 +171,11 @@ def test_per_rank_exchanges(
     schedule: Callable[[int, int], list[Message]], sizes: list[int]
 ) -> None:
     messages = schedule(8, 8000)
-    for rank in range(8):
-        sends = [m for m in messages if m.src == rank]
-        arrivals = [m for m in messages if m.dst == rank]
+    by_rank = [[m for m in messages if m.src == r] for r in range(8)]
+    # Message IDs group sends by rank. Peers can change between steps.
+    rounds = list(zip(*by_rank, strict=True))
+    for rank, sends in enumerate(by_rank):
+        arrivals = [m for step in rounds for m in step if m.dst == rank]
         assert [m.size for m in sends] == [m.size for m in arrivals] == sizes
         assert sends[0].after == ()
         for i in range(1, len(sends)):

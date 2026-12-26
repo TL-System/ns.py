@@ -1,6 +1,6 @@
 """One message and the byte ranges used by collective schedules."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 
 
@@ -8,8 +8,10 @@ from itertools import pairwise
 class Message:
     """Transfer bytes [offset, offset + size) once all ids in after complete.
 
-    The id is the index in the schedule. The receiver combines the bytes
-    with its own when reduce is true, otherwise it stores the incoming data.
+    The id is the index in the schedule, independent of execution order.
+    As in Days, src must see the last ACK of a previous send and receive
+    the last byte of an incoming transfer. The receiver combines the bytes
+    with its own when reduce is true, otherwise it stores them.
     """
 
     id: int
@@ -19,6 +21,17 @@ class Message:
     after: tuple[int, ...]
     offset: int = 0
     reduce: bool = False
+    channel: int = 0
+
+
+def rank_order(messages: list[Message]) -> list[Message]:
+    """Number stages as in Days, keeping each sender's steps in order."""
+    messages.sort(key=lambda m: (not m.reduce, m.channel, m.src))
+    ids = {m.id: i for i, m in enumerate(messages)}
+    return [
+        replace(m, id=i, after=tuple(ids[p] for p in m.after))
+        for i, m in enumerate(messages)
+    ]
 
 
 def check(ranks: int, size: int) -> None:
@@ -43,10 +56,13 @@ def send(
     after: tuple[int, ...] = (),
     *,
     reduce: bool = False,
+    channel: int = 0,
 ) -> tuple[int, ...]:
     """Append a nonempty transfer and return the ids a successor must wait for."""
     if not data:
         return ()
     index = len(messages)
-    messages.append(Message(index, src, dst, len(data), after, data.start, reduce))
+    messages.append(
+        Message(index, src, dst, len(data), after, data.start, reduce, channel)
+    )
     return (index,)
