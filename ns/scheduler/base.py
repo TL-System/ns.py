@@ -88,8 +88,8 @@ class Scheduler:
         self.packets_dropped = 0
         self.current_packet: Packet | None = None
         self.current_class: Hashable = None
-        self.flow_queue_count: dict[Hashable, int] = {}
-        self.byte_sizes: dict[Hashable, float] = {}
+        self.flow_queue_count: defaultdict[Hashable, int] = defaultdict(int)
+        self.byte_sizes: defaultdict[Hashable, float] = defaultdict(int)
         self._waiting = Occupancy()
         self._busy = False
         self._admitted = processed(env)
@@ -155,8 +155,8 @@ class Scheduler:
             self.update(packet)
             return None
 
-        self.flow_queue_count[class_id] = self.size(class_id) + 1
-        self.byte_sizes[class_id] = self.byte_size(class_id) + packet.size
+        self.flow_queue_count[class_id] += 1
+        self.byte_sizes[class_id] += packet.size
         self._waiting.admit(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
@@ -176,8 +176,9 @@ class Scheduler:
         self.current_packet = packet
         self.current_class = class_id
         self.flow_queue_count[class_id] -= 1
-        self.byte_sizes[class_id] -= packet.size
-        if not self.flow_queue_count[class_id]:
+        if self.flow_queue_count[class_id]:
+            self.byte_sizes[class_id] -= packet.size
+        else:
             self.byte_sizes[class_id] = 0
         self._waiting.depart(packet.size, now)
         if self.debug:
@@ -213,8 +214,8 @@ class Scheduler:
 
     def update(self, packet: Packet) -> None:
         """Propagate a downstream release once, in actual service order."""
-        if packet in self.upstream_stores:
-            store = self.upstream_stores.pop(packet)
+        store = self.upstream_stores.pop(packet, None)
+        if store is not None:
             callback = self.upstream_updates.pop(packet)
             remove_packet(store, packet)
             callback(packet)
