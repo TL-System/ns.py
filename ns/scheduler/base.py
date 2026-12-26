@@ -4,7 +4,7 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Hashable
 from fractions import Fraction
 from heapq import heapify, heappop
-from math import isfinite
+from math import ceil, isfinite
 from typing import Any
 
 import simpy
@@ -226,7 +226,9 @@ class Scheduler:
             if link not in self._monitors:
                 self._monitors[link] = self.pfc.monitor(*link)
             monitor = self._monitors[link]
-            if monitor is not None and monitor.waiting + packet.size > monitor.capacity:
+            # Whole bytes keep the count exact, so a drained link reads zero.
+            size = ceil(packet.size)
+            if monitor is not None and monitor.waiting + size > monitor.capacity:
                 return False
         if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
@@ -241,7 +243,7 @@ class Scheduler:
         if self.pfc is not None:
             self._priorities[packet] = priority, monitor
             if monitor is not None:
-                monitor.change(packet.size, now, self.origin)
+                monitor.change(ceil(packet.size), now, self.origin)
         return True
 
     def put(
@@ -315,7 +317,7 @@ class Scheduler:
         if self.pfc is not None:
             _, monitor = self._priorities.pop(packet)
             if monitor is not None:
-                monitor.change(-packet.size, now, self.origin)
+                monitor.change(-ceil(packet.size), now, self.origin)
         if self._returns:
             batch = self._returns.get(getattr(packet, "upstream", None))
             if batch is not None:

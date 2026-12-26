@@ -92,10 +92,10 @@ class PFCMonitor:
     xon: int
     capacity: int
     latency: int
-    waiting: float = 0
+    waiting: int = 0
     paused: bool = False
 
-    def change(self, amount: float, now: int, origin: Origin) -> None:
+    def change(self, amount: int, now: int, origin: Origin) -> None:
         """Add on admission, subtract at service and signal only transitions."""
         self.waiting += amount
         if not self.paused and self.waiting >= self.xoff:

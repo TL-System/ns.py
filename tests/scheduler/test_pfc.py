@@ -1,6 +1,7 @@
 """Priority flow control at a nonpreemptive egress."""
 
 from math import inf
+from random import Random
 
 import pytest
 import simpy
@@ -197,3 +198,17 @@ def test_pause_blocks_a_peer_to_a_free_output_but_not_another_priority() -> None
     blocked.resume(0)
     env.run()
     assert free.received == [(3, 3000), (2, 5064)]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_fractional_sizes_leave_no_remainder_that_blocks_resume(seed: int) -> None:
+    """Exponential sizes, as in examples/mm1.py, must still drain to exactly zero."""
+    env = simpy.Environment()
+    draw = Random(seed)
+    pfc = PFC(xoff=3000, xon=0, buffer_capacity=40000)
+    fast, slow = FIFOServer(env, 8e9, pfc=pfc), FIFOServer(env, 2e9, pfc=pfc)
+    fast.out, slow.out = slow, (sink := Sink(env))
+    for i in range(200):
+        fast.put(Packet(0, draw.expovariate(1 / 500), i))
+    env.run()
+    assert [packet for packet, _ in sink.received] == list(range(200))

@@ -216,6 +216,7 @@ flow IDs as priorities by default. For a custom priority function, give
 the host the same option with `Host(env, rate, pfc=control)`. A pause
 applies to the shared transmit queue, including TCP ACKs.
 
+PFC counts whole bytes and rounds a fractional packet size up.
 Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
 `reverse_delay` seconds of reverse propagation. For unequal input delays
 pass a function of the upstream transmitter. The forward propagation delay
