@@ -218,6 +218,16 @@ def test_monitoring_rates_preserves_incast_send_times() -> None:
     assert incast_send_times(monitored=True) == incast_send_times(monitored=False)
 
 
+def test_missing_receiver_identifies_the_flow_and_how_to_connect_it() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9)
+    host.out = Host(env, 8e9)
+    flow = Flow(7, "a", "b", size=1000)
+    DCQCNSource(env, flow, DCQCN(8e9), host=host, mtu=1000)
+    with pytest.raises(ValueError, match="receiver.*flow 7.*sink="):
+        env.run()
+
+
 def test_invalid_controller_cannot_stall_pacing() -> None:
     with pytest.raises(ValueError, match="rate"):
         DCQCN(8e9, rate=9e9)
@@ -225,7 +235,7 @@ def test_invalid_controller_cannot_stall_pacing() -> None:
         DCQCN(8e9, min_rate=0)
     with pytest.raises(ValueError, match="rate"):
         DCQCN(8e9 + 0.5)
-    with pytest.raises(ValueError, match="interval"):
+    with pytest.raises(ValueError, match="interval.*integer"):
         DCQCN(8e9, rp_timer_ns=0)
     with pytest.raises(ValueError, match="interval"):
         DCQCN(8e9, alpha_resume_interval_ns=-1)

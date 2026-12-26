@@ -16,7 +16,7 @@ class DCQCN:
     """One flow's rate in bits/s, with whole nanosecond times and intervals.
 
     Deliver all marks with ``on_feedback(now_ns)``, then call ``advance(now_ns)``
-    before reading the state at that time. Timer intervals must be positive.
+    before reading the state at that time. Use positive integer timer intervals.
     Pass a decimal string for ``g`` to preserve every digit of a long gain.
     Set ``min_rate`` on links below 100 Mbit/s, or marks cannot slow the flow.
     The methods return the counts of alpha ticks, rate increases and cuts.
@@ -48,7 +48,7 @@ class DCQCN:
             raise ValueError("The initial DCQCN rate exceeds max_rate.")
         intervals = (alpha_resume_interval_ns, rate_decrease_interval_ns, rp_timer_ns)
         if any(type(t) is not int or t <= 0 for t in intervals):
-            raise ValueError("DCQCN intervals must be positive whole nanoseconds.")
+            raise ValueError("DCQCN intervals must be positive integers (nanoseconds).")
         if fast_recovery_times < 0:
             raise ValueError("fast_recovery_times must be nonnegative.")
         self.max_rate = int(max_rate)
