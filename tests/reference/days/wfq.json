@@ -22,8 +22,8 @@
       "discipline": "WFQ",
       "drop": "TailDrop",
       "weights": [
-        1,
-        2
+        3,
+        6
       ]
     },
     "link": {
@@ -414,70 +414,70 @@
         "payload": 0,
         "flow": 0,
         "size_bytes": 1000,
-        "finish_tag": "8000/1"
+        "finish_tag": "8000/3"
       },
       {
         "time_ns": 8700,
         "payload": 6,
         "flow": 1,
         "size_bytes": 900,
-        "finish_tag": "5400/1"
+        "finish_tag": "1800/1"
       },
       {
         "time_ns": 12300,
         "payload": 18,
         "flow": 1,
         "size_bytes": 900,
-        "finish_tag": "9000/1"
+        "finish_tag": "3000/1"
       },
       {
         "time_ns": 15900,
         "payload": 30,
         "flow": 1,
         "size_bytes": 900,
-        "finish_tag": "12600/1"
+        "finish_tag": "4200/1"
       },
       {
         "time_ns": 19900,
         "payload": 12,
         "flow": 0,
         "size_bytes": 1000,
-        "finish_tag": "16000/1"
+        "finish_tag": "16000/3"
       },
       {
         "time_ns": 23500,
         "payload": 42,
         "flow": 1,
         "size_bytes": 900,
-        "finish_tag": "16200/1"
+        "finish_tag": "5400/1"
       },
       {
         "time_ns": 27100,
         "payload": 54,
         "flow": 1,
         "size_bytes": 900,
-        "finish_tag": "19800/1"
+        "finish_tag": "6600/1"
       },
       {
         "time_ns": 31100,
         "payload": 24,
         "flow": 0,
         "size_bytes": 1000,
-        "finish_tag": "24000/1"
+        "finish_tag": "8000/1"
       },
       {
         "time_ns": 35100,
         "payload": 36,
         "flow": 0,
         "size_bytes": 1000,
-        "finish_tag": "32000/1"
+        "finish_tag": "32000/3"
       },
       {
         "time_ns": 39100,
         "payload": 48,
         "flow": 0,
         "size_bytes": 1000,
-        "finish_tag": "40000/1"
+        "finish_tag": "40000/3"
       }
     ]
   }

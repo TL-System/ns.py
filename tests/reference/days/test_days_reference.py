@@ -79,6 +79,10 @@ def check_packets(name: str, observed: dict[str, Any], flows: int) -> None:
             assert pair["forward_switches"] and pair["reverse_switches"]
     if name in {"fifo", "sp", "drr", "wrr", "wfq"}:
         assert len(observed["service"]) == observed["received_packets"]
+    if name == "wfq":
+        tags = [row["finish_tag"] for row in observed["service"]]
+        assert all(re.fullmatch(r"\d+/[1-9]\d*", tag) for tag in tags)
+        assert any(not tag.endswith("/1") for tag in tags)
     if name in {"reno", "cubic", "dctcp"}:
         assert observed["tcp"] and all("after_cwnd_bytes" in r for r in observed["tcp"])
     if name in {"hpcc", "swift"}:

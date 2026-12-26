@@ -183,8 +183,10 @@ ecn = { kmin_bytes = 1000, kmax_bytes = 4000, pmax = 0.75 }"""
     classes += flow("PacketDistribution", traffic(4500, 900, 1000, 2000))
     for discipline in ("SP", "DRR", "WRR", "WFQ"):
         key = "priorities" if discipline == "SP" else "weights"
+        # The same 1:2 ratio gives WFQ a fractional first tag of 8000/3 bits.
+        values = [3, 6] if discipline == "WFQ" else [1, 2]
         bottleneck = line(
-            rate_bps=2_000_000_000, discipline=discipline, switch=f"{key} = [1, 2]"
+            rate_bps=2_000_000_000, discipline=discipline, switch=f"{key} = {values}"
         )
         cases[discipline.lower()] = bottleneck + classes
 
