@@ -1,0 +1,365 @@
+{
+  "protocol": "pfc",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        1
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 32,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 100,
+      "edge_attributes": [
+        {
+          "propagation_ns": 100,
+          "rate_bps": 4000000000
+        }
+      ],
+      "mode": "Pfc",
+      "pfc": {
+        "host_links": true,
+        "xoff": [
+          2000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "xon": [
+          500,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "buffer_capacity": [
+          6000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "flow": [
+      {
+        "flow_type": "PacketDistribution",
+        "graph": [
+          [
+            0,
+            1
+          ]
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 6000,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 5,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 3,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "4e6e6f0b795b0707b418d0a3ecaffcfc2b8999ed10030879d3498d915b321ecd",
+    "arrivals.csv": "345fdb3454670a5d6747388288c9fb1bf3172b6a395b963aba3a56bd0d20c71f",
+    "packets.csv": "22d4f63df71bddcbab7281aa39d14b91437513574b8fdfd65445f19d8631fbf6"
+  },
+  "observed": {
+    "sourced_packets": 6,
+    "sourced_bytes": 6000,
+    "received_packets": 6,
+    "received_bytes": 6000,
+    "dropped_packets": 0,
+    "dropped_bytes": 0,
+    "packets": [
+      {
+        "payload": 0,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          1000,
+          3100,
+          4200
+        ],
+        "arrivals_ns": [
+          1100,
+          3200,
+          4300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 6,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          2000,
+          5100,
+          6200
+        ],
+        "arrivals_ns": [
+          2100,
+          5200,
+          6300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 12,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          3000,
+          7100,
+          8200
+        ],
+        "arrivals_ns": [
+          3100,
+          7200,
+          8300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 18,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          4000,
+          9100,
+          10200
+        ],
+        "arrivals_ns": [
+          4100,
+          9200,
+          10300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 24,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          8264,
+          11100,
+          12200
+        ],
+        "arrivals_ns": [
+          8364,
+          11200,
+          12300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 30,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          9264,
+          13100,
+          14200
+        ],
+        "arrivals_ns": [
+          9364,
+          13200,
+          14300
+        ],
+        "disposition": "delivered"
+      }
+    ],
+    "pfc": [
+      {
+        "time_ns": 3100,
+        "node_id": 3,
+        "kind": "threshold",
+        "controlled_link": 0,
+        "priority": 0,
+        "control_action": "pause",
+        "before_occupancy_bytes": 1000,
+        "after_occupancy_bytes": 2000
+      },
+      {
+        "time_ns": 3264,
+        "node_id": 0,
+        "kind": "control",
+        "controlled_link": 0,
+        "priority": 0,
+        "control_action": "pause"
+      },
+      {
+        "time_ns": 7100,
+        "node_id": 3,
+        "kind": "threshold",
+        "controlled_link": 0,
+        "priority": 0,
+        "control_action": "resume",
+        "before_occupancy_bytes": 1000,
+        "after_occupancy_bytes": 0
+      },
+      {
+        "time_ns": 7264,
+        "node_id": 0,
+        "kind": "control",
+        "controlled_link": 0,
+        "priority": 0,
+        "control_action": "resume"
+      }
+    ]
+  }
+}

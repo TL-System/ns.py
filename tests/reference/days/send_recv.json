@@ -1,0 +1,220 @@
+{
+  "protocol": "send_recv",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 32,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 100
+    },
+    "compute": [
+      {
+        "name": "start",
+        "hosts": [
+          0,
+          1
+        ],
+        "duration_ns": 1
+      },
+      {
+        "name": "done",
+        "hosts": [
+          0,
+          1
+        ],
+        "duration_ns": 1,
+        "after": "exchange"
+      }
+    ],
+    "collective": [
+      {
+        "name": "exchange",
+        "after": "start",
+        "collective_type": "SendRecv",
+        "flow_type": "TCP",
+        "flow_count": 2,
+        "sources": [
+          0,
+          1
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 1250,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          },
+          "tcp": {
+            "cc_algorithm": "TCPReno"
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    },
+    {
+      "id": 6,
+      "switch": 2,
+      "egress_link": 6,
+      "queue_id": 0
+    },
+    {
+      "id": 7,
+      "switch": 2,
+      "egress_link": 7,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 6,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 7,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 6,
+      "source_lp": 6,
+      "target_lp": 3,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 7,
+      "source_lp": 7,
+      "target_lp": 5,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "39959537e1adc9129f644a43d485e1df3d99ece247881be6e0c15984c422e28b",
+    "arrivals.csv": "ba85db7b21fd12541b37a31cfdc9a17bbd5f8c41da6d17a2dcd8d9b9d773daac",
+    "packets.csv": "721a93a6fa716cb25be1e4e3c9b9fd049dd1d66748cbbc6a4818759d4fd51bff"
+  },
+  "observed": {
+    "sourced_packets": 4,
+    "sourced_bytes": 1330,
+    "received_packets": 2,
+    "received_bytes": 1250,
+    "dropped_packets": 0,
+    "dropped_bytes": 0,
+    "stages": [
+      {
+        "start_ns": 1,
+        "source": 0,
+        "target": 1,
+        "flow_id": 0,
+        "stage_kind": "tcp",
+        "collective_phase": "send_recv",
+        "step": 1,
+        "channel": 0,
+        "chunk_offset_bytes": 0,
+        "chunk_bytes": 1250,
+        "duration_ns": 0
+      }
+    ],
+    "completion_ns": [
+      5211,
+      4651
+    ]
+  }
+}
