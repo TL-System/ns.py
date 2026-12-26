@@ -357,3 +357,17 @@ def test_none_class_keeps_normal_deficit_visits_while_backlogged():
     # None is a class key, so its 500-byte residual carries to a 2000-byte visit.
     assert_departures(server, [a[0], b[0], a[1], a[2], b[1]],
                       [2 / 3, 5 / 3, 7 / 3, 3, 4])
+
+
+def test_last_waiting_packet_clears_credit_before_the_next_burst() -> None:
+    env = simpy.Environment()
+    server = make_server(env, rate=8000)
+    first = [packet(i, 0, 500) for i in (0, 1)]
+    later = [packet(i, flow, 1000) for i, flow in [(2, 0), (3, 1), (4, 0)]]
+    for item in first:
+        server.put(item)
+    # At 0.5 s only the second packet waits. Its class must lose the 500
+    # spare bytes, or the next visit would fit both 1000-byte packets.
+    enqueue_at(env, server, 0.75, *later)
+    env.run()
+    assert_departures(server, [*first, *later], [0.5, 1, 2, 3, 4])

@@ -74,6 +74,13 @@ class DRRServer(Scheduler):
         queue.append(packet)
 
     def _dequeue(self) -> QueuedPacket:
+        if self.total_packets() == 1:
+            # The only head must win, and draining it erases any new credit.
+            self._cursor = self._active.pop()
+            key = self._order[self._cursor]
+            self.deficit[key] = 0
+            return key, self.downstream_stores[key].popleft()
+
         pos = bisect_left(self._active, self._cursor)
         while True:
             if pos == len(self._active):
