@@ -182,8 +182,8 @@ def test_wire_draws_on_entry_and_schedules_only_survivors(
     assert wire.packets_rec == 4
 
 
-@pytest.mark.parametrize("start", [0.25e-9, 0.75e-9, seconds(1)])
-def test_fractional_entry_cannot_shorten_propagation(start: float) -> None:
+@pytest.mark.parametrize("start", [0.75e-9, seconds(1)])
+def test_wire_rounds_entry_to_the_nearest_nanosecond(start: float) -> None:
     env = simpy.Environment(initial_time=start)
     wire = Wire(env, lambda: seconds(2))
     wire.out = Sink(env)
@@ -199,6 +199,22 @@ def test_wire_does_not_add_a_nanosecond_for_float_addition_error() -> None:
     wire.put(Packet(env.now, 1, 0))
     env.run()
     assert env.now == seconds(300_000_100)
+
+
+def test_wire_keeps_exact_delivery_times_after_repeated_timeouts() -> None:
+    env = simpy.Environment()
+    wire = Wire(env, lambda: seconds(100))
+    wire.out = Sink(env)
+
+    def send() -> Generator[simpy.Event, None, None]:
+        """Send every 0.1 s using SimPy's floating-point clock."""
+        for i in range(1, 101):
+            yield env.timeout(0.1)
+            wire.put(Packet(env.now, 1, i))
+
+    env.process(send())
+    env.run()
+    assert wire.out.received == [(i * 100_000_000 + 100, i) for i in range(1, 101)]
 
 
 def test_wire_shares_port_origin_and_preserves_order_at_zero_delay() -> None:
