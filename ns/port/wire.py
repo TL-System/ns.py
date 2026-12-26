@@ -8,6 +8,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.port.port import Transmissions
+from ns.scheduler.credit import refuse_loss
 from ns.utils.schedule import Origin, call_at, processed, to_ns
 
 
@@ -53,6 +54,7 @@ class Wire:
         if self.loss_dist is not None and random.uniform(0, 1) < self.loss_dist(
             packet_id=packet.packet_id
         ):
+            refuse_loss(packet)
             if self.debug:
                 print(
                     f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}"

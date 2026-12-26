@@ -8,7 +8,7 @@ from ns.demux.fib_demux import FIBDemux
 from ns.packet.packet import Packet
 from ns.port.port import Port
 from ns.scheduler.base import Classifier, Scheduler, by_flow
-from ns.scheduler.credit import Credit
+from ns.scheduler.credit import Credit, refuse_loss
 from ns.scheduler.drr import DRRServer
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
@@ -64,6 +64,7 @@ class EgressBuffer(Port):
                 self._retained.put(packet)
                 self.out.retain(packet, self.update, self._retained)
                 return accepted
+        refuse_loss(packet)
         self.packets_dropped += 1
         return None
 

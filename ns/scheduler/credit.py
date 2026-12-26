@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import ceil
 from typing import Any
 
+from ns.packet.packet import Packet
 from ns.utils.schedule import Origin, call_at, serialization_ns, to_ns
 
 
@@ -43,6 +44,15 @@ class Credit:
         if units <= 0 or available + units > self.initial_credits:
             raise ValueError("Invalid link credit return.")
         return available + units
+
+
+def refuse_loss(packet: Packet) -> None:
+    """Stop a run that would otherwise just run out of credits and end early."""
+    if getattr(getattr(packet, "upstream", None), "credit", None) is not None:
+        raise ValueError(
+            "A link with credits lost a packet, and its credits can never return. "
+            "Use a wire without loss and give the receiver room for all credits."
+        )
 
 
 @dataclass

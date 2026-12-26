@@ -10,7 +10,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
-from ns.scheduler.credit import Credit, CreditReturn
+from ns.scheduler.credit import Credit, CreditReturn, refuse_loss
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
@@ -277,6 +277,7 @@ class Scheduler:
         ):
             self.retain(packet, upstream_update, upstream_store)
         if full:
+            refuse_loss(packet)
             self.packets_dropped += 1
             self.update(packet)
             return None
