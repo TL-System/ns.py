@@ -250,7 +250,7 @@ def test_reno_recovery_ack_transitions_have_no_extra_window_growth():
         sender.put(make_ack(0))
     assert cc.cwnd == 9000
     sender.put(make_ack(2000))
-    assert cc.cwnd == 6000  # partial ACK: threshold plus one replacement segment
+    assert cc.cwnd == 8000  # 9000 minus 2000 ACKed bytes plus one MSS
     env.run(until=0.11)
     assert captured.packets[-1].packet_id == 2000
     sender.put(make_ack(10000))
@@ -340,3 +340,22 @@ def test_tcp_floors_each_rtt_estimator_update_in_nanoseconds() -> None:
     assert sender.smoothed_rtt == seconds(525_000_000)
     assert sender.rtt_var == seconds(237_499_999)
     assert sender.rto == seconds(1_474_999_996)
+
+
+@pytest.mark.parametrize("controller", [TCPReno, TCPCubic])
+def test_recovery_retries_first_and_sends_at_most_one_new_segment(
+    controller: type[TCPReno | TCPCubic],
+) -> None:
+    env = simpy.Environment()
+    cc = controller(mss=100, cwnd=400)
+    sender = TCPPacketGenerator(env, Flow(1, "a", "b", size=1000), cc)
+    attempts = CaptureSink(env)
+    sender.out = attempts
+    env.run(until=0.01)
+    for _ in range(3):
+        sender.put(make_ack(0))
+    assert [p.packet_id for p in attempts.packets] == [0, 100, 200, 300, 0]
+    sender.put(make_ack(0))
+    assert [p.packet_id for p in attempts.packets[5:]] == [400]
+    sender.put(make_ack(100))
+    assert [p.packet_id for p in attempts.packets[6:]] == [100, 500]

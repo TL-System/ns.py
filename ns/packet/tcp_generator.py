@@ -315,11 +315,17 @@ class TCPPacketGenerator(_Sender):
                 if flow.size is not None:
                     self.send_buffer = min(self.send_buffer, int(flow.size))
 
-            credit = math.floor(self.congestion_control.cwnd) - self.bytes_in_flight
+            cc = self.congestion_control
+            window = cc.cwnd_bytes if self._cubic else math.floor(cc.cwnd)
+            credit = window - self.bytes_in_flight
             if credit < required:
                 return
             amount = min(segment, self.send_buffer - self.next_seq, credit)
             self._send_new_packet(amount, now)
+            # Days permits one fresh segment per extra duplicate or partial
+            # ACK in fast recovery, after any retry of the missing segment.
+            if self.in_fast_recovery:
+                return
 
     def timeout_callback(self, packet_id: int = 0) -> None:
         """Retransmit only the oldest outstanding range and double the RTO."""
@@ -405,6 +411,11 @@ class TCPPacketGenerator(_Sender):
         high = self.recovery_high_sequence
         retry = high is not None and sequence < high
         if self.in_fast_recovery:
+            if self._cubic:
+                # Update the attempt RTT during recovery without normal growth.
+                self.congestion_control.ack_received_bytes(
+                    sequence - previous_ack, sample, self.env.now
+                )
             if retry:
                 # A NewReno partial ACK signals another hole: stay in recovery
                 # and retransmit it without repeating the fast-loss reduction.
@@ -413,8 +424,10 @@ class TCPPacketGenerator(_Sender):
                     hook(sequence - previous_ack, self.env.now)
             else:
                 self.in_fast_recovery = False
-                self.congestion_control.dupack_over()
-                # The exit ACK does not also grow the congestion window.
+                if self._cubic:
+                    self.congestion_control.dupack_over(self.env.now)
+                else:
+                    self.congestion_control.dupack_over()
         else:
             rtt = self.smoothed_rtt if sample is None else sample
             # Old controllers accept two arguments and expect the current

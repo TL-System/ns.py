@@ -6,7 +6,7 @@ that passes the recovery point. Days uses the integer estimator of §4.2
 with a scale of 65536. The transport owns ACK generation and timers.
 """
 
-from ns.flow.cc import LossEvent, TCPReno
+from ns.flow.cc import TCPReno
 
 DCTCP_SCALE = 1 << 16
 
@@ -107,19 +107,6 @@ class DCTCP(TCPReno):
             self.recovery_high_sequence = next_seq
             return True
         return False
-
-    def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float,
-    ) -> None:
-        """Deflate by the advance, restoring one MSS for a full segment."""
-        debit = acknowledged_bytes
-        if debit >= self.mss:
-            debit -= self.mss
-        self.cwnd = max(self.mss, self.cwnd - debit)
-
-    def _ssthresh_after_loss(self, flight_size: float, event: LossEvent) -> int:
-        """Days halves outstanding bytes with integer truncation."""
-        return max(2 * self.mss, int(flight_size) // 2)
 
     def on_timeout(self, now_ns: int, next_seq: int) -> None:
         """Enter Reno slow start without resetting the ECN observation."""

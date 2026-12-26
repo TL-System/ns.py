@@ -1,31 +1,41 @@
-"""Educational CUBIC matching the pinned Days CPU controller's equations.
+"""RFC 9438 CUBIC with Days' fixed-point windows and NewReno recovery.
 
-Windows exposed to the transport are bytes; cubic curves use MSS-sized segments
-and seconds. This is the Days model, not Linux CUBIC or full RFC 9438: it uses
-segment-count slow start, a signed ACK step, and a simple elapsed-time friendly
-estimate. See tests/reference/README.md for CPU comparisons and RTT differences.
+Days uses Reno slow start without HyStart++, a TCP-friendly estimate updated
+on every avoidance ACK, and a three-MSS inflation during fast recovery.
+Windows use a billion units per segment. Each division truncates and K is
+floored to a whole nanosecond, as in Days' executor/src/tcp.rs.
 """
 
-from __future__ import annotations
-
 import math
+from fractions import Fraction
 
 from ns.flow.cc import LossBasedCongestionControl
+from ns.utils.schedule import NS_PER_SECOND, seconds, to_ns
+
+
+def _cube_root(value: int) -> int:
+    """Largest integer whose cube fits, including exact cubes."""
+    low, high = 0, 1 << ((value.bit_length() + 2) // 3)
+    while high - low > 1:
+        mid = (low + high) // 2
+        if mid**3 <= value:
+            low = mid
+        else:
+            high = mid
+    return low
 
 
 class TCPCubic(LossBasedCongestionControl):
-    """Cubic growth with fast convergence and a TCP-friendly estimate.
+    """Expose byte windows and time in seconds, retaining scaled state.
 
-    ``mss``, ``cwnd``, and ``ssthresh`` are bytes. ``beta`` is the fraction
-    **retained** after loss (default 0.7); ``cubic_constant`` is C (default 0.4).
-    Earlier ns.py versions misleadingly called beta=0.2 RFC-compliant and used
-    it as the fraction removed. Explicit beta arguments now have CUBIC's usual
-    retained-fraction meaning. Constructor argument positions stay unchanged.
+    The initial window is at least one MSS so a complete segment fits.
+    The loss factor beta is the fraction retained. Days fixes beta at 7/10
+    and C at 2/5. Scripts can still supply their own ratios.
     """
 
-    # Days bounds its fixed-point state here; keep the same segment ceiling
-    # without importing its integer arithmetic into the educational model.
+    scale = 1_000_000_000
     max_window_segments = 2_000_000
+    _limit = scale * max_window_segments
 
     def __init__(
         self,
@@ -36,10 +46,9 @@ class TCPCubic(LossBasedCongestionControl):
         cubic_constant: float = 0.4,
         debug: bool = False,
     ) -> None:
-        # CUBIC waits for a full segment. A custom MSS can exceed the
-        # default byte window, so keep at least one MSS of startup credit.
-        cwnd = max(mss, cwnd)
-        super().__init__(mss, cwnd, ssthresh, debug)
+        if mss <= 0:
+            raise ValueError("CUBIC MSS must be positive.")
+        super().__init__(mss, max(mss, cwnd), ssthresh, debug)
         if not 0 < beta < 1:
             raise ValueError("beta must be a retained fraction between zero and one")
         if not math.isfinite(cubic_constant) or cubic_constant <= 0:
@@ -48,144 +57,195 @@ class TCPCubic(LossBasedCongestionControl):
         self.cubic_c = cubic_constant
         self.fast_convergence = True
         self.tcp_friendliness = True
+        self._beta = Fraction(str(beta)).as_integer_ratio()
+        # Convert C from segments/s³ to scaled segments/ns³ once.
+        c = Fraction(str(cubic_constant)) * self.scale / NS_PER_SECOND**3
+        self._num, self._den = c.as_integer_ratio()
+        self.w_last_max_scaled = 0
+        self.w_max_scaled = 0
+        self.w_est_scaled = 0
+        self.k_ns = 0
+        self.epoch_start_ns: int | None = None
+        self.srtt_ns = 0
+        self.in_fast_recovery = False
 
-        # W_last_max is the last observed loss window; W_max is the possibly
-        # smaller curve origin chosen by fast convergence. Both are segments.
-        self.W_last_max = 0.0
-        self.W_max = 0.0
-        self.K = 0.0
-        self.epoch_start: float | None = None  # zero is a valid simulation time
-        self.srtt = 0.0
-        self._in_slow_start = cwnd < ssthresh
-        self._in_fast_recovery = False
+    def _scaled(self, size: float) -> int:
+        """Convert bytes to scaled segments before applying any ratios."""
+        return int(size * self.scale // self.mss)
+
+    @property
+    def cwnd_bytes(self) -> int:
+        """Whole bytes the sender may use, without rounding up any residue."""
+        return self.cwnd_scaled * self.mss // self.scale
+
+    @property
+    def cwnd(self) -> float:
+        return self.cwnd_scaled * self.mss / self.scale
+
+    @cwnd.setter
+    def cwnd(self, value: float) -> None:
+        self.cwnd_scaled = min(self._limit, self._scaled(value))
+
+    @property
+    def ssthresh(self) -> float:
+        return self.ssthresh_scaled * self.mss / self.scale
+
+    @ssthresh.setter
+    def ssthresh(self, value: float) -> None:
+        self.ssthresh_scaled = self._scaled(value)
+
+    @property
+    def W_max(self) -> float:
+        return self.w_max_scaled / self.scale
+
+    @W_max.setter
+    def W_max(self, value: float) -> None:
+        self.w_max_scaled = int(value * self.scale)
+
+    @property
+    def W_last_max(self) -> float:
+        return self.w_last_max_scaled / self.scale
+
+    @W_last_max.setter
+    def W_last_max(self, value: float) -> None:
+        self.w_last_max_scaled = int(value * self.scale)
+
+    @property
+    def epoch_start(self) -> float | None:
+        return None if self.epoch_start_ns is None else seconds(self.epoch_start_ns)
+
+    @epoch_start.setter
+    def epoch_start(self, value: float | None) -> None:
+        self.epoch_start_ns = None if value is None else to_ns(value)
+
+    @property
+    def K(self) -> float:
+        return seconds(self.k_ns)
+
+    @K.setter
+    def K(self, value: float) -> None:
+        self.k_ns = to_ns(value)
+
+    @property
+    def srtt(self) -> float:
+        return seconds(self.srtt_ns)
+
+    @srtt.setter
+    def srtt(self, value: float) -> None:
+        self.srtt_ns = to_ns(value)
 
     def ack_received(
-        self,
-        rtt: float | None = 0,
-        current_time: float = 0,
+        self, rtt: float | None = 0, current_time: float = 0,
         acknowledged_bytes: int | None = None,
     ) -> None:
-        """Consume one advancing ACK; an omitted byte count means one MSS.
-
-        None means Karn's rule supplied no fresh RTT sample. A measured zero
-        RTT is valid; the controller floors it at 1 ns, as Days does. This
-        numerical guard does not quantize the floating-point simulator clock.
-        """
+        """Update SRTT even on recovery ACKs, with growth only outside recovery."""
         self.flight_size = None
         if rtt is not None:
-            sample = max(rtt, 1e-9)
-            self.srtt = sample if self.srtt == 0 else (7 * self.srtt + sample) / 8
-        acknowledged = self.mss if acknowledged_bytes is None else acknowledged_bytes
-        if acknowledged <= 0 or self._in_fast_recovery:
+            sample = max(1, to_ns(rtt))
+            self.srtt_ns = (7 * self.srtt_ns + sample) // 8 if self.srtt_ns else sample
+        acked = self.mss if acknowledged_bytes is None else acknowledged_bytes
+        if acked <= 0 or self.in_fast_recovery:
             return
-        if self._in_slow_start:
-            # Days counts a short segment as one, and a cumulative ACK as the
-            # ceiling of ACKed bytes/MSS; this differs from Reno byte counting.
-            segments = (acknowledged + self.mss - 1) // self.mss
-            self.cwnd = min(
-                self.cwnd + segments * self.mss, self.max_window_segments * self.mss
-            )
-            if self.cwnd >= self.ssthresh:
-                self._in_slow_start = False
-                self.epoch_start = current_time
-                if self.W_max == 0:
-                    self.W_max = self.cwnd_in_segments()
-                    self.K = 0.0
+        if self.cwnd_scaled < self.ssthresh_scaled:
+            increase = min(self.scale, self._scaled(acked))
+            self.cwnd_scaled = min(self._limit, self.cwnd_scaled + increase)
+            if self.cwnd_scaled >= self.ssthresh_scaled:
+                self._start_epoch(to_ns(current_time))
         else:
-            self.cubic_update(current_time)
+            self._congestion_avoidance_ack(rtt, current_time, acked)
 
     def _congestion_avoidance_ack(
         self, rtt: float | None, current_time: float, acknowledged_bytes: int,
     ) -> None:
-        """Satisfy the loss-based hook used by the shared controller interface."""
-        _ = (rtt, acknowledged_bytes)
-        self.cubic_update(current_time)
+        self.cubic_update(current_time, acknowledged_bytes)
 
-    def cubic_update(self, current_time: float) -> None:
-        """Apply the Days cubic/friendly rule once per advancing ACK."""
-        if self.epoch_start is None:
-            self.epoch_start = current_time
-            if self.W_max == 0:
-                self.W_max = self.cwnd_in_segments()
-                self.K = 0.0  # a first no-loss epoch starts at its current window
-            else:
-                self.K = math.cbrt(self.W_max * (1 - self.beta) / self.cubic_c)
-        elapsed = max(0.0, current_time - self.epoch_start)
-        rtt = max(self.srtt, 1e-9)
-        friendly = self.beta * self.W_max
-        friendly += 3 * (1 - self.beta) / (1 + self.beta) * elapsed / rtt
-        # Bound both curves before choosing a region, as Days does. If both
-        # saturate they are equal, so the signed cubic ACK step still applies.
-        friendly = min(max(friendly, 1.0), self.max_window_segments)
-        if self.tcp_friendliness and self._cubic_window(elapsed) < friendly:
-            window = friendly
-        else:
-            window = self.cwnd_in_segments()
-            target = self._cubic_window(elapsed + rtt)
-            # In segments: delta=(target-window)/window. Unlike an ACK counter,
-            # this preserves fractional credit and can move down toward target.
-            window += (target - window) / max(window, 1.0)
-        self.cwnd = min(max(window, 1.0), self.max_window_segments) * self.mss
+    def _start_epoch(self, now: int) -> None:
+        self.epoch_start_ns = now
+        self.w_max_scaled = self.w_max_scaled or self.cwnd_scaled
+        self.w_last_max_scaled = self.w_last_max_scaled or self.cwnd_scaled
+        self.w_est_scaled = self.cwnd_scaled
+        gap = max(0, self.w_max_scaled - self.cwnd_scaled)
+        self.k_ns = _cube_root(gap * self._den // self._num)
 
-    def _cubic_window(self, elapsed: float) -> float:
-        # K^3=Wmax*(1-beta)/C makes W(0)=beta*Wmax after loss. Express that
-        # boundary directly so cube-root rounding cannot change region choice.
-        if elapsed == 0 and self.K > 0:
-            window = self.beta * self.W_max
+    def _target(self, elapsed: int) -> int:
+        # Truncate the magnitude toward zero on both sides of the peak.
+        delta = elapsed - self.k_ns
+        change = abs(delta) ** 3 * self._num // self._den
+        target = self.w_max_scaled + (change if delta >= 0 else -change)
+        return min(self._limit, max(self.scale, target))
+
+    def cubic_update(
+        self, current_time: float, acknowledged_bytes: int | None = None,
+    ) -> None:
+        """Choose the friendly estimate or one bounded cubic step (RFC 9438 §4)."""
+        now = to_ns(current_time)
+        if self.epoch_start_ns is None:
+            self._start_epoch(now)
+        assert self.epoch_start_ns is not None
+        elapsed = max(0, now - self.epoch_start_ns)
+        cwnd = self.cwnd_scaled
+        acked = self._scaled(self.mss if acknowledged_bytes is None else acknowledged_bytes)
+        # Alpha is 9/17 for beta=0.7 until W_est reaches the pre-loss window.
+        if self.w_est_scaled < self.w_last_max_scaled:
+            num, den = self._beta
+            gain, cost = 3 * (den - num), den + num
         else:
-            window = self.W_max + self.cubic_c * (elapsed - self.K) ** 3
-        return min(max(window, 1.0), self.max_window_segments)
+            gain, cost = 1, 1
+        growth = acked * gain * self.scale // (cost * cwnd)
+        self.w_est_scaled = min(self._limit, self.w_est_scaled + growth)
+        if self.tcp_friendliness and self._target(elapsed) < self.w_est_scaled:
+            self.cwnd_scaled = max(cwnd, self.w_est_scaled)
+        else:
+            target = self._target(elapsed + self.srtt_ns)
+            target = min(cwnd + cwnd // 2, max(cwnd, target))
+            step = (target - cwnd) * self.scale // cwnd
+            self.cwnd_scaled = min(self._limit, cwnd + step)
+
+    def _reduce(self) -> None:
+        flight = self.cwnd_scaled
+        if self.flight_size is not None:
+            flight = min(self._limit, self._scaled(self.flight_size))
+        num, den = self._beta
+        self.ssthresh_scaled = max(2 * self.scale, flight * num // den)
+        self.w_last_max_scaled = self.cwnd_scaled
+        self.epoch_start_ns = None
+        self.k_ns = self.w_est_scaled = 0
+        self.flight_size = None
 
     def consecutive_dupacks_received(self, packet: object | None = None) -> None:
-        """Enter recovery using actual flight for reduction, cwnd for maxima."""
-        current = self.cwnd_in_segments()
-        if self.fast_convergence and current < self.W_last_max:
-            self.W_max = current * (1 + self.beta) / 2
+        """Cut from actual flight, applying fast convergence to the peak."""
+        self._reduce()
+        num, den = self._beta
+        if self.fast_convergence and self.cwnd_scaled < self.w_max_scaled:
+            self.w_max_scaled = self.cwnd_scaled * (den + num) // (2 * den)
         else:
-            self.W_max = current
-        self.W_last_max = current
-        flight = self.cwnd if self.flight_size is None else self.flight_size
-        reduced = max(self.mss, self.beta * flight)
-        self.ssthresh = max(2 * self.mss, reduced)
-        self.cwnd = min(reduced, self.max_window_segments * self.mss)
-        self.epoch_start = self.current_time
-        self.K = math.cbrt(self.W_max * (1 - self.beta) / self.cubic_c)
-        self._in_fast_recovery = True
-        self._in_slow_start = False
-        self.flight_size = None
+            self.w_max_scaled = self.cwnd_scaled
+        self.cwnd_scaled = min(self._limit, self.ssthresh_scaled + 3 * self.scale)
+        self.in_fast_recovery = True
 
     def more_dupacks_received(self, packet: object | None = None) -> None:
-        """An extra recovery ACK permits one more segment of window."""
-        if self._in_fast_recovery:
-            self.cwnd = min(self.cwnd + self.mss, self.max_window_segments * self.mss)
+        if self.in_fast_recovery:
+            self.cwnd_scaled = min(self._limit, self.cwnd_scaled + self.scale)
         self.flight_size = None
 
-    def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float
-    ) -> None:
-        """Hold CUBIC's recovery window while transport retransmits the next hole.
-
-        Phase 4's conservative recovery hook supplies no RTT measurement; SRTT
-        stays unchanged here and on recovery exit, unlike Days echoed samples.
-        """
+    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
+        debit = self._scaled(acknowledged_bytes)
+        if debit >= self.scale:
+            debit -= self.scale
+        self.cwnd_scaled = max(self.scale, self.cwnd_scaled - debit)
         self.flight_size = None
 
-    def dupack_over(self) -> None:
-        """Deflate to threshold without moving the loss-time epoch."""
-        self.cwnd = min(self.ssthresh, self.max_window_segments * self.mss)
-        self._in_fast_recovery = False
-        self._in_slow_start = False
+    def dupack_over(self, current_time: float | None = None) -> None:
+        """Start the next epoch at the full ACK, if its time is known."""
+        self.cwnd_scaled = self.ssthresh_scaled
+        self.in_fast_recovery = False
         self.flight_size = None
+        if current_time is not None:
+            self._start_epoch(to_ns(current_time))
 
     def timer_expired(self, packet: object | None = None) -> None:
-        """Restart slow start and erase the old curve; retain the RTT estimate."""
-        flight = self.cwnd if self.flight_size is None else self.flight_size
-        self.ssthresh = min(
-            max(2 * self.mss, self.beta * flight), self.max_window_segments * self.mss
-        )
-        self.cwnd = self.mss
-        self.W_max = self.W_last_max = self.K = 0.0
-        self.epoch_start = None
-        self._in_slow_start = True
-        self._in_fast_recovery = False
-        self.flight_size = None
+        """Forget the peak but keep the pre-loss window and the RTT estimate."""
+        self._reduce()
+        self.cwnd_scaled = self.scale
+        self.w_max_scaled = 0
+        self.in_fast_recovery = False

@@ -1,9 +1,10 @@
 """Replay genuine CPU feedback and compare explicitly aligned finite TCP flows."""
 
-from copy import deepcopy
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 import pytest
 import simpy
@@ -11,20 +12,22 @@ import simpy
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.flow import Flow
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
-
+from ns.utils.schedule import seconds, to_ns
 
 REFERENCE = Path(__file__).resolve().parents[1] / "reference"
 FIXTURE = json.loads((REFERENCE / "days_tcp.json").read_text())
 CASES = {case["name"]: case for case in FIXTURE["cases"]}
-NS = 1_000_000_000
-FLOAT_NS = 0.000001  # One femtosecond; no serialization rounding in shared cases.
+type Row = dict[str, Any]
+type Record = tuple[int, float, int]
 
 
-def controller(case):
+def controller(case: Row) -> TCPReno | TCPCubic:
     inputs = case["input"]
     initial = inputs["initial_control"]
     cls = TCPReno if inputs["controller"] == "reno" else TCPCubic
@@ -32,117 +35,68 @@ def controller(case):
                ssthresh=initial["ssthresh_bytes"])
 
 
-def assert_control(cc, expected, cubic):
-    """Require exact Reno state; bound CUBIC's documented integer rounding."""
-    if not cubic:
+def assert_control(sender: TCPPacketGenerator, expected: Row) -> None:
+    """Compare all controller state in Days' integer units."""
+    cc = sender.congestion_control
+    assert sender.dupack == expected["duplicate_acks"]
+    assert (sender.recovery_high_sequence or 0) == expected["recovery_high_sequence"]
+    phase = 2 if sender.in_fast_recovery else int(cc.cwnd >= cc.ssthresh)
+    assert phase == expected["phase"]
+    if isinstance(cc, TCPCubic):
+        assert cc.cwnd_scaled == expected["cwnd_scaled"]
+        assert cc.ssthresh_scaled == expected["ssthresh_scaled"]
+        assert cc.cwnd_bytes == expected["cwnd_bytes"]
+        assert cc.ssthresh_scaled * cc.mss // cc.scale == expected["ssthresh_bytes"]
+        assert cc.w_est_scaled == expected["ca_credit"]
+        assert cc.w_max_scaled == expected["w_max_scaled"]
+        assert cc.w_last_max_scaled == expected["w_last_max_scaled"]
+        assert cc.epoch_start_ns == expected["epoch_start_ns"]
+        assert cc.srtt_ns == expected["srtt_ns"]
+        assert cc.k_ns == expected["k_ns"]
+    else:
         assert cc.cwnd == expected["cwnd_bytes"]
         assert cc.ssthresh == expected["ssthresh_bytes"]
         assert cc.ca_credit == expected["ca_credit"]
-        return
-    # Compare real segment windows against nanosegments, rather than throwing
-    # away Python's sub-byte residue. EWMA flooring accumulates less than 8 ns.
-    # The elapsed-time friendly curve has derivative alpha*t/rtt**2 in RTT.
-    # The friendly branch directly selects this estimate, so its rounding
-    # errors do not sum across ACKs. The cubic branch in these short fixtures
-    # contracts window error; ten avoidance ACKs accumulate <20 nanosegments
-    # of target/ACK-step truncation. Its tiny no-loss curve has a negligible
-    # RTT-time derivative (C=0.4 and elapsed+RTT below 10 microseconds).
-    # Recovery merely holds/inflates the window; it has no RTT-sensitive growth.
-    elapsed_ns = 0 if cc.epoch_start is None else max(
-        0, cc.current_time * NS - cc.epoch_start * NS
-    )
-    rtt_ns = max(1, min(cc.srtt * NS, expected["srtt_ns"]))
-    alpha = 3 * (1 - cc.beta) / (1 + cc.beta)
-    segment_bound = 2e-8
-    if expected["phase"] == 1 and cc.K == 0:
-        segment_bound += alpha * elapsed_ns * 8 / rtt_ns**2
-    assert segment_bound < 0.01  # Less than 5.12 bytes, never a decision tolerance.
-    actual = cc.cwnd / cc.mss
-    assert actual == pytest.approx(expected["cwnd_scaled"] / NS,
-                                   rel=0, abs=max(1e-8, segment_bound))
-    assert cc.ssthresh / cc.mss == pytest.approx(
-        expected["ssthresh_scaled"] / NS, rel=0, abs=1e-8
-    )
-    assert cc.srtt * NS == pytest.approx(expected["srtt_ns"], rel=0, abs=8)
-    assert cc.W_max == pytest.approx(expected["w_max_scaled"] / NS,
-                                     rel=0, abs=1e-8)
-    assert cc.W_last_max == pytest.approx(expected["w_last_max_scaled"] / NS,
-                                          rel=0, abs=1e-8)
-    if expected["epoch_start_ns"] is None:
-        assert cc.epoch_start is None
-    else:
-        assert cc.epoch_start * NS == pytest.approx(expected["epoch_start_ns"],
-                                                   rel=0, abs=FLOAT_NS)
-    assert cc.K * NS == pytest.approx(expected["k_ns"], rel=0, abs=1.1)
-    assert cc._in_fast_recovery == (expected["phase"] == 2)
-    assert cc._in_slow_start == (expected["phase"] == 0)
 
 
-def replay(case, *, recovery_rtt=True):
-    """Apply CPU feedback to public controller hooks, retaining recovery decisions."""
-    cc = controller(case)
-    cubic = case["input"]["controller"] == "cubic"
-    phase = 0
-    dupacks = 0
-    frontier = 0
-    acknowledgment = 0
+def replay(case: Row, *, recovery_rtt: bool = True) -> None:
+    """Feed the recorded ACKs to a real sender. Let its own timer expire."""
+    env = simpy.Environment()
+    flow = Flow(0, "source", "sink", size=case["input"]["total_bytes"])
+    sender = TCPPacketGenerator(env, flow, controller(case))
+    sender.out = PacketSink(env)
     for transition in case["output"]["transitions"]:
-        before, after = transition["before"], transition["after"]
-        assert_control(cc, before, cubic)
-        assert (phase, dupacks, frontier) == (
-            before["phase"], before["duplicate_acks"],
-            before["recovery_high_sequence"],
-        )
+        now = transition["time_ns"]
+        env.run(until=seconds(now))
+        assert_control(sender, transition["before"])
         feedback = transition["input"]
-        now = transition["time_ns"] / NS
-        cc.set_before_control(now, feedback["flight_size_bytes"])
+        assert sender.bytes_in_flight == feedback["flight_size_bytes"]
         kind = feedback["kind"]
+        if kind in ("timeout", "duplicate_ack"):
+            assert sender.next_seq == feedback["recovery_high_sequence"]
         if kind == "timeout":
-            cc.timer_expired()
-            phase, dupacks, frontier = 0, 0, 0
-        elif kind == "duplicate_ack":
-            dupacks += 1
-            if dupacks == 3:
-                cc.consecutive_dupacks_received()
-                phase = 2
-                frontier = feedback["recovery_high_sequence"]
-            elif dupacks > 3:
-                cc.more_dupacks_received()
+            assert sender.timer is not None
+            assert sender.timer.timer_expiry == seconds(now)
+            while env.peek() == env.now:
+                env.step()
         else:
-            assert kind == "new_ack"
-            assert feedback["acknowledgment"] == (
-                acknowledgment + feedback["acknowledged_bytes"]
-            )
-            acknowledgment = feedback["acknowledgment"]
-            dupacks = 0
-            if phase == 2:
-                # CPU echoes attempt RTTs even in recovery. This is a controller
-                # equation replay with that explicit input, not a claim that
-                # Python's conservative Karn transport supplies fresh samples.
-                if cubic and recovery_rtt:
-                    cc.ack_received_bytes(feedback["acknowledged_bytes"],
-                                          feedback["rtt_sample_ns"] / NS, now)
-                if acknowledgment < frontier:
-                    cc.partial_ack_received(feedback["acknowledged_bytes"], now)
-                else:
-                    cc.dupack_over()
-                    phase, frontier = 1, 0
+            ack = Packet(env.now, case["input"]["ack_bytes"], 0, flow_id=10000)
+            if kind == "new_ack":
+                ack.ack = sender.last_ack + feedback["acknowledged_bytes"]
+                assert ack.ack == feedback["acknowledgment"]
+                if recovery_rtt or not sender.in_fast_recovery:
+                    ack.sent_time = seconds(now - feedback["rtt_sample_ns"])
             else:
-                cc.ack_received_bytes(feedback["acknowledged_bytes"],
-                                      feedback["rtt_sample_ns"] / NS, now)
-                if phase == 0 and cc.cwnd >= cc.ssthresh:
-                    phase = 1
-        assert_control(cc, after, cubic)
-        assert (phase, dupacks, frontier) == (
-            after["phase"], after["duplicate_acks"],
-            after["recovery_high_sequence"],
-        )
-    assert acknowledgment == case["output"]["highest_ack"]
+                assert kind == "duplicate_ack"
+                ack.ack = sender.last_ack
+            sender.put(ack)
+        assert_control(sender, transition["after"])
+    assert sender.last_ack == case["output"]["highest_ack"]
 
 
-def test_cpu_provenance_and_real_loss_coverage():
+def test_cpu_provenance_and_real_loss_coverage() -> None:
     reference = FIXTURE["reference"]
-    assert reference["revision"] == "9ff20eac16dcdf752510b05cbcf526684dc05146"
+    assert reference["revision"] == "fa99eb32e57762c635f57904a269093d93f4fcbf"
     assert reference["backend"] == "cpu"
     assert reference["workers"] == 2
     assert reference["observation_mode"] == "full"
@@ -174,97 +128,103 @@ def test_cpu_provenance_and_real_loss_coverage():
 
 
 @pytest.mark.parametrize("name", CASES)
-def test_controller_replays_actual_cpu_feedback(name):
+def test_controller_replays_actual_cpu_feedback(name: str) -> None:
     replay(CASES[name])
 
 
-def test_timeout_fixture_records_its_one_packet_waiting_room():
+def test_timeout_fixture_records_its_one_packet_waiting_room() -> None:
     case = CASES["reno_bottleneck_timeout"]
     assert case["input"]["waiting_capacity_packets"] == 1
     assert case["input"]["total_bytes"] == 6 * case["input"]["mss_bytes"] + 123
     assert case["output"]["dropped_packets"] == 2
     assert sum(t["input"]["kind"] == "timeout"
-               for t in case["output"]["transitions"]) == 2
+               for t in case["output"]["transitions"]) == 1
 
 
 class Recorder:
-    """Observe link-local decisions without imposing a global trace order."""
+    """Record sequence or ACK bytes, packet size and exact nanoseconds."""
 
-    def __init__(self, env, downstream, ack=False):
-        self.env, self.downstream, self.ack = env, downstream, ack
-        self.records = []
+    def __init__(
+        self, env: simpy.Environment, downstream: Any, records: list[Record],
+    ) -> None:
+        self.env = env
+        self.downstream = downstream
+        self.records = records
 
-    def put(self, packet):
-        identity = packet.ack if self.ack else packet.packet_id
-        self.records.append((identity, packet.size, self.env.now * NS))
+    def put(self, packet: Packet) -> object:
+        identity = packet.packet_id if packet.ack is None else packet.ack
+        self.records.append((identity, packet.size, to_ns(self.env.now)))
         return self.downstream.put(packet)
 
 
-def expected_records(case, records, kind):
+def expected_records(case: Row, records: list[Row], kind: str) -> list[Record]:
     packets = {p["packet_id"]: p for p in case["output"]["packets"]}
     field = "acknowledgment" if kind == "ack" else "sequence"
-    return [(packets[r["packet_id"]][field], packets[r["packet_id"]]["size_bytes"],
-             r["time_ns"]) for r in records if packets[r["packet_id"]]["kind"] == kind]
+    return [(p[field], p["size_bytes"], r["time_ns"]) for r in records
+            if (p := packets[r["packet_id"]])["kind"] == kind]
 
 
-def assert_records(actual, expected):
-    assert [r[:2] for r in actual] == [r[:2] for r in expected]
-    assert [r[2] for r in actual] == pytest.approx(
-        [r[2] for r in expected], rel=0, abs=FLOAT_NS
-    )
-
-
-@pytest.mark.parametrize("name", ["reno_growth_short_tail", "reno_avoidance",
-                                 "cubic_growth_short_tail", "cubic_avoidance"])
-def test_aligned_end_to_end_packet_departures_and_acks(name):
+@pytest.mark.parametrize("name", CASES)
+def test_aligned_end_to_end_packet_departures_and_acks(name: str) -> None:
     case = CASES[name]
     inputs, expected = case["input"], case["output"]
     env = simpy.Environment()
-    cc = controller(case)
-    sender = TCPPacketGenerator(env, Flow(0, "source", "sink",
-                                          size=inputs["total_bytes"], start_time=0), cc)
+    flow = Flow(0, "source", "sink", size=inputs["total_bytes"])
+    sender = TCPPacketGenerator(env, flow, controller(case))
     receiver = TCPSink(env)
-    forward = Port(env, rate=inputs["rate_bps"])
+    forward = Port(env, rate=inputs["source_rate_bps"])
     reverse = Port(env, rate=inputs["rate_bps"])
-    forward_wire = Wire(env, delay_dist=lambda: inputs["propagation_ns"] / NS)
-    reverse_wire = Wire(env, delay_dist=lambda: inputs["propagation_ns"] / NS)
-    data_arrivals = Recorder(env, receiver)
-    ack_arrivals = Recorder(env, sender, ack=True)
-    data_departures = Recorder(env, forward_wire)
-    ack_departures = Recorder(env, reverse_wire, ack=True)
+
+    def delay() -> float:
+        return seconds(inputs["propagation_ns"])
+
+    data_departures: list[Record] = []
+    data_arrivals: list[Record] = []
+    ack_departures: list[Record] = []
+    ack_arrivals: list[Record] = []
     sender.out, receiver.out = forward, reverse
-    forward.out, reverse.out = data_departures, ack_departures
-    forward_wire.out, reverse_wire.out = data_arrivals, ack_arrivals
-    # Stop beyond finite completion; stopped Timer processes may retain a wakeup
-    # until their old deadline. Only observations through Days' horizon compare.
-    env.run(until=inputs["stop_time_ns"] / NS)
-    assert_records(data_departures.records,
-                   expected_records(case, expected["departures"], "data"))
-    assert_records(ack_departures.records,
-                   expected_records(case, expected["departures"], "ack"))
-    assert_records(data_arrivals.records, expected_records(case, [
-        r for r in expected["arrivals"] if r["disposition"] == "delivered"], "data"))
-    assert_records(ack_arrivals.records, expected_records(case, [
-        r for r in expected["arrivals"] if r["disposition"] == "feedback"], "ack"))
+    data, feedback = Wire(env, delay), Wire(env, delay)
+    forward.out = Recorder(env, data, data_departures)
+    reverse.out = Recorder(env, feedback, ack_departures)
+    feedback.out = Recorder(env, sender, ack_arrivals)
+    if inputs["bottleneck_loss"]:
+        port = Port(env, inputs["rate_bps"],
+                    waiting_limit=inputs["waiting_capacity_packets"])
+        data.out = port
+        data = Wire(env, delay)
+        port.out = Recorder(env, data, data_departures)
+    data.out = Recorder(env, receiver, data_arrivals)
+    env.run(until=seconds(inputs["stop_time_ns"]))
+
+    assert data_departures == expected_records(case, expected["departures"], "data")
+    assert ack_departures == expected_records(case, expected["departures"], "ack")
+    delivered = [r for r in expected["arrivals"] if r["disposition"] == "delivered"]
+    assert data_arrivals == expected_records(case, delivered, "data")
+    assert ack_arrivals == expected_records(case, expected["arrivals"], "ack")
     assert receiver.bytes_delivered == sender.last_ack == inputs["total_bytes"]
     assert sender.bytes_in_flight == 0
     assert not sender.segment_state and not sender.timers
-    assert len(ack_arrivals.records) == expected["feedback_packets"] == 13
-    assert data_arrivals.records[-1][1] == 123
+    assert len(ack_arrivals) == expected["feedback_packets"]
+    if not inputs["bottleneck_loss"]:
+        assert len(ack_arrivals) == 13
+        assert data_arrivals[-1][1] == 123
+    assert_control(sender, expected["transitions"][-1]["after"])
 
 
 @pytest.mark.parametrize("name", ["reno_avoidance", "cubic_avoidance"])
-def test_reference_comparator_rejects_one_mss_transition_change(name):
+def test_reference_comparator_rejects_one_mss_transition_change(name: str) -> None:
     changed = deepcopy(CASES[name])
     after = changed["output"]["transitions"][0]["after"]
     after["cwnd_bytes"] += 512
-    after["cwnd_scaled"] += NS
+    after["cwnd_scaled"] += TCPCubic.scale
     with pytest.raises(AssertionError):
         replay(changed)
 
 
 @pytest.mark.parametrize("mutation", ["identity", "one_nanosecond"])
-def test_reference_comparator_rejects_departure_change(monkeypatch, mutation):
+def test_reference_comparator_rejects_departure_change(
+    monkeypatch: pytest.MonkeyPatch, mutation: str,
+) -> None:
     name = "reno_growth_short_tail"
     changed = deepcopy(CASES[name])
     if mutation == "identity":
@@ -276,9 +236,14 @@ def test_reference_comparator_rejects_departure_change(monkeypatch, mutation):
         test_aligned_end_to_end_packet_departures_and_acks(name)
 
 
-def test_cubic_recovery_rtt_difference_is_not_hidden_by_tolerance():
-    # Model the Python transport's conservative recovery hooks: no fresh RTT.
-    # CPU's echoed-attempt samples change SRTT on the first partial recovery ACK.
-    # Consequently full post-loss CUBIC transport equivalence is not claimed.
+def test_cubic_recovery_requires_attempt_timestamps() -> None:
     with pytest.raises(AssertionError):
         replay(CASES["cubic_bottleneck_loss"], recovery_rtt=False)
+
+
+@pytest.mark.parametrize("field", ["cwnd_scaled", "srtt_ns", "ca_credit"])
+def test_cubic_rejects_one_unit_of_rounding_error(field: str) -> None:
+    case = deepcopy(CASES["cubic_avoidance"])
+    case["output"]["transitions"][-1]["after"][field] += 1
+    with pytest.raises(AssertionError):
+        replay(case)
