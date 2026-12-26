@@ -82,7 +82,10 @@ def test_cnp_before_a_tied_tick_and_after_the_final_packet() -> None:
     env = simpy.Environment()
     host = Host(env, 8e9)
     host.out = sink = PacketSink(env)
-    cc = DCQCN(8e9, g=1, alpha_resume_interval_ns=100, rate_decrease_interval_ns=99)
+    cc = DCQCN(
+        8e9, g=1, alpha_resume_interval_ns=100, rate_decrease_interval_ns=99,
+        rp_timer_ns=200,
+    )
     source = DCQCNSource(
         env, Flow(0, "a", "b", size=300), cc, host=host, mtu=100,
         pacing_interval=seconds(100),
@@ -120,7 +123,7 @@ def test_stopped_source_reserves_only_tokens_with_a_tick_and_freezes() -> None:
     assert host.next_packet_id() == 3  # The third token never left.
 
 
-def test_empty_ticks_on_a_shared_host_preserve_the_order_of_token_reservations() -> None:
+def test_empty_ticks_on_a_shared_host_preserve_token_order() -> None:
     env = simpy.Environment()
     host = Host(env, 8e9)
     packets: list[Packet] = []
@@ -157,6 +160,29 @@ def test_a_cnp_during_skipped_ticks_splits_credit_at_each_rate_change() -> None:
     # 40 ticks at 1 byte, 50 at 1/2 and 48 at 3/4 earn exactly 101 bytes.
     assert [to_ns(t) for t in sink.packet_times[0]] == [136, 137]
     assert steps < 20
+
+
+def test_lower_rate_can_skip_more_ticks_until_recovery() -> None:
+    env = simpy.Environment()
+    host = Host(env, 8e9)
+    cc = DCQCN(8e9, rate=2e9, g=0, rate_decrease_interval_ns=49)
+    source = DCQCNSource(
+        env, Flow(0, 0, 1, size=200), cc, host=host, mtu=100,
+        pacing_interval=seconds(100),
+    )
+    source.out = sink = PacketSink(env)
+    cnp = Packet(seconds(350), 64, 0)
+    cnp.kind = "dcqcn_cnp"
+    call_at(env, 350, host.put, cnp)
+    env.step()  # Initialize the pacing process.
+    assert to_ns(env.peek()) == 300  # Four ticks at 25 bytes each.
+    while env.peek() <= seconds(700):
+        env.step()
+    # The cut at 400 halved the credit per tick. By 700 there are
+    # 50 bytes left to earn, and no increase can happen by 1100.
+    assert to_ns(env.peek()) == 1100
+    env.run()
+    assert [to_ns(t) for t in sink.arrivals[0]] == [300, 1100]
 
 
 def test_invalid_controller_cannot_stall_pacing() -> None:

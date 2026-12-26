@@ -42,11 +42,13 @@ class DCQCN:
         rates = (max_rate, rate, min_rate, ai_rate, hai_rate)
         if any(not r.is_integer() or r < 0 for r in rates):
             raise ValueError("DCQCN rates must be nonnegative whole bits/s.")
-        if min(min_rate, rate) < 3 or rate > max_rate:
-            raise ValueError("DCQCN needs rates of at least 3 bit/s and rate <= max_rate.")
+        if min(min_rate, rate) < 3:
+            raise ValueError("DCQCN needs a minimum rate of at least 3 bit/s.")
+        if rate > max_rate:
+            raise ValueError("The initial DCQCN rate exceeds max_rate.")
         intervals = (alpha_resume_interval_ns, rate_decrease_interval_ns, rp_timer_ns)
         if any(type(t) is not int or t <= 0 for t in intervals):
-            raise ValueError("DCQCN timer intervals must be positive whole nanoseconds.")
+            raise ValueError("DCQCN intervals must be positive whole nanoseconds.")
         if fast_recovery_times < 0:
             raise ValueError("fast_recovery_times must be nonnegative.")
         self.max_rate = int(max_rate)

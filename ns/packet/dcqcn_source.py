@@ -101,6 +101,28 @@ class DCQCNSource:
             self._finish_ns is None or self._next_ns < self._finish_ns
         )
 
+    def _wake_ns(self, cost: int) -> int:
+        """Skip only ticks that cannot fund a packet, even with new feedback."""
+        when, interval = self._next_ns, self.pacing_interval_ns
+        cc = self.congestion_control
+        # On a shared card, empty ticks can decide who reserves the next ID.
+        if len(self.host.senders) > 1 or self._credit + interval * cc.rate >= cost:
+            return when
+        # A cut restarts the increase timer. Until its earliest possible
+        # firing, a CNP can only cut the rate or clamp it to the minimum.
+        rise = cc.next_increase_ns
+        if not cc.increase_armed:
+            rise = to_ns(self.env.now) + cc.rp_timer_ns
+        before = max(0, (rise - when + interval - 1) // interval)
+        earn = max(cc.rate, cc.min_rate) * interval
+        spare = cost - self._credit - 1  # Equality pays for a packet.
+        skip = min(before, spare // earn)
+        # After that, allow for an immediate jump to the maximum rate.
+        skip += (spare - skip * earn) // (cc.max_rate * interval)
+        if self._finish_ns is not None:
+            skip = min(skip, (self._finish_ns - when - 1) // interval)
+        return when + skip * interval
+
     def _earn_before(self, bound: int) -> None:
         """Group consecutive ticks at one rate, stopping before feedback."""
         cc = self.congestion_control
@@ -119,19 +141,11 @@ class DCQCNSource:
     def run(self) -> Generator[ScheduledEvent, None, None]:
         """Spend credit after same-time CNPs and before the host chooses a frame."""
         cc = self.congestion_control
-        interval = self.pacing_interval_ns
         while self._pending():
             size = min(self.mtu, self.size - self.bytes_emitted)
             # Credit is bit/s times ns, so a byte costs 8 * 10^9 quanta.
             cost = size * 8 * NS_PER_SECOND
-            when = self._next_ns
-            if len(self.host.senders) == 1:
-                # Skip ticks that cannot pay even at the maximum rate. On a
-                # shared card their order can decide who reserves the next ID.
-                skip = max(0, (cost - self._credit - 1) // (cc.max_rate * interval))
-                if self._finish_ns is not None:
-                    skip = min(skip, (self._finish_ns - when - 1) // interval)
-                when += skip * interval
+            when = self._wake_ns(cost)
             yield ScheduledEvent(self.env, when, TIMER, self._key)
             self._earn_before(when + 1)
             packet = None
