@@ -15,7 +15,9 @@ from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
-from ns.utils.schedule import NS_PER_SECOND, TIMER, ScheduledEvent, to_ns
+from ns.utils.schedule import (
+    NS_PER_SECOND, TIMER, ScheduledEvent, serialization_ns, to_ns,
+)
 
 
 class DCQCNSink(PacketSink):
@@ -64,11 +66,16 @@ class DCQCNSource:
     credit. Yield action to wait until the last send or the last allowed
     tick. The host may still have packets queued then. Pass sink= to
     register both ends and connect the hosts' outputs in both directions.
+
+    With ``pacing_interval=None``, one tick spans the time to send an MTU at
+    ``cc.max_rate``, rounded up to whole nanoseconds. The source sends at most
+    one packet per tick, so a longer interval in seconds caps the rate at
+    ``8 * mtu / pacing_interval`` bits/s.
     """
 
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: DCQCN, *, host: Host, mtu: int,
-        pacing_interval: float = 1e-6, sink: DCQCNSink | None = None,
+        pacing_interval: float | None = None, sink: DCQCNSink | None = None,
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("DCQCN needs a positive integer flow size in bytes.")
@@ -76,7 +83,10 @@ class DCQCNSource:
             raise ValueError("mtu must be a positive integer byte count.")
         if flow.start_time is not None and flow.start_time < 0:
             raise ValueError("start_time must be nonnegative.")
-        self.pacing_interval_ns = to_ns(pacing_interval)
+        if pacing_interval is None:
+            self.pacing_interval_ns = serialization_ns(mtu, cc.max_rate)
+        else:
+            self.pacing_interval_ns = to_ns(pacing_interval)
         if self.pacing_interval_ns <= 0:
             raise ValueError("pacing_interval must round to at least one nanosecond.")
 

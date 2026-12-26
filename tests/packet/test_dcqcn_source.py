@@ -34,6 +34,39 @@ def test_cnp_precedes_queued_data_and_cannot_be_marked() -> None:
     assert data.ce and not cnp.ce
 
 
+def test_default_pacing_fills_an_empty_100_gbit_link() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, 100e9), Host(env, 100e9)
+    a.out, b.out = b, a
+    sink = DCQCNSink(env, host=b)
+    flow = Flow(0, "a", "b", size=100_000)
+    DCQCNSource(env, flow, DCQCN(100e9), host=a, mtu=1000, sink=sink)
+    env.run()
+    # 100 packets of 8000 bits each take 80 ns apiece at 100 Gbit/s.
+    assert sink.bytes_received[0] == 100_000
+    assert to_ns(sink.last_arrival[0]) == 8000
+
+
+@pytest.mark.parametrize(
+    ("interval", "expected"), [(None, [81, 243, 405]), (1e-6, [0, 1000, 2000])]
+)
+def test_pacing_uses_the_maximum_rate_unless_overridden(
+    interval: float | None, expected: list[int],
+) -> None:
+    env = simpy.Environment()
+    host = Host(env, 200e9)
+    cc = DCQCN(100e9, rate=50e9)
+    # 8008 bits take 80.08 ns at the maximum rate, rounded up to 81 ns.
+    # Two such ticks at the initial rate buy one packet.
+    source = DCQCNSource(
+        env, Flow(0, 0, 1, size=3003), cc, host=host, mtu=1001,
+        pacing_interval=interval,
+    )
+    source.out = sink = PacketSink(env)
+    env.run()
+    assert [to_ns(t) for t in sink.packet_times[0]] == expected
+
+
 def test_fractional_credit_is_carried_and_each_tick_sends_at_most_one_packet() -> None:
     env = simpy.Environment()
     a, b = Host(env, 8e9), Host(env, 8e9)
