@@ -19,11 +19,11 @@ pip install ns.py
 
 ### Local development with uv
 
-The development target is Python 3.14. Python 3.14.1 is excluded to match
-NetworkX's supported interpreter versions.
+Development uses Python 3.15. We also support Python 3.14, excluding 3.14.1
+to match NetworkX's supported interpreter versions.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it's not already on your machine.
-2. Sync the project and provision a Python 3.14 virtual environment:
+2. Create a Python 3.15 virtual environment with the locked dependencies.
 
    ```shell
    uv sync --locked
