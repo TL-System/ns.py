@@ -1,0 +1,1298 @@
+{
+  "protocol": "dcqcn",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        1
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 32,
+      "discipline": "FIFO",
+      "drop": "TailDrop",
+      "ecn_capacity_bytes": 16000,
+      "ecn": {
+        "kmin_bytes": 2000,
+        "kmax_bytes": 2000,
+        "pmax": 1
+      }
+    },
+    "link": {
+      "propagation_ns": 100,
+      "edge_attributes": [
+        {
+          "propagation_ns": 100,
+          "rate_bps": 4000000000
+        }
+      ]
+    },
+    "flow": [
+      {
+        "flow_type": "DCQCN",
+        "graph": [
+          [
+            0,
+            1
+          ]
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 16000,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          },
+          "dcqcn": {
+            "max_rate_gbps": 8,
+            "min_rate_gbps": 1,
+            "g": 0.25,
+            "ai_rate_gbps": 0.125,
+            "hai_rate_gbps": 0.5,
+            "alpha_resume_interval_ns": 2000,
+            "rate_decrease_interval_ns": 2000,
+            "rp_timer_ns": 2000,
+            "fast_recovery_times": 1,
+            "pacing_interval_ns": 1000,
+            "cnp_interval_ns": 8000
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 5,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 3,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "4abd8ccd80e3877d5c524e32dfdd1c12d628e7a21faabd3f7d567feda20fd554",
+    "arrivals.csv": "a70552ffc69e8e2887ee4428de74047b4ff5790abd78487d495068a42b37f90f",
+    "packets.csv": "00d39c1ec29d9c9c3e53474d171a52dd6a0b48f85bc709b4d8902ba48687f5cb"
+  },
+  "observed": {
+    "sourced_packets": 20,
+    "sourced_bytes": 16256,
+    "received_packets": 16,
+    "received_bytes": 16000,
+    "dropped_packets": 0,
+    "dropped_bytes": 0,
+    "packets": [
+      {
+        "payload": 0,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          1000,
+          3100,
+          4200
+        ],
+        "arrivals_ns": [
+          1100,
+          3200,
+          4300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 6,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          2000,
+          5100,
+          6200
+        ],
+        "arrivals_ns": [
+          2100,
+          5200,
+          6300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 12,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          3000,
+          7100,
+          8200
+        ],
+        "arrivals_ns": [
+          3100,
+          7200,
+          8300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 18,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          4000,
+          9100,
+          10200
+        ],
+        "arrivals_ns": [
+          4100,
+          9200,
+          10300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 24,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          5000,
+          11100,
+          12200
+        ],
+        "arrivals_ns": [
+          5100,
+          11200,
+          12300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 30,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          6000,
+          13100,
+          14200
+        ],
+        "arrivals_ns": [
+          6100,
+          13200,
+          14300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 36,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          7000,
+          15100,
+          16200
+        ],
+        "arrivals_ns": [
+          7100,
+          15200,
+          16300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 42,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          8000,
+          17100,
+          18200
+        ],
+        "arrivals_ns": [
+          8100,
+          17200,
+          18300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 1,
+        "flow": 0,
+        "kind": "dcqcn_cnp",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          8364,
+          8592,
+          8756
+        ],
+        "arrivals_ns": [
+          8464,
+          8692,
+          8856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 48,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          9000,
+          19100,
+          20200
+        ],
+        "arrivals_ns": [
+          9100,
+          19200,
+          20300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 54,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          10000,
+          21100,
+          22200
+        ],
+        "arrivals_ns": [
+          10100,
+          21200,
+          22300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 60,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          11000,
+          23100,
+          24200
+        ],
+        "arrivals_ns": [
+          11100,
+          23200,
+          24300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 66,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          13000,
+          25100,
+          26200
+        ],
+        "arrivals_ns": [
+          13100,
+          25200,
+          26300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 72,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          14000,
+          27100,
+          28200
+        ],
+        "arrivals_ns": [
+          14100,
+          27200,
+          28300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 78,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          16000,
+          29100,
+          30200
+        ],
+        "arrivals_ns": [
+          16100,
+          29200,
+          30300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 7,
+        "flow": 0,
+        "kind": "dcqcn_cnp",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          16364,
+          16592,
+          16756
+        ],
+        "arrivals_ns": [
+          16464,
+          16692,
+          16856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 84,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          17000,
+          31100,
+          32200
+        ],
+        "arrivals_ns": [
+          17100,
+          31200,
+          32300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 90,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 1,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          18000,
+          33100,
+          34200
+        ],
+        "arrivals_ns": [
+          18100,
+          33200,
+          34300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 13,
+        "flow": 0,
+        "kind": "dcqcn_cnp",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          24364,
+          24592,
+          24756
+        ],
+        "arrivals_ns": [
+          24464,
+          24692,
+          24856
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 19,
+        "flow": 0,
+        "kind": "dcqcn_cnp",
+        "size_bytes": 64,
+        "ecn_marked": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          32364,
+          32592,
+          32756
+        ],
+        "arrivals_ns": [
+          32464,
+          32692,
+          32856
+        ],
+        "disposition": "feedback"
+      }
+    ],
+    "aqm": [
+      {
+        "time_ns": 1100,
+        "node_id": 3,
+        "payload_id": 0,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 2100,
+        "node_id": 3,
+        "payload_id": 6,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 3100,
+        "node_id": 3,
+        "payload_id": 12,
+        "queued_bytes_before": 1000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 3200,
+        "node_id": 4,
+        "payload_id": 0,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 4100,
+        "node_id": 3,
+        "payload_id": 18,
+        "queued_bytes_before": 1000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 5100,
+        "node_id": 3,
+        "payload_id": 24,
+        "queued_bytes_before": 2000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 5200,
+        "node_id": 4,
+        "payload_id": 6,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 6100,
+        "node_id": 3,
+        "payload_id": 30,
+        "queued_bytes_before": 2000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 7100,
+        "node_id": 3,
+        "payload_id": 36,
+        "queued_bytes_before": 3000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 7200,
+        "node_id": 4,
+        "payload_id": 12,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 8100,
+        "node_id": 3,
+        "payload_id": 42,
+        "queued_bytes_before": 3000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 8464,
+        "node_id": 5,
+        "payload_id": 1,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 8692,
+        "node_id": 2,
+        "payload_id": 1,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 9100,
+        "node_id": 3,
+        "payload_id": 48,
+        "queued_bytes_before": 4000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 9200,
+        "node_id": 4,
+        "payload_id": 18,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 10100,
+        "node_id": 3,
+        "payload_id": 54,
+        "queued_bytes_before": 4000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 11100,
+        "node_id": 3,
+        "payload_id": 60,
+        "queued_bytes_before": 5000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 11200,
+        "node_id": 4,
+        "payload_id": 24,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 13100,
+        "node_id": 3,
+        "payload_id": 66,
+        "queued_bytes_before": 5000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 13200,
+        "node_id": 4,
+        "payload_id": 30,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 14100,
+        "node_id": 3,
+        "payload_id": 72,
+        "queued_bytes_before": 5000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 15200,
+        "node_id": 4,
+        "payload_id": 36,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 16100,
+        "node_id": 3,
+        "payload_id": 78,
+        "queued_bytes_before": 5000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 16464,
+        "node_id": 5,
+        "payload_id": 7,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 16692,
+        "node_id": 2,
+        "payload_id": 7,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 17100,
+        "node_id": 3,
+        "payload_id": 84,
+        "queued_bytes_before": 6000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 17200,
+        "node_id": 4,
+        "payload_id": 42,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 18100,
+        "node_id": 3,
+        "payload_id": 90,
+        "queued_bytes_before": 6000,
+        "packet_size_bytes": 1000,
+        "ecn_before": 0,
+        "ecn_after": 1,
+        "action": "mark"
+      },
+      {
+        "time_ns": 19200,
+        "node_id": 4,
+        "payload_id": 48,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 21200,
+        "node_id": 4,
+        "payload_id": 54,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 23200,
+        "node_id": 4,
+        "payload_id": 60,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 24464,
+        "node_id": 5,
+        "payload_id": 13,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 24692,
+        "node_id": 2,
+        "payload_id": 13,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 25200,
+        "node_id": 4,
+        "payload_id": 66,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 27200,
+        "node_id": 4,
+        "payload_id": 72,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 29200,
+        "node_id": 4,
+        "payload_id": 78,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 31200,
+        "node_id": 4,
+        "payload_id": 84,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 32464,
+        "node_id": 5,
+        "payload_id": 19,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 32692,
+        "node_id": 2,
+        "payload_id": 19,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 64,
+        "ecn_before": 0,
+        "ecn_after": 0,
+        "action": "enqueue"
+      },
+      {
+        "time_ns": 33200,
+        "node_id": 4,
+        "payload_id": 90,
+        "queued_bytes_before": 0,
+        "packet_size_bytes": 1000,
+        "ecn_before": 1,
+        "ecn_after": 1,
+        "action": "enqueue"
+      }
+    ],
+    "dcqcn": [
+      {
+        "time_ns": 0,
+        "kind": "tick",
+        "bound_ns": 1,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 1000,
+        "kind": "tick",
+        "bound_ns": 1001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 2000,
+        "kind": "tick",
+        "bound_ns": 2001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 3000,
+        "kind": "tick",
+        "bound_ns": 3001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 4000,
+        "kind": "tick",
+        "bound_ns": 4001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 5000,
+        "kind": "tick",
+        "bound_ns": 5001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 6000,
+        "kind": "tick",
+        "bound_ns": 6001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 7000,
+        "kind": "tick",
+        "bound_ns": 7001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 8000,
+        "kind": "tick",
+        "bound_ns": 8001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 8856,
+        "kind": "feedback",
+        "bound_ns": 8856,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 9000,
+        "kind": "tick",
+        "bound_ns": 9001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 10000,
+        "kind": "tick",
+        "bound_ns": 10001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 9223372036854775808,
+        "after_current_rate_bps": 8000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 11000,
+        "kind": "tick",
+        "bound_ns": 11001,
+        "frozen": 0,
+        "alpha_ticks": 1,
+        "increase_fires": 0,
+        "decrease_cuts": 1,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 5000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 12000,
+        "kind": "tick",
+        "bound_ns": 12001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 5000000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 0
+      },
+      {
+        "time_ns": 13000,
+        "kind": "tick",
+        "bound_ns": 13001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 1,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 6500000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 1
+      },
+      {
+        "time_ns": 14000,
+        "kind": "tick",
+        "bound_ns": 14001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 6500000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 1
+      },
+      {
+        "time_ns": 15000,
+        "kind": "tick",
+        "bound_ns": 15001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 1,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 7250000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 2
+      },
+      {
+        "time_ns": 16000,
+        "kind": "tick",
+        "bound_ns": 16001,
+        "frozen": 0,
+        "alpha_ticks": 0,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 6917529027641081856,
+        "after_current_rate_bps": 7250000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 2
+      },
+      {
+        "time_ns": 16856,
+        "kind": "feedback",
+        "bound_ns": 16856,
+        "frozen": 0,
+        "alpha_ticks": 2,
+        "increase_fires": 0,
+        "decrease_cuts": 0,
+        "after_alpha_q63": 3891110078048108544,
+        "after_current_rate_bps": 7250000000,
+        "after_target_rate_bps": 8000000000,
+        "after_stage": 2
+      },
+      {
+        "time_ns": 17000,
+        "kind": "tick",
+        "bound_ns": 17001,
+        "frozen": 1,
+        "alpha_ticks": 1,
+        "increase_fires": 1,
+        "decrease_cuts": 1,
+        "after_alpha_q63": 5224175567749775360,
+        "after_current_rate_bps": 5465576171,
+        "after_target_rate_bps": 7625000000,
+        "after_stage": 0
+      }
+    ]
+  }
+}

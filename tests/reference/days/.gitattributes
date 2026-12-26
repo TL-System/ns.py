@@ -1,0 +1,2 @@
+# Preserve the Days CLI's exact bytes even on checkouts with autocrlf enabled.
+*.csv -text
