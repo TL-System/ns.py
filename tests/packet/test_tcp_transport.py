@@ -471,3 +471,26 @@ def test_timeout_supersedes_pending_partial_recovery_attempt():
     sender.put(ack(2048))
     env.run(until=4)
     assert len(output.records) == 6
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_fast_retransmit_needs_progress_beyond_the_recovery_point(
+    timeout: bool,
+) -> None:
+    env = simpy.Environment()
+    sender, output = sender_for(env, 4096, cc=TCPReno(cwnd=1024))
+    env.run(until=0.01)
+    if timeout:
+        env.run(until=1.01)
+    else:
+        for _ in range(3):
+            sender.put(ack(0))
+    sender.put(ack(1024))
+    for _ in range(3):
+        sender.put(ack(1024))
+    # Equality exits recovery but cannot start another fast retransmit.
+    assert [p.packet_id for _, p in output.records] == [0, 512, 0, 1024, 1536]
+    sender.put(ack(1536))
+    for _ in range(3):
+        sender.put(ack(1536))
+    assert [p.packet_id for _, p in output.records].count(1536) == 2

@@ -247,7 +247,7 @@ class BBRPacketGenerator(_Sender):
         self.dupack = 0
         if self.recovery_high_sequence is not None:
             self.congestion_control.dupack_over()
-        self.recovery_high_sequence = None
+        self.recovery_high_sequence = self.next_seq
         self.congestion_control.set_before_control(self.env.now, self.packet_in_flight)
         # The controller receives its own metadata object, never a queued attempt.
         self.congestion_control.timer_expired(self._build_packet(state))

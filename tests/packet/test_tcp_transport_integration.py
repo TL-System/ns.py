@@ -264,3 +264,20 @@ def test_application_arrival_at_exclusive_finish_sends_no_data(sender_type):
     assert data.attempts == []
     assert sender.action.triggered
     assert_drained(env, sender, receiver, data, 0)
+
+
+def test_one_timeout_repairs_three_losses_in_a_window(
+    sender_type: type[TCPPacketGenerator] | type[BBRPacketGenerator],
+) -> None:
+    env, sender, receiver = connection(sender_type, size=900, cwnd=900)
+    data = ExplicitPath(env, receiver, lambda _, i: () if i < 3 else (0.01,))
+    sender.out = data
+    receiver.out = ExplicitPath(env, sender, lambda *_: (0.01,))
+    env.run(until=1.07)
+    # At t=1 retry byte 0. Each subsequent ACK below 900 exposes another
+    # hole one RTT later, even though the new-data deadline has passed.
+    assert [(t, p.packet_id) for t, p in data.attempts] == [
+        (0, 0), (0, 300), (0, 600), (1, 0), (1.02, 300), (1.04, 600)
+    ]
+    assert sender.congestion_control.events.count("timeout") == 1
+    assert_drained(env, sender, receiver, data, 900)

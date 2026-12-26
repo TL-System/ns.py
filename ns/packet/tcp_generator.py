@@ -175,6 +175,7 @@ class TCPPacketGenerator(_Sender):
             raise ValueError("TCP flow size must be a nonnegative integer byte count.")
 
         super().__init__(env, flow, cc, element_id, debug)
+        self.in_fast_recovery = False
         self.rtt_var = 0.0
         self.smoothed_rtt = 0.0
         self.last_rtt_sample = 0.0
@@ -279,7 +280,10 @@ class TCPPacketGenerator(_Sender):
         self._before_control()
         self.congestion_control.timer_expired()
         self.dupack = 0
-        self.recovery_high_sequence = None
+        # Days records a recovery point even on timeout. Until that flight
+        # drains each advancing ACK exposes the next missing byte range.
+        self.recovery_high_sequence = self.next_seq
+        self.in_fast_recovery = False
         # Backoff belongs to the connection, including its next new-data timer.
         # Match Days's 60-second maximum (permitted by RFC 6298 §2.5).
         self.rto = min(60.0, self.rto * 2)
@@ -323,11 +327,12 @@ class TCPPacketGenerator(_Sender):
                 # Recovery covers the bytes outstanding at entry. Later duplicate
                 # ACKs may send fresh bytes but never move this exit frontier.
                 self.recovery_high_sequence = self.next_seq
+                self.in_fast_recovery = True
                 self._before_control()
                 self.congestion_control.consecutive_dupacks_received()
                 self._restart_timer()
                 self._send(retry=True, fill=False)
-            elif self.recovery_high_sequence is not None:
+            elif self.in_fast_recovery:
                 self._before_control()
                 self.congestion_control.more_dupacks_received()
                 self._send()
@@ -366,17 +371,17 @@ class TCPPacketGenerator(_Sender):
                 self.sent_packets[sequence] = attempt
 
         self._restart_timer()
-        retry = False
-        if self.recovery_high_sequence is not None:
-            if sequence < self.recovery_high_sequence:
+        high = self.recovery_high_sequence
+        retry = high is not None and sequence < high
+        if self.in_fast_recovery:
+            if retry:
                 # A NewReno partial ACK signals another hole: stay in recovery
                 # and retransmit it without repeating the fast-loss reduction.
                 hook = getattr(self.congestion_control, "partial_ack_received", None)
                 if hook is not None:
                     hook(sequence - previous_ack, self.env.now)
-                retry = True
             else:
-                self.recovery_high_sequence = None
+                self.in_fast_recovery = False
                 self.congestion_control.dupack_over()
                 # The exit ACK does not also grow the congestion window.
         else:
@@ -390,6 +395,10 @@ class TCPPacketGenerator(_Sender):
                 self.congestion_control.ack_received(rtt, self.env.now)
             else:
                 hook(sequence - previous_ack, sample, self.env.now)
+        # Equality exits fast recovery. Only advancing beyond the old flight
+        # permits another fast retransmit (Days, RFC 6582 recovery guard).
+        if high is not None and sequence > high:
+            self.recovery_high_sequence = None
         if self.debug:
             print(
                 f"TCP {self.element_id} ACK={self.last_ack}, "
