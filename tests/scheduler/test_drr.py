@@ -292,6 +292,16 @@ def test_weights_must_define_finite_positive_byte_credit(weights):
         DRRServer(simpy.Environment(), 12000, weights)
 
 
+@pytest.mark.parametrize("size", [-1, math.nan, math.inf])
+def test_reject_a_head_that_cannot_be_serialized(size: float) -> None:
+    env = simpy.Environment()
+    server = make_server(env)
+    with pytest.raises(ValueError, match="size"):
+        server.put(packet(0, 0, size))
+    assert server.packets_received == server.total_packets() == 0
+    assert env.peek() == math.inf
+
+
 @pytest.mark.parametrize("rate", [0, -1, math.nan, math.inf])
 def test_rate_rejects_invalid_serialization_intervals(rate):
     with pytest.raises(ValueError, match="rate"):

@@ -133,6 +133,8 @@ class Scheduler:
         upstream_store: Any = None,
     ) -> simpy.Event | None:
         """Admit a packet and wake an idle port, or return None on tail drop."""
+        if not isfinite(packet.size) or packet.size < 0:
+            raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
         class_id = self.flow_classes(packet)
         limit = self.waiting_limit
