@@ -1,58 +1,59 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test_and_build:
+  checks:
+    name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14", "3.15"]
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
+          python-version: ${{ matrix.python }}
 
-      - name: Install Python
-        run: uv python install
-
-      - name: Sync dependencies
+      - name: Install the locked dependencies
         run: uv sync --locked
 
       - name: Check types
-        run: uv run --locked ty check
+        run: uv run --locked ty check --python-version ${{ matrix.python }}
 
-      - name: Run regression tests
+      - name: Run the tests
         run: uv run --locked pytest -q
 
-      - name: Run finite headless examples
+      - name: Run the examples
         run: uv run --locked python scripts/run_examples.py
 
-      - name: Build distributions
+      - name: Build the package
         run: uv build
 
-      - name: Install and import the wheel in isolation
-        run: |
-          uv venv --python 3.14 "$RUNNER_TEMP/ns-wheel"
-          uv pip install --python "$RUNNER_TEMP/ns-wheel/bin/python" dist/*.whl
-          "$RUNNER_TEMP/ns-wheel/bin/python" -I - <<'PY'
-          import importlib
-          import importlib.metadata
-          import pkgutil
-          import ns
+      - name: Import every module from the built wheel
+        run: uv run --isolated --no-project --with dist/*.whl python -I scripts/check_wheel.py
 
-          modules = list(pkgutil.walk_packages(ns.__path__, ns.__name__ + "."))
-          for module in modules:
-              importlib.import_module(module.name)
-          assert ns.__version__ == importlib.metadata.version("ns.py")
-          print(f"Imported ns.py {ns.__version__} and {len(modules)} submodules")
-          PY
+  # One stable name to require before merging, whatever the matrix holds.
+  passed:
+    name: CI passed
+    if: always()
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: test "${{ needs.checks.result }}" = success
