@@ -10,8 +10,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-
 REVISION = "9ff20eac16dcdf752510b05cbcf526684dc05146"
+TCP_REVISION = "fa99eb32e57762c635f57904a269093d93f4fcbf"
 HERE = Path(__file__).resolve().parent
 
 
@@ -28,8 +28,9 @@ def main() -> None:
     revision = subprocess.check_output(
         ["git", "-C", str(days_root), "rev-parse", "HEAD"], text=True
     ).strip()
-    if revision != REVISION:
-        parser.error(f"Days revision must be {REVISION}; found {revision}")
+    expected = TCP_REVISION if args.case == "tcp" else REVISION
+    if revision != expected:
+        parser.error(f"Days revision must be {expected}; found {revision}")
     changes = subprocess.check_output(
         ["git", "-C", str(days_root), "status", "--porcelain", "--untracked-files=no"],
         text=True,

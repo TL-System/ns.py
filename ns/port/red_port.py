@@ -5,30 +5,21 @@ import random
 
 import simpy
 
-from ns.packet.packet import Packet
 from ns.port.port import Port
+from ns.utils.schedule import Origin
 
 
 class REDPort(Port):
     """A FIFO port with arrival-sampled RED and ordinary hard capacity admission.
 
-    ``rate`` is bits/second (zero means unlimited); ``qlimit`` is a resident
-    byte/packet capacity, including service and downstream retention. None is
-    unlimited, zero admits nothing, and an exact fit is accepted, as in Port.
+    Each arrival samples resident bytes or packets before its own admission,
+    including departures at this instant. Even a drop at the Port's qlimit or
+    waiting_limit updates the EWMA with alpha = 2**(-weight_factor).
 
-    On every arrival, including capacity drops, sample occupancy *before* the
-    arriving packet and update the EWMA with alpha = 2**(-weight_factor).
-    At/below min_threshold no packet is dropped; in the open threshold interval
-    drop with linearly increasing probability, and at/above max_threshold drop
-    unconditionally. max_probability is the probability approached from below.
-    Thresholds use the same byte/packet unit as qlimit.
-
-    The simplified model updates only on arrivals: elapsed idle time itself does
-    not decay the average. This matches current Days' arrival recurrence, but
-    Days samples waiting slots and uses a deterministic counter. Here we retain
-    Port's resident accounting and independent random draws, with no RED count
-    correction or ECN marking. Tests inject explicit draws instead of equating
-    random seeds across simulators.
+    Above min_threshold the drop probability rises linearly from zero toward
+    max_probability. At max_threshold and above, the drop is certain. This
+    simplified version of Floyd and Jacobson's Random Early Detection draws
+    independently, without count correction, idle decay or ECN marking.
     """
 
     def __init__(
@@ -44,6 +35,8 @@ class REDPort(Port):
         limit_bytes: bool = False,
         zero_downstream_buffer: bool = False,
         debug: bool = False,
+        origin: Origin | None = None,
+        waiting_limit: int | None = None,
     ) -> None:
         if (
             not all(math.isfinite(value) for value in (
@@ -61,7 +54,7 @@ class REDPort(Port):
         super().__init__(
             env, rate, element_id=element_id, qlimit=qlimit,
             limit_bytes=limit_bytes, zero_downstream_buffer=zero_downstream_buffer,
-            debug=debug,
+            debug=debug, origin=origin, waiting_limit=waiting_limit,
         )
         self.max_probability = max_probability
         self.max_threshold = max_threshold
@@ -69,37 +62,16 @@ class REDPort(Port):
         self.weight_factor = weight_factor
         self.average_queue_size = 0
 
-    def put(self, packet: Packet) -> simpy.Event | None:
-        """Sample residents, then decide admission exactly once for this arrival."""
-        resident_packets = (
-            self.packets_received - self.packets_dropped - self._packets_removed
-        )
-        sample = self.byte_size if self.limit_bytes else resident_packets
+    def _drop(self, depth: float, increment: float) -> bool:
+        """Update the average even when capacity precludes a random draw."""
         alpha = 2**-self.weight_factor
-        self.average_queue_size = (1 - alpha) * self.average_queue_size + alpha * sample
-
-        # Hard capacity comes first, so overflow never consumes a random draw.
-        # Delegate admission/accounting to Port rather than maintaining a second
-        # implementation that forgets service or retained downstream ownership.
-        post_depth = sample + (packet.size if self.limit_bytes else 1)
-        if self.qlimit is not None and post_depth > self.qlimit:
-            return super().put(packet)
-
-        average = self.average_queue_size
-        drop = average >= self.max_threshold
-        if self.min_threshold < average < self.max_threshold:
-            probability = self.max_probability * (
-                (average - self.min_threshold)
-                / (self.max_threshold - self.min_threshold)
-            )
-            # Strict comparison gives probability zero no drops, even for draw 0.
-            drop = random.uniform(0, 1) < probability
-        if drop:
-            self.packets_received += 1
-            self.packets_dropped += 1
-            if self.element_id is not None:
-                packet.perhop_time[self.element_id] = self.env.now
-            if self.debug:
-                print(f"RED dropped packet {packet.packet_id}: average {average}")
-            return None
-        return super().put(packet)
+        average = (1 - alpha) * self.average_queue_size + alpha * depth
+        self.average_queue_size = average
+        if super()._drop(depth, increment) or average >= self.max_threshold:
+            return True
+        if average <= self.min_threshold:
+            return False
+        probability = self.max_probability * (
+            (average - self.min_threshold) / (self.max_threshold - self.min_threshold)
+        )
+        return random.uniform(0, 1) < probability

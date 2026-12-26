@@ -41,18 +41,13 @@ class Packet:
         size: float,
         packet_id: int,
         realtime: float = 0,
-        last_ack_time: float = 0,
-        delivered: int = -1,
         src: Hashable = "source",
         dst: Hashable = "destination",
         flow_id: Hashable = 0,
         payload: Any = None,
-        tx_in_flight: int = -1,
     ) -> None:
         self.time = time
-        self.delivered_time: float | None = last_ack_time
-        self.first_sent_time: float = 0
-        # Delivery sampling replaces this with the latest attempt's send time.
+        # When this attempt left the sender. A TCP receiver echoes it on the ACK.
         self.sent_time: float | None = None
         self.size = size
         self.packet_id = packet_id
@@ -61,19 +56,13 @@ class Packet:
         self.dst = dst
         self.flow_id = flow_id
         self.payload = payload
-        self.lost = 0
-        self.self_lost = False
-        self.tx_in_flight = tx_in_flight
-        self.delivered: float
-        if delivered == -1:
-            self.delivered = packet_id
-        else:
-            self.delivered = delivered
-
-        self.is_app_limited = False
         self.color = None  # String color used by two-rate shaping and TrTCM.
         self.prio = {}  # used by the Static Priority scheduler
         self.ack = None  # used by TCPPacketGenerator and TCPSink
+        # Number of this transmission within a run, which a Host sets if it is None.
+        self.uid: int | None = None
+        # ECN: the sender supports it, a queue marked the packet, the receiver echoes a mark.
+        self.ect = self.ce = self.ece = False
         # Latest wire-entry time, retained as diagnostic metadata for compatibility.
         # Wire keeps its actual propagation clock locally so sharing this packet
         # across two paths cannot overwrite either path's timing state.

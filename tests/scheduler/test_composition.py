@@ -5,21 +5,25 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.port.port import Port
+from ns.scheduler.base import Scheduler
 from ns.scheduler.drr import DRRServer
 from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.sp import SPServer
 from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
+from ns.scheduler.wrr import WRRServer
+from ns.switch.fair import FairPacketSwitch as FairSwitch
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.utils.taggedstore import TaggedStore
 
-KINDS = ["SP", "DRR", "WFQ", "VirtualClock"]
 SERVER_TYPES = {
     "SP": SPServer,
     "DRR": DRRServer,
+    "WRR": WRRServer,
     "WFQ": WFQServer,
     "VirtualClock": VirtualClockServer,
 }
+KINDS = list(SERVER_TYPES)
 
 
 class CaptureSink:
@@ -37,17 +41,11 @@ def packet(identity, flow_id, size=100):
 
 def server(env, kind, classes, rate=800, **kwargs):
     # Parameters affect the chosen algorithm only; all expose the same hooks.
-    if kind == "SP":
-        return SPServer(env, rate, classes, **kwargs)
-    if kind == "VirtualClock":
-        return VirtualClockServer(env, rate, classes, **kwargs)
     return SERVER_TYPES[kind](env, rate, classes, **kwargs)
 
 
-def retained(server):
+def retained(server: Scheduler) -> set[Packet]:
     """Return the original objects still owned by a scheduler's physical store."""
-    if hasattr(server, "store"):
-        return {item[2] for item in server.store.items}
     return {item for store in server.stores.values() for item in store.items}
 
 
@@ -69,7 +67,10 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     # Low's 2000 bytes exceed DRR's fixed quantum and give it a large finish
     # tag in both heap schedulers. SP gives high an explicitly larger priority.
     classes = {"blocker": 1, "low": 1, "high": 2}
-    if downstream_kind == "VirtualClock":
+    if downstream_kind == "WRR":
+        # On its next visit WRR moves from the blocker to high before low.
+        classes = {"blocker": 1, "high": 1, "low": 1}
+    elif downstream_kind == "VirtualClock":
         classes = {"blocker": 1 / 800, "low": 1 / 800, "high": 1 / 8000}
     downstream = server(
         env, downstream_kind, classes,
@@ -201,7 +202,7 @@ def test_zero_buffer_accepts_direct_input_without_upstream_hooks(kind):
     assert not element.upstream_updates
 
 
-@pytest.mark.parametrize("kind", ["SP", "DRR", "VirtualClock"])
+@pytest.mark.parametrize("kind", KINDS)
 def test_monitor_includes_service_once_under_mapped_classes(kind):
     env = simpy.Environment()
     element = server(
@@ -274,3 +275,39 @@ def test_simple_switch_routes_to_fifo_ports():
 def test_fair_switch_rejects_unknown_scheduler():
     with pytest.raises(ValueError, match="Scheduler type"):
         FairPacketSwitch(simpy.Environment(), 1, 800, 1, [1], "unknown")
+
+
+@pytest.mark.parametrize("fair", [False, True], ids=["fifo", "fair"])
+def test_switch_returns_egress_admission_or_drop(fair: bool) -> None:
+    env = simpy.Environment()
+    switch = (
+        FairPacketSwitch(env, 1, 800, 1, [1], "WRR")
+        if fair else SimplePacketSwitch(env, 1, 800, 1)
+    )
+    switch.demux.fib = {0: 0}
+    switch.ports[0].out = sink = CaptureSink(env)
+    first, dropped, later = [packet(i, 0) for i in range(3)]
+    admitted = switch.put(first)
+    assert isinstance(admitted, simpy.Event) and admitted.processed
+    assert switch.put(dropped) is None
+    env.run(until=1.5)
+    assert switch.put(later) is admitted
+    env.run()
+    assert sink.observed == [(first, 1), (later, 2.5)]
+
+
+def test_wrr_switch_groups_flows_and_preserves_fifo_within_class() -> None:
+    assert FairSwitch is FairPacketSwitch
+    env = simpy.Environment()
+    switch = FairSwitch(
+        env, 1, 8_000_000_000, 4, {"a": 2, "b": 1}, "WRR",
+        flow_classes=lambda p: "b" if p.flow_id == 7 else "a",
+    )
+    switch.demux.fib = {7: 0, 8: 0, 9: 0}
+    switch.ports[0].out = sink = CaptureSink(env)
+    for i, flow in enumerate([7, 9, 8, 9, 7]):
+        switch.put(Packet(0, 1, i, flow_id=flow))
+    env.run()
+    assert [item.packet_id for item, _ in sink.observed] == [1, 2, 0, 3]
+    assert switch.egress_ports[0].packets_dropped == 1
+    assert switch.egress_ports[0].byte_size == 0

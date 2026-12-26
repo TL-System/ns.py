@@ -24,7 +24,7 @@ class FlowDemux:
         self.packets_received = 0
         self.packets_dropped = 0
 
-    def put(self, packet: Packet) -> None:
+    def put(self, packet: Packet) -> Any:
         """Sends a packet to this element."""
         self.packets_received += 1
         flow_id = packet.flow_id
@@ -38,5 +38,5 @@ class FlowDemux:
             out = self.default
         if out is None:
             self.packets_dropped += 1
-        else:
-            out.put(packet)
+            return None
+        return out.put(packet)

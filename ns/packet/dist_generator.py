@@ -9,6 +9,7 @@ any network element with a `put()` member function.
 
 import math
 from collections.abc import Callable, Generator, Hashable
+from numbers import Integral
 from typing import Any
 
 import simpy
@@ -91,6 +92,10 @@ class DistPacketGenerator:
             packet_size = self.size_dist()
             if not math.isfinite(packet_size) or packet_size < 0:
                 raise ValueError("packet size must be finite and nonnegative.")
+            # NumPy integer draws must not limit counters to a fixed word size.
+            # Keep fractional sizes for analytical queue models.
+            if not isinstance(packet_size, int) and isinstance(packet_size, Integral):
+                packet_size = int(packet_size)
             # Packet sizes and the application budget are both measured in bytes.
             packet_size = min(packet_size, self.size - self.sent_size)
             packet = Packet(

@@ -5,9 +5,9 @@ This discrete-event network simulator is based on [`simpy`](https://simpy.readth
 Use it to study packet timing, scheduling, queue occupancy, and congestion
 control by connecting small components through `out` and `put(packet)`. The
 models deliberately omit some production protocol mechanisms; read the
-[model notes](docs/model_notes.md) before interpreting results as TCP, WFQ, RED,
-or BBR behavior. The [audit inventory](docs/modernization.md#component-inventory)
-links each module to its tests and reference evidence.
+[model notes](docs/model_notes.md) before interpreting results as TCP, WFQ or
+RED behavior. The [test suite](tests/) groups checks by component. The
+[reference fixtures](tests/reference/README.md) document comparisons with Days.
 
 ## Installation
 
@@ -19,11 +19,11 @@ pip install ns.py
 
 ### Local development with uv
 
-The development target is Python 3.14. Python 3.14.1 is excluded to match
-NetworkX's supported interpreter versions.
+Development uses Python 3.15. We also support Python 3.14, excluding 3.14.1
+to match NetworkX's supported interpreter versions.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if it's not already on your machine.
-2. Sync the project and provision a Python 3.14 virtual environment:
+2. Create a Python 3.15 virtual environment with the locked dependencies.
 
    ```shell
    uv sync --locked
@@ -61,8 +61,6 @@ The network components that have already been implemented include:
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
 
-* `BBRPacketGenerator`: models a paced TCP sender using the [educational BBR controller](docs/bbr.md).
-
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 
 * `PacketSink`: receives packets and records delay statistics.
@@ -99,6 +97,8 @@ The network components that have already been implemented include:
 
 * `DRRServer`: a Deficit Round Robin (DRR) scheduler.
 
+* `WRRServer`: a Weighted Round Robin (WRR) scheduler.
+
 * `VirtualClockServer`: a Virtual Clock scheduler.
 
 * `SimplePacketSwitch`: a packet switch with a FIFO bounded buffer on each of the outgoing ports.
@@ -107,7 +107,7 @@ The network components that have already been implemented include:
 
 * `PortMonitor`: records the number of packets in a `Port`. The monitoring interval follows a given distribution.
 
-* `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, or `DRRServer`.
+* `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
 
 ## Current utilities
 
@@ -252,15 +252,13 @@ self.out.put(packet)
 ```
 
 Packet sizes are bytes and link rates are bits/second, so the factor of eight
-converts bytes to bits. Most clocks use seconds. BBR pacing and `StackDelayer`
-use bytes/second instead; check each component's documented units.
+converts bytes to bits. Most clocks use seconds. `StackDelayer`
+uses bytes/second instead; check each component's documented units.
 
 Each repeating process path must yield an event. An idle server should wait for
 work; repeatedly yielding zero-time events without eventual time progress can
-still stall a simulation. Schedulers may use a zero-time selection wait to admit
-already scheduled same-time arrivals, then perform nonpreemptive service. WFQ
-and Virtual Clock wake separately from selection so an idle heap `get()` cannot
-reserve a packet before other same-time arrivals are considered.
+still stall a simulation. Schedulers choose the next packet after all arrivals
+of the same instant and serve it without interruption.
 
 Demultiplexers, splitters, sinks, and markers normally act synchronously inside
 `put()` and need no process of their own. A downstream `put()` may call back
