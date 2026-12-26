@@ -15,7 +15,7 @@ type Firings = tuple[int, int, int]  # alpha ticks, increases, cuts
 class DCQCN:
     """One flow's rate in bits/s, with whole nanosecond times and intervals.
 
-    Deliver all marks with ``on_feedback(now)``, then call ``advance(now)``
+    Deliver all marks with ``on_feedback(now_ns)``, then call ``advance(now_ns)``
     before reading the state at that time. Timer intervals must be positive.
     Pass a decimal string for ``g`` to preserve every digit of a long gain.
     The methods return the counts of alpha ticks, rate increases and cuts.
@@ -30,9 +30,9 @@ class DCQCN:
         g: float | str = 1 / 256,
         ai_rate: int = 50_000_000,
         hai_rate: int = 100_000_000,
-        alpha_resume_interval: int = 1000,
-        rate_decrease_interval: int = 4000,
-        rp_timer: int = 900_000,
+        alpha_resume_interval_ns: int = 1000,
+        rate_decrease_interval_ns: int = 4000,
+        rp_timer_ns: int = 900_000,
         fast_recovery_times: int = 1,
         clamp_target_rate: bool = False,
     ) -> None:
@@ -43,9 +43,9 @@ class DCQCN:
         self.g_q63 = round(Fraction(str(g)) * DCQCN_ALPHA_ONE)
         self.ai_rate = ai_rate
         self.hai_rate = hai_rate
-        self.alpha_resume_interval = alpha_resume_interval
-        self.rate_decrease_interval = rate_decrease_interval
-        self.rp_timer = rp_timer
+        self.alpha_resume_interval_ns = alpha_resume_interval_ns
+        self.rate_decrease_interval_ns = rate_decrease_interval_ns
+        self.rp_timer_ns = rp_timer_ns
         self.fast_recovery_times = fast_recovery_times
         self.clamp_target_rate = clamp_target_rate
 
@@ -60,28 +60,28 @@ class DCQCN:
         """Congestion estimate as a fraction."""
         return self.alpha_q63 / DCQCN_ALPHA_ONE
 
-    def on_feedback(self, now: int) -> Firings:
+    def on_feedback(self, now_ns: int) -> Firings:
         """Apply strictly earlier timers, then record one CNP or ECN echo."""
         if not self.armed:
             # The first mark requests a cut but does not count in the EWMA.
             self.armed = self.decrease_pending = True
-            self.next_alpha_ns = now + self.alpha_resume_interval
-            self.next_decrease_ns = now + self.rate_decrease_interval + 1
+            self.next_alpha_ns = now_ns + self.alpha_resume_interval_ns
+            self.next_decrease_ns = now_ns + self.rate_decrease_interval_ns + 1
             return 0, 0, 0
-        counts = self.advance(now, inclusive=False)
+        counts = self.advance(now_ns, inclusive=False)
         self.alpha_pending = self.decrease_pending = True
         return counts
 
-    def advance(self, now: int, *, inclusive: bool = True) -> Firings:
-        """Settle all timers through now. A completing ACK excludes ties."""
+    def advance(self, now_ns: int, *, inclusive: bool = True) -> Firings:
+        """Settle all timers through ``now_ns``. A completing ACK excludes ties."""
         if not self.armed:
             return 0, 0, 0
-        bound = now + int(inclusive)
+        bound = now_ns + int(inclusive)
         ticks, increases, cuts = self.materialize(bound)
         ticks += self._alpha_through(bound - 1)
         # Skip idle checks without moving the original decrease grid.
         if self.next_decrease_ns < bound:
-            period = self.rate_decrease_interval
+            period = self.rate_decrease_interval_ns
             elapsed = bound - self.next_decrease_ns
             self.next_decrease_ns += (elapsed + period - 1) // period * period
         return ticks, increases, cuts
@@ -107,11 +107,11 @@ class DCQCN:
                 self._decrease()
                 cuts += 1
 
-    def _alpha_through(self, now: int) -> int:
-        if now < self.next_alpha_ns:
+    def _alpha_through(self, now_ns: int) -> int:
+        if now_ns < self.next_alpha_ns:
             return 0
-        ticks = (now - self.next_alpha_ns) // self.alpha_resume_interval + 1
-        self.next_alpha_ns += ticks * self.alpha_resume_interval
+        ticks = (now_ns - self.next_alpha_ns) // self.alpha_resume_interval_ns + 1
+        self.next_alpha_ns += ticks * self.alpha_resume_interval_ns
         # Only the first tick can see a mark. Floor each decay individually.
         keep = DCQCN_ALPHA_ONE - self.g_q63
         self.alpha_q63 = keep * self.alpha_q63 // DCQCN_ALPHA_ONE
@@ -132,7 +132,7 @@ class DCQCN:
             self.target_rate = min(self.max_rate, self.target_rate + step)
         self.rate = self.rate // 2 + self.target_rate // 2
         self.stage = min(self.stage + 1, first_ai + 1)
-        self.next_increase_ns += self.rp_timer
+        self.next_increase_ns += self.rp_timer_ns
 
     def _decrease(self) -> None:
         if self.clamp_target_rate or self.stage:
@@ -144,5 +144,5 @@ class DCQCN:
         self.stage = 0
         self.decrease_pending = False
         self.increase_armed = True
-        self.next_increase_ns = self.next_decrease_ns + self.rp_timer
-        self.next_decrease_ns += self.rate_decrease_interval
+        self.next_increase_ns = self.next_decrease_ns + self.rp_timer_ns
+        self.next_decrease_ns += self.rate_decrease_interval_ns

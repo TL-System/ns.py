@@ -20,20 +20,20 @@ def _q16(value: float | str) -> int:
     return round(Fraction(str(value)) * Q16)
 
 
-def _scale_table(low: int, high: int, extra: int) -> tuple[int, ...]:
+def _scale_table(low: int, high: int, extra_ns: int) -> tuple[int, ...]:
     """Tabulate the inverse-square-root delay adder in whole ns."""
-    if not extra or low == high:
+    if not extra_ns or low == high:
         return (0,) * 130
     # Keep 16 extra fractional bits in each square root.
     lo, hi = isqrt(low << 32), isqrt(high << 32)
 
     def adder(window: int) -> int:
         if window <= low:
-            return extra
+            return extra_ns
         if window >= high:
             return 0
         root = isqrt(window << 32)
-        return extra * lo * (hi - root) // (root * (hi - lo))
+        return extra_ns * lo * (hi - root) // (root * (hi - lo))
 
     # Four bins per power of two, plus the two exact endpoints. Below
     # four quanta the bins repeat the only available integer windows.
@@ -47,8 +47,8 @@ def _scale_table(low: int, high: int, extra: int) -> tuple[int, ...]:
 class Swift:
     """Control fabric and NIC windows in packets. All times are in ns.
 
-    Each forward hop adds ``hop`` to the base target. Small windows get up
-    to ``flow_scale`` extra ns. Set ``total_bytes`` to recognize the final ACK.
+    Each forward hop adds ``hop_ns`` to the base target. Small windows get up
+    to ``flow_scale_ns`` extra ns. Set ``total_bytes`` to recognize the final ACK.
     The caller supplies the minimum timeout and reports live expiries only.
     """
 
@@ -57,10 +57,10 @@ class Swift:
         *,
         mtu: int = 1000,
         total_bytes: int | None = None,
-        base_target: int = 25000,
+        base_target_ns: int = 25000,
         hops: int = 0,
-        hop: int = 1000,
-        flow_scale: int = 0,
+        hop_ns: int = 1000,
+        flow_scale_ns: int = 0,
         min_cwnd: float | str = 0.001,
         max_cwnd: int = 1000,
         initial_cwnd: float | str = 1,
@@ -69,7 +69,7 @@ class Swift:
         max_cut: float | str = 0.5,
         ema_alpha: float | str = 0.25,
         rx_target: int = 16,
-        min_rto: int = 0,
+        min_rto_ns: int = 0,
     ) -> None:
         self.mtu = mtu
         self.total_bytes = total_bytes
@@ -81,9 +81,9 @@ class Swift:
         self.max_cut_q16 = _q16(max_cut)
         self.ema_q16 = _q16(ema_alpha)
         self.rx_target = rx_target
-        self._path_target = base_target + hops * hop
+        self._path_target = base_target_ns + hops * hop_ns
         self.scale_table = _scale_table(
-            self.min_cwnd_q16, self.max_cwnd_q16, flow_scale
+            self.min_cwnd_q16, self.max_cwnd_q16, flow_scale_ns
         )
 
         self.fcwnd_q16 = self.ncwnd_q16 = _q16(initial_cwnd)
@@ -92,7 +92,7 @@ class Swift:
         self.smoothed_rtt_ns = self.smoothed_delay_ns = 0
         self.has_sample = False
         self.gap = self.retransmit_count = 0
-        self.min_rto_ns = self.rto_ns = min_rto
+        self.min_rto_ns = self.rto_ns = min_rto_ns
 
     @property
     def target_delay(self) -> int:
@@ -124,8 +124,9 @@ class Swift:
         return max(1, self.cwnd_q16 // Q16)
 
     def on_ack(
-        self, now: int, delay: int, *, ack: int | None = None, rtt: int | None = None,
-        rx_level: int = 0, kind: Literal["ack", "nack", "resource_nack"] = "ack",
+        self, now_ns: int, delay_ns: int, *,
+        ack: int | None = None, rtt_ns: int | None = None, rx_level: int = 0,
+        kind: Literal["ack", "nack", "resource_nack"] = "ack",
     ) -> None:
         """Consume fabric delay (RTT minus turnaround) and NIC level 0–31.
 
@@ -140,12 +141,14 @@ class Swift:
                 ack = min(ack, self.total_bytes)
         if ack < self.snd_una:
             return
-        if rtt is None:
-            rtt = delay
+        if rtt_ns is None:
+            rtt_ns = delay_ns
         weight = self.ema_q16 if self.has_sample else Q16
         keep = Q16 - weight
-        self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt) // Q16
-        self.smoothed_delay_ns = (keep * self.smoothed_delay_ns + weight * delay) // Q16
+        self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt_ns) // Q16
+        self.smoothed_delay_ns = (
+            keep * self.smoothed_delay_ns + weight * delay_ns
+        ) // Q16
         self.has_sample = True
         self.retransmit_count = 0
         packets = (ack - self.snd_una + self.mtu - 1) // self.mtu
@@ -153,37 +156,37 @@ class Swift:
         if self.total_bytes is not None and ack >= self.total_bytes:
             return
 
-        self._fabric(now, rtt, packets)
+        self._fabric(now_ns, rtt_ns, packets)
         if kind == "nack":
-            self._cut_for_loss(now, rtt)
-        self._nic(now, rtt, rx_level, kind == "resource_nack")
-        self._pace(rtt)
+            self._cut_for_loss(now_ns, rtt_ns)
+        self._nic(now_ns, rtt_ns, rx_level, kind == "resource_nack")
+        self._pace(rtt_ns)
 
-    def _fabric(self, now: int, rtt: int, packets: int) -> None:
+    def _fabric(self, now_ns: int, rtt_ns: int, packets: int) -> None:
         previous = window = self.fcwnd_q16
         target = self.target_delay
-        delay = self.smoothed_delay_ns
-        if delay <= target:
+        delay_ns = self.smoothed_delay_ns
+        if delay_ns <= target:
             window += self.ai_q16 * packets * Q16 // max(Q16, previous)
-        elif now - self.fabric_marker_ns >= rtt:
-            cut = self.beta_q16 * (delay - target) // delay
+        elif now_ns - self.fabric_marker_ns >= rtt_ns:
+            cut = self.beta_q16 * (delay_ns - target) // delay_ns
             window = previous * (Q16 - min(self.max_cut_q16, cut)) // Q16
         window = min(self.max_cwnd_q16, max(self.min_cwnd_q16, window))
         self.fcwnd_q16 = window
         if window < previous or window == self.min_cwnd_q16:
-            self.fabric_marker_ns = now
+            self.fabric_marker_ns = now_ns
         else:
-            self.fabric_marker_ns = max(self.fabric_marker_ns, now - rtt)
+            self.fabric_marker_ns = max(self.fabric_marker_ns, now_ns - rtt_ns)
 
-    def _cut_for_loss(self, now: int, rtt: int) -> None:
-        if now - self.fabric_marker_ns >= rtt:
+    def _cut_for_loss(self, now_ns: int, rtt_ns: int) -> None:
+        if now_ns - self.fabric_marker_ns >= rtt_ns:
             reduced = self.fcwnd_q16 * (Q16 - self.max_cut_q16) // Q16
             self.fcwnd_q16 = max(self.min_cwnd_q16, reduced)
-            self.fabric_marker_ns = now
+            self.fabric_marker_ns = now_ns
 
-    def _nic(self, now: int, rtt: int, level: int, resource_nack: bool) -> None:
+    def _nic(self, now_ns: int, rtt_ns: int, level: int, resource_nack: bool) -> None:
         previous = window = self.ncwnd_q16
-        elapsed = now - self.nic_marker_ns >= rtt
+        elapsed = now_ns - self.nic_marker_ns >= rtt_ns
         if resource_nack:
             if self.ncwnd_direction == DECREASE and not elapsed:
                 return
@@ -201,21 +204,21 @@ class Swift:
         self.ncwnd_q16 = window
         at_limit = window in (self.min_cwnd_q16, self.max_cwnd_q16)
         if resource_nack or window != previous or at_limit:
-            self.nic_marker_ns = now
+            self.nic_marker_ns = now_ns
         else:
-            self.nic_marker_ns = max(self.nic_marker_ns, now - rtt)
+            self.nic_marker_ns = max(self.nic_marker_ns, now_ns - rtt_ns)
 
-    def _pace(self, rtt: int) -> None:
+    def _pace(self, rtt_ns: int) -> None:
         window = self.cwnd_q16
-        self.gap = (rtt * Q16 + window - 1) // window if window < Q16 else 0
+        self.gap = (rtt_ns * Q16 + window - 1) // window if window < Q16 else 0
 
-    def on_timeout(self, now: int) -> None:
+    def on_timeout(self, now_ns: int) -> None:
         """Use the smoothed RTT on expiry, cutting on the first and fifth."""
         self.retransmit_count += 1
         if self.retransmit_count == 1:
-            self._cut_for_loss(now, self.smoothed_rtt_ns)
+            self._cut_for_loss(now_ns, self.smoothed_rtt_ns)
         elif self.retransmit_count >= 5:
             self.fcwnd_q16 = self.min_cwnd_q16
-            self.fabric_marker_ns = now
+            self.fabric_marker_ns = now_ns
         self.rto_ns = max(self.min_rto_ns, 2 * self.smoothed_rtt_ns)
         self._pace(self.smoothed_rtt_ns)

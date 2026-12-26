@@ -60,15 +60,15 @@ class DCTCP(TCPReno):
         self.bytes_acked = self.bytes_marked = 0
         return marked != 0
 
-    def on_ack(self, now: int, ack: int, next_seq: int, ece: bool) -> bool:
-        """Process a cumulative ACK before sending more data at ``now`` ns.
+    def on_ack(self, now_ns: int, ack: int, next_seq: int, ece: bool) -> bool:
+        """Process a cumulative ACK before sending more data at ``now_ns``.
 
         Pass SND.NXT as ``next_seq``. True requests retransmission of the
         first unacknowledged range, on entry to recovery or a partial ACK.
         """
         ack = min(ack, next_seq)
         if ack == self._last_ack and ack < next_seq:
-            return self._duplicate(now, next_seq)
+            return self._duplicate(now_ns, next_seq)
         if ack <= self._last_ack:
             return False
 
@@ -79,7 +79,7 @@ class DCTCP(TCPReno):
         high = self.recovery_high_sequence
         if self.in_fast_recovery:
             if ack < high:
-                self.partial_ack_received(newly_acked, now)
+                self.partial_ack_received(newly_acked, now_ns)
             else:
                 self.dupack_over()
                 self.in_fast_recovery = False
@@ -89,19 +89,19 @@ class DCTCP(TCPReno):
             self.ssthresh = self.cwnd
             self.ca_credit = 0
         elif high or not ece:
-            super().ack_received_bytes(newly_acked, None, now)
+            super().ack_received_bytes(newly_acked, None, now_ns)
 
         # Equality ends fast recovery, but the guard survives until a later ACK.
         if ack > high:
             self.recovery_high_sequence = 0
         return ack < high
 
-    def _duplicate(self, now: int, next_seq: int) -> bool:
+    def _duplicate(self, now_ns: int, next_seq: int) -> bool:
         self.duplicate_acks += 1
         if self.in_fast_recovery:
             self.more_dupacks_received()
         elif self.duplicate_acks == 3 and not self.recovery_high_sequence:
-            self.set_before_control(now, next_seq - self._last_ack)
+            self.set_before_control(now_ns, next_seq - self._last_ack)
             self.consecutive_dupacks_received()
             self.in_fast_recovery = True
             self.recovery_high_sequence = next_seq
@@ -121,9 +121,9 @@ class DCTCP(TCPReno):
         """Days halves outstanding bytes with integer truncation."""
         return max(2 * self.mss, int(flight_size) // 2)
 
-    def on_timeout(self, now: int, next_seq: int) -> None:
+    def on_timeout(self, now_ns: int, next_seq: int) -> None:
         """Enter Reno slow start without resetting the ECN observation."""
-        self.set_before_control(now, next_seq - self._last_ack)
+        self.set_before_control(now_ns, next_seq - self._last_ack)
         self.timer_expired()
         self.duplicate_acks = 0
         self.in_fast_recovery = False

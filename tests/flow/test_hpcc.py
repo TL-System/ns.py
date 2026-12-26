@@ -12,11 +12,11 @@ ONE = 1 << 32
 
 
 def test_first_ack_seeds_counters_and_default_increase_is_one_mtu() -> None:
-    cc = HPCC(base_rtt=10000, max_rate=LINK, mtu=750)
-    cc.on_ack(10000, ack=1, next_seq=3, hops=[(12000, 0, 100, LINK)])
+    cc = HPCC(base_rtt_ns=10000, max_rate=LINK, mtu=750)
+    cc.on_ack(ack=1, next_seq=3, hops=[(12000, 0, 100, LINK)])
     assert (cc.utilization, cc.cwnd, cc.pacing_rate) == (1, 10000, LINK)
 
-    cc.on_ack(20000, 2, 4, [(10000, 10000, 10100, LINK)])
+    cc.on_ack(2, 4, [(10000, 10000, 10100, LINK)])
     # One BDP transmitted and one queued. Flooring the 95% target in Q32
     # makes the scaled window just under 4750 bytes, before adding the MTU.
     assert cc.smoothed_u_q32 == 2 * ONE
@@ -26,8 +26,8 @@ def test_first_ack_seeds_counters_and_default_increase_is_one_mtu() -> None:
 
 def test_busiest_links_own_time_and_minimum_queue_determine_weight() -> None:
     cc = HPCC(10000, LINK, target_ppm=900000, ai_bytes=500)
-    cc.on_ack(10000, 1, 3, [(20000, 0, 0, LINK), (5000, 0, 0, LINK // 2)])
-    cc.on_ack(30000, 2, 4, [(1000, 10000, 8000, LINK), (9000, 5000, 2500, LINK // 2)])
+    cc.on_ack(1, 3, [(20000, 0, 0, LINK), (5000, 0, 0, LINK // 2)])
+    cc.on_ack(2, 4, [(1000, 10000, 8000, LINK), (9000, 5000, 2500, LINK // 2)])
     # Hop 1 reports 0.1 + 0.8, hop 2 reports 1 + 1. The latter's 5 µs
     # interval gives it weight 1/2 even though the ACKs are 20 µs apart.
     assert cc.smoothed_u_q32 == 3 * ONE // 2
@@ -36,8 +36,8 @@ def test_busiest_links_own_time_and_minimum_queue_determine_weight() -> None:
 
 def test_equal_load_keeps_the_first_hops_interval() -> None:
     cc = HPCC(10000, LINK)
-    cc.on_ack(0, 1, 1, [(10000, 0, 0, LINK)] * 2)
-    cc.on_ack(10000, 2, 2, [(10000, 2500, 2500, LINK), (10000, 10000, 10000, LINK)])
+    cc.on_ack(1, 1, [(10000, 0, 0, LINK)] * 2)
+    cc.on_ack(2, 2, [(10000, 2500, 2500, LINK), (10000, 10000, 10000, LINK)])
     assert cc.smoothed_u_q32 == 5 * ONE // 4
 
 
@@ -46,7 +46,7 @@ def test_fast_updates_do_not_compound_a_cut_in_one_flight() -> None:
     windows = []
     for i, ack in enumerate((1, 2, 4, 5, 6)):
         t = i * 20000
-        cc.on_ack(t, ack, ack + 3, [(10000, t, t, LINK)])
+        cc.on_ack(ack, ack + 3, [(10000, t, t, LINK)])
         windows.append(cc.cwnd)
     # ACK 4 equals the first boundary. ACK 5 commits the cut, and only
     # ACK 6 computes from the new reference window.
@@ -55,12 +55,12 @@ def test_fast_updates_do_not_compound_a_cut_in_one_flight() -> None:
 
 def test_five_additive_steps_then_multiplicative_recovery_to_line_rate() -> None:
     cc = HPCC(10000, LINK, ai_bytes=500)
-    cc.on_ack(0, 1, 1, [(10000, 0, 0, LINK)])
-    cc.on_ack(10000, 2, 2, [(10000, 10000, 10000, LINK)])
+    cc.on_ack(1, 1, [(10000, 0, 0, LINK)])
+    cc.on_ack(2, 2, [(10000, 10000, 10000, LINK)])
     assert cc.cwnd == 5249
     for i in range(1, 7):
         t = (i + 1) * 10000
-        cc.on_ack(t, i + 2, i + 2, [(0, t, 10000 + 5000 * i, LINK)])
+        cc.on_ack(i + 2, i + 2, [(0, t, 10000 + 5000 * i, LINK)])
         if i <= 5:
             assert cc.cwnd == 5249 + 500 * i
     assert (cc.cwnd, cc.pacing_rate) == (10000, cc.max_rate)
@@ -68,14 +68,14 @@ def test_five_additive_steps_then_multiplicative_recovery_to_line_rate() -> None
 
 def test_interim_acks_do_not_spend_additive_stages() -> None:
     cc = HPCC(10000, LINK, max_stage=1, ai_bytes=500)
-    cc.on_ack(0, 1, 1, [(10000, 0, 0, LINK)])
-    cc.on_ack(10000, 2, 5, [(10000, 10000, 10000, LINK)])
+    cc.on_ack(1, 1, [(10000, 0, 0, LINK)])
+    cc.on_ack(2, 5, [(10000, 10000, 10000, LINK)])
     for ack in (3, 4, 5, 6):
         t = (ack - 1) * 10000
-        cc.on_ack(t, ack, 8, [(0, t, ack * 5000, LINK)])
+        cc.on_ack(ack, 8, [(0, t, ack * 5000, LINK)])
         assert cc.cwnd == 5749
     # Only ACK 6 advanced the stage. At zero load the next scale hits the cap.
-    cc.on_ack(60000, 7, 8, [(0, 60000, 30000, LINK)])
+    cc.on_ack(7, 8, [(0, 60000, 30000, LINK)])
     assert cc.smoothed_u_q32 == 0
     assert cc.cwnd == 10000
 
@@ -86,7 +86,7 @@ def test_exact_target_resets_stage_independently_of_clock_origin(start: int) -> 
     samples = [(10000, 0), (10000, 10000), (0, 19500), (0, 24500)]
     for i, (queue, transmitted) in enumerate(samples):
         now = start + i * 10000
-        cc.on_ack(now, i + 1, i + 1, [(queue, now, transmitted, LINK)])
+        cc.on_ack(i + 1, i + 1, [(queue, now, transmitted, LINK)])
     assert (cc.cwnd, cc.inc_stage) == (6249, 1)
 
 
@@ -94,8 +94,8 @@ def test_persistent_queue_never_raises_rate_and_floor_limits_cut() -> None:
     rates = []
     for queue in (0, 1000, 5000, 10000, 100000, 200000):
         cc = HPCC(10000, LINK, min_rate=2_000_000_001)
-        cc.on_ack(0, 1, 1, [(queue, 0, 0, LINK)])
-        cc.on_ack(10000, 2, 2, [(queue, 10000, 10000, LINK)])
+        cc.on_ack(1, 1, [(queue, 0, 0, LINK)])
+        cc.on_ack(2, 2, [(queue, 10000, 10000, LINK)])
         rates.append(cc.pacing_rate)
     assert rates == sorted(rates, reverse=True)
     assert rates[0] == LINK
@@ -104,8 +104,8 @@ def test_persistent_queue_never_raises_rate_and_floor_limits_cut() -> None:
 
 def test_byte_window_is_bounded_before_converting_to_rate() -> None:
     cc = HPCC(100, LINK, min_rate=1, ai_bytes=1)
-    cc.on_ack(0, 1, 1, [(20000, 0, 0, LINK)])
-    cc.on_ack(100, 2, 2, [(20000, 100, 100, LINK)])
+    cc.on_ack(1, 1, [(20000, 0, 0, LINK)])
+    cc.on_ack(2, 2, [(20000, 100, 100, LINK)])
     assert (cc.cwnd, cc.pacing_rate) == (1, 80_000_000)
     slow = HPCC(10000, 80e6)
     assert isinstance(slow.cwnd, int) and isinstance(slow.pacing_rate, int)
@@ -115,46 +115,46 @@ def test_byte_window_is_bounded_before_converting_to_rate() -> None:
 @pytest.mark.parametrize("stamp, tx", [(9, 200), (11, 99)])
 def test_stale_hop_discards_whole_vector_and_keeps_history(stamp: int, tx: int) -> None:
     cc = HPCC(10000, LINK)
-    cc.on_ack(10, 1, 1, [(10000, 10, 100, LINK)] * 2)
-    cc.on_ack(8000, 2, 2, [(0, 8000, 5000, LINK), (0, stamp, tx, LINK)])
+    cc.on_ack(1, 1, [(10000, 10, 100, LINK)] * 2)
+    cc.on_ack(2, 2, [(0, 8000, 5000, LINK), (0, stamp, tx, LINK)])
     assert cc.cwnd == 10000
-    cc.on_ack(10010, 3, 3, [(10000, 10010, 10100, LINK), (0, 10010, 100, LINK)])
+    cc.on_ack(3, 3, [(10000, 10010, 10100, LINK), (0, 10010, 100, LINK)])
     assert cc.smoothed_u_q32 == 2 * ONE
 
 
 def test_path_length_change_reseeds_without_committing_a_window() -> None:
     cc = HPCC(10000, LINK)
-    cc.on_ack(0, 1, 2, [(0, 0, 0, LINK)])
-    cc.on_ack(10000, 3, 4, [(10000, 10000, 10000, LINK)] * 2)
+    cc.on_ack(1, 2, [(0, 0, 0, LINK)])
+    cc.on_ack(3, 4, [(10000, 10000, 10000, LINK)] * 2)
     assert (cc.cwnd, cc.last_update_seq) == (10000, 2)
-    cc.on_ack(20000, 4, 7, [(10000, 20000, 20000, LINK)] * 2, nack=True)
+    cc.on_ack(4, 7, [(10000, 20000, 20000, LINK)] * 2, nack=True)
     assert (cc.cwnd, cc.last_update_seq) == (5749, 4)  # after NACK rewind
 
 
 def test_equal_timestamp_keeps_its_hop_and_new_link_seeds_independently() -> None:
     cc = HPCC(10000, LINK)
-    cc.on_ack(0, 1, 1, [(10000, 0, 0, LINK, 1), (0, 0, 30000, LINK, 2)])
-    cc.on_ack(100, 2, 2, [(0, 0, 10000, LINK, 1), (0, 100, 1, LINK, 3)])
+    cc.on_ack(1, 1, [(10000, 0, 0, LINK, 1), (0, 0, 30000, LINK, 2)])
+    cc.on_ack(2, 2, [(0, 0, 10000, LINK, 1), (0, 100, 1, LINK, 3)])
     assert (cc.cwnd, cc.last_update_seq) == (10000, 1)
-    cc.on_ack(10000, 3, 3, [(10000, 10000, 10000, LINK, 1), (0, 100, 1, LINK, 3)])
+    cc.on_ack(3, 3, [(10000, 10000, 10000, LINK, 1), (0, 100, 1, LINK, 3)])
     assert cc.smoothed_u_q32 == 2 * ONE
 
 
 def test_missing_hops_keep_baseline_and_duplicate_ack_can_supply_them() -> None:
     cc = HPCC(10000, LINK)
-    cc.on_ack(0, 0, 2000, [(10000, 0, 0, LINK)])
-    cc.on_ack(5000, 1000, 2000, [])
+    cc.on_ack(0, 2000, [(10000, 0, 0, LINK)])
+    cc.on_ack(1000, 2000, [])
     assert (cc.cwnd, cc.last_update_seq) == (10000, 0)
-    cc.on_ack(10000, 1000, 2000, [(10000, 10000, 10000, LINK)])
+    cc.on_ack(1000, 2000, [(10000, 10000, 10000, LINK)])
     assert cc.cwnd == cc.reference_window_bytes == 5749
     assert cc.last_update_seq == 2000
 
 
 def test_finishing_ack_and_later_arrivals_leave_windows_unchanged() -> None:
     cc = HPCC(10000, LINK, total_bytes=2000)
-    cc.on_ack(0, 1000, 2000, [(10000, 0, 0, LINK)])
-    cc.on_ack(10000, 2000, 2000, [(10000, 10000, 10000, LINK)])
-    cc.on_ack(20000, 1000, 2000, [(10000, 20000, 20000, LINK)])
+    cc.on_ack(1000, 2000, [(10000, 0, 0, LINK)])
+    cc.on_ack(2000, 2000, [(10000, 10000, 10000, LINK)])
+    cc.on_ack(1000, 2000, [(10000, 20000, 20000, LINK)])
     assert (cc.cwnd, cc.smoothed_u_q32) == (10000, ONE)
 
 
@@ -184,7 +184,7 @@ def test_days_trace_includes_zero_nack_old_acks_and_per_hop_floors() -> None:
     for (ack, nxt, a, b), state in zip(rows, expected, strict=True):
         second_id = 43 if ack < 4000 else 44
         hops = [(*a, 8_000_000_001, 21), (*b, 9_000_000_047, second_id)]
-        cc.on_ack(max(a[1], b[1]), ack, nxt, hops, nack=ack == 0)
+        cc.on_ack(ack, nxt, hops, nack=ack == 0)
         assert (cc.cwnd, cc.pacing_rate, cc.smoothed_u_q32) == state
 
 
@@ -206,7 +206,7 @@ def test_days_scalar_hpcc_telemetry() -> None:
             (h["qlen_bytes"], h["ts_ns"], h["tx_bytes"], rate)
             for h, rate in zip(row["hops"], rates, strict=True)
         ]
-        cc.on_ack(now, packets[row["payload"]]["acknowledgment"], nxt, hops)
+        cc.on_ack(packets[row["payload"]]["acknowledgment"], nxt, hops)
         assert cc.snd_una == row["snd_una"]
         assert cc.cwnd == row["window_bytes"]
         assert cc.reference_window_bytes == row["reference_window_bytes"]

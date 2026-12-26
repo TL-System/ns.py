@@ -19,13 +19,13 @@ type Hop = tuple[int, int, int, int] | tuple[int, int, int, int, int]
 class HPCC:
     """Control a byte window (``cwnd``) and a ``pacing_rate`` in bits/s.
 
-    ``base_rtt`` is the unloaded round trip in ns, ``max_rate`` the host link
+    ``base_rtt_ns`` is the unloaded round trip in ns, ``max_rate`` the host link
     rate. Set ``total_bytes`` to skip the completing ACK and later feedback.
     """
 
     def __init__(
         self,
-        base_rtt: int,
+        base_rtt_ns: int,
         max_rate: float,
         *,
         mtu: int = 1000,
@@ -35,17 +35,19 @@ class HPCC:
         min_rate: int | None = None,
         total_bytes: int | None = None,
     ) -> None:
-        self.base_rtt = base_rtt
+        self.base_rtt_ns = base_rtt_ns
         self.max_rate = int(max_rate)
-        self.min_rate = min(100_000_000, self.max_rate) if min_rate is None else min_rate
+        self.min_rate = (
+            min(100_000_000, self.max_rate) if min_rate is None else min_rate
+        )
         self.target_q32 = target_ppm * Q32_ONE // 1_000_000
         self.ai_bytes = mtu if ai_bytes is None else ai_bytes
         self.max_stage = max_stage
         self.total_bytes = total_bytes
 
         # Bandwidth-delay products in whole bytes.
-        self.min_window = max(1, self.min_rate * base_rtt // BITS_PER_BYTE_NS)
-        self.max_window = self.max_rate * base_rtt // BITS_PER_BYTE_NS
+        self.min_window = max(1, self.min_rate * base_rtt_ns // BITS_PER_BYTE_NS)
+        self.max_window = self.max_rate * base_rtt_ns // BITS_PER_BYTE_NS
         self.cwnd = self.reference_window_bytes = self.max_window
         self.smoothed_u_q32 = Q32_ONE
         self.inc_stage = self.last_update_seq = self.snd_una = 0
@@ -59,18 +61,16 @@ class HPCC:
     @property
     def pacing_rate(self) -> int:
         """Spread one byte window over the base RTT, within the rate limits."""
-        rate = self.cwnd * BITS_PER_BYTE_NS // self.base_rtt
+        rate = self.cwnd * BITS_PER_BYTE_NS // self.base_rtt_ns
         return min(self.max_rate, max(self.min_rate, rate))
 
     def on_ack(
-        self, now: int, ack: int, next_seq: int, hops: Sequence[Hop], *,
-        nack: bool = False,
+        self, ack: int, next_seq: int, hops: Sequence[Hop], *, nack: bool = False,
     ) -> None:
-        """Read a cumulative ACK or NACK at ``now`` ns. Sequences are bytes.
+        """Read a cumulative ACK or NACK. Sequences are bytes.
 
         Supply (queue bytes after dequeue, time in ns, transmitted bytes
-        before this packet, bits/s) per hop. Append a link ID on changing
-        paths. The stamps determine the interval, independent of ACK time.
+        before this packet, bits/s) per hop. Append a link ID if paths change.
         """
         if ack > self.snd_una or (nack and ack == self.snd_una):
             self.snd_una = ack
@@ -104,16 +104,16 @@ class HPCC:
                 continue
             # Floor the persistent queue and transmit terms independently.
             scale = BITS_PER_BYTE_NS * Q32_ONE
-            load = min(old_queue, queue) * scale // (rate * self.base_rtt)
+            load = min(old_queue, queue) * scale // (rate * self.base_rtt_ns)
             load += (sent - old_sent) * scale // (rate * elapsed)
             if load > peak:
                 peak = load
-                weight = min(elapsed, self.base_rtt)
+                weight = min(elapsed, self.base_rtt_ns)
         self._previous = history
         if peak < 0:
             return
-        kept = (self.base_rtt - weight) * self.smoothed_u_q32
-        self.smoothed_u_q32 = (kept + weight * peak) // self.base_rtt
+        kept = (self.base_rtt_ns - weight) * self.smoothed_u_q32
+        self.smoothed_u_q32 = (kept + weight * peak) // self.base_rtt_ns
         self._update_window(ack, next_seq)
 
     def _update_window(self, ack: int, next_seq: int) -> None:

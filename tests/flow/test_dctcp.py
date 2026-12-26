@@ -10,7 +10,7 @@ def test_first_ack_closes_at_zero_then_ece_suppresses_slow_start() -> None:
     cc = DCTCP(mss=1000)
     assert (cc.cwnd, cc.ssthresh, cc.alpha) == (2000, 65535, 1)
 
-    cc.on_ack(10000, ack=500, next_seq=2000, ece=False)
+    cc.on_ack(now_ns=10000, ack=500, next_seq=2000, ece=False)
     assert (cc.cwnd, cc.alpha) == (2500, 15 / 16)
     cc.on_ack(20000, ack=2000, next_seq=3000, ece=True)
     # Equality leaves the observation open, even on a cumulative ACK.
@@ -86,7 +86,7 @@ def test_timeout_preserves_marks_and_guarded_acks_grow_even_with_ece() -> None:
     cc = DCTCP(mss=1000)
     cc.on_ack(0, 1000, 2000, ece=False)
     cc.on_ack(10000, 2000, 10000, ece=True)
-    cc.on_timeout(20000, next_seq=10000)
+    cc.on_timeout(now_ns=20000, next_seq=10000)
     assert (cc.cwnd, cc.ssthresh) == (1000, 4000)
     assert cc.on_ack(30000, 3000, 10000, ece=True)
     assert (cc.cwnd, cc.alpha) == (2000, 241 / 256)

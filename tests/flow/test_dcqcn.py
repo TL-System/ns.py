@@ -16,8 +16,8 @@ ONE = 1 << 63
 
 def test_mark_cannot_raise_rate_on_a_ten_megabit_link() -> None:
     cc = DCQCN(max_rate=10_000_000)
-    cc.on_feedback(0)
-    cc.advance(4001)
+    cc.on_feedback(now_ns=0)
+    cc.advance(now_ns=4001)
     assert cc.rate == cc.min_rate == 10_000_000
 
 
@@ -47,8 +47,8 @@ def test_first_feedback_starts_decay_and_delays_the_first_cut() -> None:
 
 def test_feedback_precedes_alpha_then_increase_then_decrease() -> None:
     cc = DCQCN(
-        max_rate=8 * GBPS, g=0.5, alpha_resume_interval=1,
-        rate_decrease_interval=3, rp_timer=3,
+        max_rate=8 * GBPS, g=0.5, alpha_resume_interval_ns=1,
+        rate_decrease_interval_ns=3, rp_timer_ns=3,
     )
     cc.on_feedback(0)
     cc.advance(4)
@@ -78,7 +78,7 @@ def test_last_ack_can_stop_before_a_tied_cut() -> None:
 def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
     cc = DCQCN(
         max_rate=10 * GBPS, rate=6 * GBPS, g=1, fast_recovery_times=0,
-        alpha_resume_interval=5000, rate_decrease_interval=4999,
+        alpha_resume_interval_ns=5000, rate_decrease_interval_ns=4999,
     )
     cc.on_feedback(0)
     cc.on_feedback(0)
@@ -91,7 +91,7 @@ def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
 def test_fast_recovery_additive_and_hyper_increase_reach_steady_rate() -> None:
     cc = DCQCN(
         max_rate=10 * GBPS, rate=6 * GBPS, g=0, ai_rate=GBPS, hai_rate=2 * GBPS,
-        rp_timer=10_000,
+        rp_timer_ns=10_000,
     )
     cc.on_feedback(0)
     expected = [
@@ -115,7 +115,7 @@ def test_repeated_cuts_restart_increase_and_respect_the_floor(
     clamp: bool, target: int,
 ) -> None:
     cc = DCQCN(
-        max_rate=8 * GBPS, min_rate=3 * GBPS, g=0, rp_timer=20000,
+        max_rate=8 * GBPS, min_rate=3 * GBPS, g=0, rp_timer_ns=20000,
         clamp_target_rate=clamp,
     )
     cc.on_feedback(0)
@@ -145,7 +145,7 @@ def test_days_trace_keeps_lazy_alpha_and_rounds_each_half_separately() -> None:
     cc = DCQCN(
         10_000_000_001, rate=6_000_000_003, min_rate=100_000_001,
         ai_rate=50_000_001, hai_rate=100_000_003, g=0.1,
-        alpha_resume_interval=3, rate_decrease_interval=5, rp_timer=5,
+        alpha_resume_interval_ns=3, rate_decrease_interval_ns=5, rp_timer_ns=5,
     )
     assert cc.g_q63 == 922337203685477581
     cc.on_feedback(2)
@@ -228,8 +228,8 @@ def test_lazy_updates_match_scheduled_timers_on_seeded_feedback(
     a, d, r = periods
     cc = DCQCN(
         max_rate=10 * GBPS, rate=6 * GBPS, g=1 / 8, clamp_target_rate=clamp,
-        alpha_resume_interval=a, rate_decrease_interval=d,
-        rp_timer=r,
+        alpha_resume_interval_ns=a, rate_decrease_interval_ns=d,
+        rp_timer_ns=r,
     )
     for t, state in expected.items():
         for _ in range(counts[t]):
@@ -244,7 +244,7 @@ def test_days_scalar_dcqcn_feedback_ticks_and_freeze() -> None:
     rows = json.loads(path.read_text())["observed"]["dcqcn"]
     cc = DCQCN(
         8 * GBPS, min_rate=GBPS, g=0.25, ai_rate=125_000_000, hai_rate=500_000_000,
-        alpha_resume_interval=2000, rate_decrease_interval=2000, rp_timer=2000,
+        alpha_resume_interval_ns=2000, rate_decrease_interval_ns=2000, rp_timer_ns=2000,
     )
     for row in rows:
         if row["kind"] == "feedback":
