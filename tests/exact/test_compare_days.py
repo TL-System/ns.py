@@ -20,8 +20,20 @@ def test_days_bytes(
     message = capsys.readouterr().out
     assert "byte for byte" in message
     assert "ns.topos" in message
+    assert "may differ" not in message
     for file in PACKET_FILES:
         assert (tmp_path / file).read_bytes() == (reference / file).read_bytes()
+
+
+def test_warns_for_a_flow_with_several_shortest_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    topology = network("edges = [[0, 1], [1, 3], [0, 2], [2, 3]]\nhosts = [0, 3]")
+    source = flow("PacketDistribution", traffic(1000), 0, 3)
+    simulate(tomllib.loads(topology + source), tmp_path)
+    warning = capsys.readouterr().out
+    assert "several shortest paths" in warning
+    assert "may differ" in warning
 
 
 def test_origin_breaks_a_tie_even_when_the_loser_departed_first(tmp_path: Path) -> None:

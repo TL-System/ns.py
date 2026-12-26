@@ -38,10 +38,11 @@ when its packet left later.
 
 The `fifo` reference covers constant `PacketDistribution` flows and FIFO
 TailDrop. Fresh runs support explicit flows on custom graphs with a unique
-shortest path, including per-edge delays and rates. With several shortest
-paths, ns.py and Days can break ties differently. The checker reports such
-differences. Each link rounds serialization up to whole nanoseconds. Scenario
-duration includes its final nanosecond. A queued packet has a descriptor,
+shortest path, including per-edge delays and rates. **Graphs with several
+equal shortest paths are uncovered even without ECMP.** The checker warns
+when a flow has a choice, then compares the actual routes. Each link rounds
+serialization up to whole nanoseconds. The run includes the final nanosecond
+of the scenario. A queued packet has a descriptor,
 and a packet in flight can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
