@@ -1,0 +1,204 @@
+"""A numeric propagation delay must give the same trace as a fixed draw."""
+
+from random import Random
+
+import pytest
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.monitor import PortMonitor
+from ns.port.port import Port
+from ns.port.red_port import REDPort
+from ns.port.wire import Wire
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.sp import SPServer
+from ns.utils.schedule import Origin, call_at, seconds
+
+
+def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port")
+    port.out = wire = Wire(env, delay_dist=seconds(10))
+    arrivals: list[tuple[float, Packet, float]] = []
+
+    class Sink:
+        def put(self, packet: Packet) -> None:
+            arrivals.append((env.now, packet, packet.current_time))
+
+    wire.out = Sink()
+    # At 8 Gbit/s each byte takes one nanosecond to transmit.
+    first, second = Packet(0, 1, 1), Packet(0, 2, 2)
+    port.put(first)
+    port.put(second)
+    assert env.peek() == seconds(11)
+    env.run(until=seconds(2))
+    assert port.packet_count == 1 and port.byte_size == 2
+    assert port.busy == 1 and port.busy_packet_size == 2
+    assert port.store.items == [second]
+    env.run(until=seconds(3))
+    assert port.put(Packet(env.now, 2, 3)) is None  # A departure still counts.
+    env.run(until=seconds(4))
+    assert port.byte_size == port.packet_count == port.busy == 0
+    assert not port.store.items and not arrivals
+    env.run()
+    assert arrivals == [
+        (seconds(11), first, seconds(1)), (seconds(13), second, seconds(3))
+    ]
+    assert first.perhop_time == second.perhop_time == {"port": 0}
+    assert wire.packets_rec == 2
+
+
+def test_wire_origin_orders_arrivals_and_port_origin_breaks_shared_tie() -> None:
+    env = simpy.Environment()
+    shared = Wire(env, seconds(4), origin=Origin(3))
+    other = Wire(env, seconds(3), origin=Origin(4))
+    ids: list[int] = []
+
+    class Sink:
+        def put(self, packet: Packet) -> None:
+            ids.append(packet.packet_id)
+
+    shared.out = other.out = Sink()
+    # Reverse the two admissions to the shared wire. Both finish at 2 ns.
+    for number, wire, size in [(0, other, 3), (5, shared, 2), (1, shared, 2)]:
+        port = Port(env, 8e9, origin=Origin(number))
+        port.out = wire
+        port.put(Packet(0, size, number))
+    assert env.peek() == seconds(6)
+    for _ in range(3):
+        env.step()
+    assert env.peek() == float("inf")
+    assert ids == [1, 5, 0]
+
+
+def test_fixed_wire_chosen_at_admission_reads_its_output_at_delivery() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    port.out = wire = Wire(env, seconds(5))
+    wire.out = original = PacketSink(env)
+    port.put(Packet(0, 2, 1))
+    port.out = direct = PacketSink(env)
+    port.put(Packet(0, 1, 2))
+    assert wire.packets_rec == 1
+    env.run(until=seconds(2))
+    assert port.packet_count == 1 and port.busy_packet_size == 1
+    assert not wire.store.items
+    wire.out = replacement = PacketSink(env)
+    env.run()
+    assert not original.arrivals
+    assert direct.arrivals[0] == [seconds(3)]
+    assert replacement.arrivals[0] == [seconds(7)]
+
+
+@pytest.mark.parametrize("lossy", [False, True])
+def test_tap_or_loss_draw_runs_at_departure(lossy: bool) -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    departures: list[float] = []
+    arrivals: list[float] = []
+
+    def loss(packet_id: int) -> float:
+        departures.append(env.now)
+        return float(packet_id == 1)
+
+    wire = Wire(env, 1.6e-9, loss_dist=loss if lossy else None)
+
+    class Tap:
+        def put(self, packet: Packet) -> None:
+            departures.append(env.now)
+            wire.put(packet)
+
+    class Sink:
+        def put(self, packet: Packet) -> None:
+            arrivals.append(env.now)
+
+    port.out = wire if lossy else Tap()
+    wire.out = Sink()
+    for i in range(2):
+        port.put(Packet(0, 1, i))
+    assert env.peek() == seconds(1)
+    env.run()
+    assert departures == [seconds(1), seconds(2)]
+    assert wire.packets_rec == 2
+    assert arrivals == ([seconds(3)] if lossy else [seconds(3), seconds(4)])
+
+
+def network(
+    seed: int, hops: int, fixed: bool, patch: pytest.MonkeyPatch,
+) -> list[object]:
+    """Work backwards from a sink, joining two of each tier's three ports."""
+    rng = Random(seed)
+    patch.setattr("ns.port.red_port.random.uniform", Random(seed).uniform)
+    env = simpy.Environment()
+    trace: list[object] = []
+    monitors: list[PortMonitor] = []
+    wires: list[Wire] = []
+
+    class Probe:
+        def __init__(self, port: Port | None = None) -> None:
+            self.port = port
+
+        def put(self, packet: Packet) -> None:
+            port = self.port
+            admitted = port is None or port.put(packet) is not None
+            trace.append((
+                env.now, packet.packet_id, packet.current_time, packet.perhop_time.copy(),
+                admitted, port.average_queue_size if isinstance(port, REDPort) else None,
+            ))
+
+    inputs = [Probe()]
+    for level in range(hops):
+        targets = inputs
+        inputs = []
+        for i in range(3):
+            by_bytes = rng.choice([True, False])
+            rate = rng.choice([4e9, 8e9, 12e9])
+            if i == 1:
+                port = REDPort(env, rate, 8 if by_bytes else 3, 0, 0.5, weight_factor=1)
+            elif i == 2:
+                port = Port(env, rng.choice([0, rate]), zero_downstream_buffer=True)
+            else:
+                port = Port(env, rate)
+            port.element_id = level * 3 + i
+            port.limit_bytes = by_bytes
+            port.qlimit = rng.randint(4, 14) if by_bytes else rng.randint(1, 5)
+            port.waiting_limit = rng.randrange(4)
+            if i != 1:
+                delay = seconds(rng.randrange(5))
+                wire = Wire(env, delay if fixed else lambda d=delay: d)
+                wire.out = rng.choice(targets)
+                wires.append(wire)
+            if port.zero_downstream_buffer:
+                first = FIFOServer(
+                    env, 16e9, zero_buffer=True, zero_downstream_buffer=True,
+                )
+                last = SPServer(env, 4e9, [1, 2], zero_buffer=True)
+                port.out, first.out, last.out = first, last, wires[-1]
+            else:
+                port.out = wires[-1]
+            inputs.append(Probe(port))
+            for total in (False, True):
+                monitors.append(PortMonitor(env, port, lambda: seconds(2), total))
+
+    now = 0
+    for i in range(80):
+        now += rng.choice([0, 0, 1, 2])
+        packet = Packet(seconds(now), rng.randint(1, 4), i, flow_id=i % 2)
+        call_at(env, now, rng.choice(inputs).put, packet)
+    env.run(until=seconds(now + 200))
+    for monitor in monitors:
+        port = monitor.port
+        trace.append((monitor.sizes, monitor.sizes_byte, port.packets_received,
+                      port.packets_dropped, port.packet_count, port.byte_size))
+    trace.append([wire.packets_rec for wire in wires])
+    return trace
+
+
+@pytest.mark.parametrize("hops", range(1, 5))
+def test_random_networks_match_fixed_draws(
+    hops: int, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for seed in range(16):
+        expected = network(seed, hops, False, monkeypatch)
+        assert network(seed, hops, True, monkeypatch) == expected, seed

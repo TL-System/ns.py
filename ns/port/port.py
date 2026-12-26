@@ -1,22 +1,14 @@
 """A tail-drop FIFO with one delivery event per transmission."""
 
-from collections import deque
 from typing import Any
 
 import simpy
 
 from ns.packet.packet import Packet
+from ns.port.wire import Transmissions, Wire
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
 from ns.utils.schedule import Origin, call_at, processed, serialization_ns, to_ns
-
-
-class Transmissions(deque[tuple[int, Packet]]):
-    """FIFO of (delivery nanosecond, packet) pairs for ports and wires."""
-
-    @property
-    def items(self) -> list[Packet]:
-        return [packet for _, packet in self]
 
 
 class PortStats(Occupancy):
@@ -83,14 +75,11 @@ class PortStats(Occupancy):
 
 
 class Port(PortStats):
-    """A FIFO packet's departure time is known when it arrives
-    (``max(now, end of the previous service) + size / rate``).
+    """Serialize at the arrival's rate in bits/s, after the previous packet.
 
-    The formula uses size in bits and rate in bits/s. The port reads rate on
-    arrival and out on delivery. At rate 0, put() delivers immediately.
-    Set rate to 0 only while the port is idle, because later packets would
-    overtake the queue. Share the port's origin with its wire to order ties.
-    An element_id records entry times in packet.perhop_time.
+    A fixed, lossless wire can be scheduled at admission. Other outputs are
+    read at departure. Rate zero delivers inline, so switch to it only when
+    idle. An element_id records entry times in packet.perhop_time.
 
     qlimit bounds resident packets (bytes if limit_bytes), including service,
     downstream retention and departures at this instant. None is unlimited.
@@ -121,28 +110,53 @@ class Port(PortStats):
         self._instant: int | None = None
         self._queue = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None
-        self.store = self._retained if self._retained is not None else self._queue
+
+    @property
+    def store(self) -> RetainedStore | Transmissions:
+        self._advance(to_ns(self.env.now))
+        return self._retained if self._retained is not None else self._queue
+
+    @property
+    def packet_count(self) -> int:
+        self._advance(to_ns(self.env.now))
+        return self._packets
+
+    @property
+    def byte_size(self) -> float:
+        self._advance(to_ns(self.env.now))
+        return self._bytes
 
     @property
     def busy(self) -> int:
+        self._advance(to_ns(self.env.now))
         return int(bool(self._queue))
 
     @property
     def busy_packet_size(self) -> float:
         return self._queue[0][1].size if self.busy else 0
 
-    def _count_waiting(self, now: int) -> None:
-        # At the first event of a new instant, only the head started earlier.
-        # Every admission then counts through this instant, even a zero-time one.
-        if now != self._instant:
+    def _advance(self, now: int) -> None:
+        """Release completed transmissions, keeping pending callbacks at now."""
+        queue = self._queue
+        tied = 0
+        while queue:
+            end, packet, event = queue[0]
+            if end >= now:
+                if end > now or event is not None and not event.processed:
+                    break
+                tied += 1
+            queue.popleft()
+            if self._retained is None:
+                self.depart(packet.size, end)
+        if self.waiting_limit and now != self._instant:
             self._instant = now
-            self._waiting = max(0, len(self._queue) - 1)
+            # Only a head that started before now is already in service.
+            self._waiting = max(0, len(queue) + tied - 1)
 
     def put(self, packet: Packet) -> simpy.Event | None:
-        """Admit and schedule one departure, or return None on a drop."""
+        """Admit and schedule one delivery, or return None on a drop."""
         now = to_ns(self.env.now)
-        if self.waiting_limit:
-            self._count_waiting(now)
+        self._advance(now)
         if not self.accepts(packet, now):
             return None
         self.admit(packet.size)
@@ -154,21 +168,26 @@ class Port(PortStats):
             start = self._queue[-1][0] if self._queue else now
             # Convert packet bytes to link bits and round each service up to ns.
             end = start + serialization_ns(packet.size, self.rate)
-            self._queue.append((end, packet))
-            call_at(self.env, end, self._deliver, end, key=self.origin.draw())
+            out = self.out
+            if (type(out) is Wire and out.delay_dist is None
+                    and out.loss_dist is None and self._retained is None):
+                out.propagate(packet, end, self.origin)
+                event = None
+            else:
+                event = call_at(
+                    self.env, end, self._deliver, packet, key=self.origin.draw()
+                )
+            self._queue.append((end, packet, event))
         else:
-            self._deliver(now, packet)
+            if self._retained is None:
+                self.depart(packet.size, now)
+            self._deliver(packet)
         return self._accepted
 
-    def _deliver(self, now: int, packet: Packet | None = None) -> None:
-        """A rate-zero port delivers inline. Timed deliveries take the FIFO head."""
-        if packet is None:
-            if self.waiting_limit:
-                self._count_waiting(now)
-            _, packet = self._queue.popleft()
-        # Finish local service before out.put() can re-enter this port.
-        if self._retained is not None:
-            self.out.put(packet, upstream_update=self.update, upstream_store=self.store)
-        else:
-            self.depart(packet.size, now)
+    def _deliver(self, packet: Packet) -> None:
+        """Forward at the end of serialization, or inline at rate zero."""
+        store = self._retained
+        if store is None:
             self.out.put(packet)
+        else:
+            self.out.put(packet, upstream_update=self.update, upstream_store=store)

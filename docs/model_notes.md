@@ -20,12 +20,20 @@ use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-At admission, a FIFO `Port` reads its rate and schedules one delivery for the
-end of serialization. Service starts when both the packet and the link are
-ready. Changing `rate` affects later arrivals. Changing `out` also affects
-packets already queued, because the port reads it at delivery. Rate zero
-forwards inside `put()` without scheduling an event. The port's `store.items`
-shows pending packets, including local service and downstream retention.
+At admission, a FIFO `Port` reads its rate and computes when the last bit
+will leave. Service starts when both the packet and the link are ready.
+Changing `rate` affects later arrivals. Rate zero forwards inside `put()`.
+The port accounts for completed service on admission and when you read
+its counters or `store`. Its `store.items` includes local service and
+downstream retention.
+
+For a fixed propagation delay, connect `port.out = Wire(env, 5e-6)` and
+set `port.out.out` to the receiver. A positive-rate port schedules just
+one event at the receiver, 5 µs after serialization. This requires a
+lossless wire and `zero_downstream_buffer=False`. The port chooses the wire
+at admission, so replacing `port.out` leaves those packets on the original
+wire. Other outputs are read at departure. A tap between port and wire
+still sees the departure and costs one additional event.
 
 - `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
   local service and packets retained for a zero-buffer downstream component.
@@ -60,9 +68,20 @@ can drain with `env.run()` if no monitor or source runs forever; otherwise use a
 explicit observation boundary and inspect outstanding work. A user process
 that samples at a completion timestamp can run before the delivery.
 
-`Wire` tests loss on entry, then draws a delay in seconds for each survivor.
-It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
-packets cannot overtake one another. Each survivor schedules one delivery.
+`Wire` accepts seconds or a function returning seconds. It tests loss on
+entry and calls a delay function once per survivor. It rounds entry time
+and delay to the nearest nanosecond. Delays overlap and a FIFO prevents
+overtaking when delays vary. Fixed delays need no queue, even when two ports
+share a wire. The wire reads `out` at delivery, when `packet.current_time`
+gives the wire entry time. For a combined port and wire event, the wire
+increments `packets_rec` and logs the planned entry time at port admission,
+including transmissions still queued when a run stops early. The port
+reports service complete at the calculated departure time, even if a
+numeric stop falls exactly there.
+
+Ties on a shared fixed wire follow the sending ports' origin numbers,
+then FIFO order. Use port numbers and per-origin event counts below
+`2**32` so each fits in its half of the wire's sequence number.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with random loss or delay can now differ.
 

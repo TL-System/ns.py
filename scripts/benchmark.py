@@ -34,7 +34,7 @@ class CountingEnvironment(simpy.Environment):
 def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]]:
     source = DistPacketGenerator(env, "g", lambda: 1e-4, lambda: 1000, finish=finish)
     port = Port(env, 1e8, qlimit=100)
-    wire = Wire(env, lambda: 1e-3)
+    wire = Wire(env, 1e-3, origin=port.origin)
     sink = PacketSink(env)
     source.out, port.out, wire.out = port, wire, sink
     return lambda: (sink.packets_received[0], wire.packets_rec)
