@@ -57,14 +57,14 @@ class Network:
             else:
                 raise ValueError(f"Node {node!r} needs type 'host' or 'switch'.")
 
-        # Days numbers fat-tree hosts by slot across edge switches, then
-        # switch ports by (switch, neighbor), with hosts before switches.
+        # Days numbers fat-tree and Dragonfly hosts by slot across switches.
+        # Ports follow (switch, neighbor), with host neighbors first.
         layer = nx.get_node_attributes(graph, "layer")
         tiers = {"edge": 0, "aggregation": 1, "core": 2}
         switches.sort(key=lambda s: (tiers.get(layer.get(s), 0), s))
         slots = {}
         for s in switches:
-            if layer.get(s) == "edge":
+            if layer.get(s) in ("edge", "router"):
                 rack = sorted(v for v in graph[s] if graph.nodes[v]["type"] == "host")
                 slots.update({h: i for i, h in enumerate(rack)})
         hosts.sort(key=lambda h: (slots.get(h, 0), h))
@@ -109,7 +109,7 @@ class Network:
             for i, v in enumerate(neighbors):
                 port = switch.ports[i]
                 port.rate = graph[u][v].get("rate", rate)
-                port.origin = Origin(len(self.ports))
+                port.origin = switch.egress_ports[i].origin = Origin(len(self.ports))
                 if ecn is None:
                     port.waiting_limit = waiting_limit
                 self.ports[u, v] = port

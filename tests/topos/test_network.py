@@ -10,9 +10,13 @@ from ns.demux.fib_demux import FIBDemux
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_sink import TCPSink
+from ns.scheduler.base import Scheduler
+from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
-from ns.topos import fattree
+from ns.topos import dragonfly, fattree
 from ns.topos.network import Network
 from ns.topos.routing import shortest_path
 from ns.utils.schedule import Origin, seconds
@@ -60,6 +64,13 @@ def test_fat_tree_numbers_all_ports_including_idle_links() -> None:
     ]
 
 
+def test_dragonfly_host_slots_follow_the_same_order_as_fat_tree() -> None:
+    graph = dragonfly.build(2, 1, hosts_per_router=2)
+    net = Network(simpy.Environment(), graph, rate=8e9)
+    # Six routers. Host labels in ns.py are grouped by router.
+    assert [net.hosts[n].origin.number for n in (6, 7, 8, 9)] == [0, 6, 1, 7]
+
+
 @pytest.mark.parametrize(
     "path, message",
     [
@@ -89,6 +100,70 @@ def test_bad_node_type_and_multihomed_host() -> None:
     graph.add_edge("x", "a")
     with pytest.raises(ValueError, match="a.*one link"):
         Network(simpy.Environment(), graph, rate=1e9)
+
+
+@pytest.mark.parametrize("server", ["FIFO", "DRR"])
+@pytest.mark.parametrize("before", [True, False])
+def test_added_stage_keeps_the_shared_buffer_limit(server: str, before: bool) -> None:
+    env = simpy.Environment()
+    net = Network(
+        env, line(), rate=8e9, buffer_size=2, server=server, weights=[1],
+        ecn=ECNRamp(1000, 1000, 1, 2000),
+    )
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    port = net.ports["s", "b"]
+    assert isinstance(port, Scheduler)
+    buffer = net.switches["s"].egress_ports[net.port_numbers["s", "b"]]
+    stage = FIFOServer(env, 1e9, zero_buffer=True)
+    if before:
+        stage.zero_downstream_buffer = True
+        buffer.out, stage.out = stage, port
+    else:
+        port.zero_downstream_buffer = True
+        port.out, stage.out = stage, net.wires["s", "b"]
+
+    for i in range(4):
+        net.hosts["a"].tx.put(Packet(0, 10, i))
+    env.run(until=seconds(100))
+    # The faster stage alone takes 20 ns. Its completion frees no space.
+    assert (buffer.packet_count, buffer.packets_dropped) == (2, 2)
+    env.run()
+    assert sink.arrivals[0] == [seconds(117), seconds(197)]
+    assert buffer.packet_count == buffer.byte_size == 0
+
+
+def test_credits_return_on_both_incoming_links() -> None:
+    env = simpy.Environment()
+    graph = nx.path_graph(4)
+    roles = {0: "host", 1: "switch", 2: "switch", 3: "host"}
+    nx.set_node_attributes(graph, roles, "type")
+    credit = Credit(1, 100, reverse_delay=seconds(7))
+    net = Network(env, graph, rate=8e9, delay=seconds(7), credit=credit)
+    net.route(0, [0, 1, 2, 3])
+    net.hosts[3].receivers[0] = sink = PacketSink(env)
+    for i in range(3):
+        net.hosts[0].tx.put(Packet(0, 100, i))
+    env.run()
+    # Three hops of 107 ns. Each packet waits for a 64-byte credit return.
+    assert sink.arrivals[0] == [seconds(t) for t in (321, 499, 677)]
+    assert net.hosts[0].available_credits == 1
+
+
+@pytest.mark.parametrize("pause, count", [(False, 4), (True, 6)])
+def test_pfc_pauses_the_sending_host(pause: bool, count: int) -> None:
+    env = simpy.Environment()
+    graph = line()
+    graph["s"]["b"]["rate"] = 2e9
+    pfc = PFC(xoff=100, xon=0, buffer_capacity=200, host_links=pause)
+    net = Network(env, graph, rate=8e9, pfc=pfc, waiting_limit=2)
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    for i in range(6):
+        net.hosts["a"].tx.put(Packet(0, 100, i))
+    env.run()
+    assert sink.packets_received[0] == count
+    assert net.switches["s"].egress_ports[1].packets_dropped == 6 - count
 
 
 def test_feedback_can_retrace_a_flow_without_changing_its_id() -> None:
