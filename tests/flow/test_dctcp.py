@@ -1,7 +1,5 @@
 """DCTCP observation windows and Reno responses, in bytes."""
 
-import pytest
-
 from ns.flow.dctcp import DCTCP
 
 
@@ -45,21 +43,54 @@ def test_loss_keeps_the_observation_and_prevents_a_second_cut() -> None:
     cc = DCTCP(mss=1000, cwnd=8000, ssthresh=8000)
     cc.on_ack(0.01, 1000, 4000, ece=False)
     cc.on_ack(0.02, 2000, 8000, ece=True)
-    cc.set_before_control(0.03, 6000)
-    cc.consecutive_dupacks_received()
+    for i in range(3):
+        assert cc.on_ack(0.03, 2000, 8000, ece=True) == (i == 2)
     assert (cc.cwnd, cc.ssthresh) == (6000, 3000)
-    cc.on_ack(0.04, 5000, 8000, ece=False, in_recovery=True)
+    assert cc.on_ack(0.04, 5000, 8000, ece=False)  # next gap
     assert cc.alpha == 229 / 256
-    assert (cc.cwnd, cc.ssthresh) == (6000, 3000)
-    cc.partial_ack_received(3000, 0.04)
-    cc.on_ack(0.05, 8000, 9000, ece=True, in_recovery=True)
-    cc.dupack_over()
+    assert cc.cwnd == 4000  # deflate by 3000 and restore one MSS
+    assert not cc.on_ack(0.05, 8000, 9000, ece=True)
     assert cc.cwnd == 3000
-    cc.timer_expired()
-    assert cc.cwnd == 1000
-    cc.on_ack(0.06, 9000, 9000, ece=True)
+    # Equality exits fast recovery. The next ACK still uses Reno, then
+    # releases the guard. Both marked ACKs counted in the estimate.
+    for _ in range(3):
+        assert not cc.on_ack(0.06, 8000, 9000, ece=True)
+    assert not cc.on_ack(0.07, 9000, 9000, ece=True)
     assert cc.alpha == (229 / 256) * (15 / 16) + 1 / 16
-    assert cc.cwnd == 1000  # one MSS floor
+    assert cc.cwnd == 3000
+    cc.on_ack(0.08, 10000, 10000, ece=True)
+    assert cc.cwnd == 3000 * (1 - cc.alpha / 2)
+
+
+def test_partial_ack_deflation_and_duplicate_inflation() -> None:
+    cc = DCTCP(mss=1000)
+    for _ in range(3):
+        assert not cc.on_ack(0, 0, 0, ece=True)  # no flight
+    for _ in range(3):
+        cc.on_ack(0.01, 0, 20000, ece=True)
+    assert (cc.cwnd, cc.ssthresh, cc.alpha) == (13000, 10000, 1)
+    assert cc.on_ack(0.02, 500, 20000, ece=False)
+    assert (cc.cwnd, cc.alpha) == (12500, 15 / 16)
+    assert not cc.on_ack(0.03, 500, 20000, ece=True)
+    assert cc.cwnd == 13500
+    assert cc.on_ack(0.04, 19000, 20000, ece=True)
+    assert cc.cwnd == 1000  # even a large partial ACK leaves one MSS
+    cc.on_ack(0.05, 21000, 22000, ece=True)
+    assert cc.cwnd == 10000
+
+
+def test_timeout_preserves_marks_and_guarded_acks_grow_even_with_ece() -> None:
+    cc = DCTCP(mss=1000)
+    cc.on_ack(0, 1000, 2000, ece=False)
+    cc.on_ack(0.01, 2000, 10000, ece=True)
+    cc.on_timeout(0.02, next_seq=10000)
+    assert (cc.cwnd, cc.ssthresh) == (1000, 4000)
+    assert cc.on_ack(0.03, 3000, 10000, ece=True)
+    assert (cc.cwnd, cc.alpha) == (2000, 241 / 256)
+    assert not cc.on_ack(0.04, 11000, 12000, ece=True)
+    assert cc.cwnd == 3000
+    cc.on_ack(0.05, 13000, 14000, ece=True)
+    assert cc.cwnd == 3000 * (1 - cc.alpha / 2)
 
 
 def test_more_marked_bytes_never_give_a_larger_window() -> None:
@@ -85,7 +116,9 @@ def test_unmarked_reno_avoidance_recovers_the_previous_peak() -> None:
         assert cc.cwnd == (i + 1) * 1000
 
 
-def test_rejects_ack_beyond_sent_bytes() -> None:
-    cc = DCTCP()
-    with pytest.raises(ValueError, match="next_seq"):
-        cc.on_ack(0, 101, 100, ece=True)
+def test_ack_is_capped_at_sent_bytes_and_cuts_stop_at_one_mss() -> None:
+    cc = DCTCP(mss=100)
+    cc.on_ack(0, 999, 100, ece=True)
+    assert (cc.cwnd, cc.window_end) == (100, 100)
+    cc.on_ack(1, 200, 200, ece=True)
+    assert (cc.cwnd, cc.window_end) == (100, 200)
