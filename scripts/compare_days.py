@@ -1,25 +1,36 @@
 """Compare ns.py packet CSVs with a Days reference or a fresh scalar run."""
 
 import argparse
-from itertools import pairwise, zip_longest
 import json
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import tomllib
+from enum import IntEnum
+from itertools import pairwise, zip_longest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 import networkx as nx
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
+from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
+from ns.flow.dctcp import DCTCP
+from ns.flow.flow import Flow as TCPFlow
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
 from ns.scheduler.base import Scheduler
+from ns.scheduler.credit import Credit
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.pfc import PFC
 from ns.switch.fair import SERVERS
 from ns.topos.routing import shortest_path
 from ns.utils.recorder import Recorder, Tap
@@ -29,6 +40,15 @@ from scripts.days_reference import FIXTURES, PACKET_FILES
 type Table = dict[str, Any]
 type Endpoint = tuple[str, int]
 type Cable = tuple[Endpoint, Endpoint]
+
+
+class Transport(IntEnum):
+    """Final tie breaker in the Days traffic key."""
+
+    CONSTANT = 0
+    RENO = 1
+    CUBIC = 2
+    DCTCP = 3
 
 
 class Flow(NamedTuple):
@@ -41,6 +61,7 @@ class Flow(NamedTuple):
     interval_ns: int
     packet_size: int
     termination: tuple[str, int]
+    transport: Transport
 
 
 class Counts(NamedTuple):
@@ -57,18 +78,29 @@ def constant(dist: Table) -> float:
 
 
 def flow_key(flow: Table) -> Flow:
-    if flow["flow_type"] != "PacketDistribution":
-        raise ValueError("Only PacketDistribution flows are supported.")
     ((src, dst),) = flow["graph"]
     traffic = flow["traffic"]
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
         bound = ("duration", to_ns(traffic["duration"]))
+    if flow["flow_type"] == "PacketDistribution":
+        interval = to_ns(constant(traffic["arr_dist"]))
+        transport = Transport.CONSTANT
+    elif flow["flow_type"] == "TCP":
+        if bound[0] != "bytes" or bound[1] <= 0:
+            raise ValueError("TCP requires a positive byte size.")
+        # ACKs clock TCP. Days ignores arr_dist even when ordering the flows.
+        interval = 0
+        name = traffic["tcp"]["cc_algorithm"].removeprefix("TCP").upper()
+        if name not in ("RENO", "CUBIC", "DCTCP"):
+            raise ValueError(f"Unsupported TCP congestion control {name!r}.")
+        transport = Transport[name]
+    else:
+        raise ValueError("Only PacketDistribution and TCP flows are supported.")
     return Flow(
         src, dst, flow.get("priority", 0), to_ns(traffic.get("initial_delay", 0)),
-        to_ns(constant(traffic["arr_dist"])), int(constant(traffic["pkt_size_dist"])),
-        bound,
+        interval, int(constant(traffic["pkt_size_dist"])), bound, transport,
     )
 
 
@@ -88,14 +120,51 @@ def links(scenario: Table) -> dict[Cable, tuple[int, int]]:
     return dict(sorted(cables.items()))
 
 
+def marking(switch: Table, seed: int, rate: int) -> ECNRamp | None:
+    """Use the common ECN ramp or the entry for this egress rate."""
+    ramp = switch.get("ecn")
+    if "ecn_by_rate" in switch:
+        ramp = {row["rate_bps"]: row for row in switch["ecn_by_rate"]}[rate]
+    if ramp is None:
+        return None
+    return ECNRamp(
+        ramp["kmin_bytes"], ramp["kmax_bytes"], ramp["pmax"],
+        switch["ecn_capacity_bytes"], seed,
+    )
+
+
+def pause_policy(policy: Table, flows: list[Flow], delays: list[float]) -> PFC:
+    """The priority comes from the flow, independently of its scheduling class."""
+    def priority(packet: Packet) -> int:
+        assert isinstance(packet.flow_id, int)
+        return flows[packet.flow_id].priority
+
+    xoff = list(policy["xoff"])
+    for i, quanta in enumerate(policy.get("pause_quanta", [])):
+        if quanta == 0:
+            xoff[i] = 0
+    return PFC(
+        xoff, policy["xon"], policy["buffer_capacity"],
+        reverse_delay=lambda upstream: delays[upstream.origin.number],
+        priority=priority, host_links=policy.get("host_links", False),
+    )
+
+
 def switch_port(
     env: simpy.Environment, switch: Table, rate: int, origin: Origin,
+    *, ecn: ECNRamp | None = None, pfc: PFC | None = None,
+    credit: Credit | None = None, credited_inputs: bool = False,
 ) -> Port | Scheduler:
     """Build one egress using the scenario's waiting capacity and class table."""
     kind = switch["discipline"]
     capacity = switch["capacity"]
     if kind == "FIFO":
-        return Port(env, rate, origin=origin, waiting_limit=capacity)
+        if ecn is None and pfc is None and credit is None and not credited_inputs:
+            return Port(env, rate, origin=origin, waiting_limit=capacity)
+        return FIFOServer(
+            env, rate, origin=origin, waiting_limit=capacity,
+            ecn=ecn, pfc=pfc, credit=credit,
+        )
     if kind == "SP":
         # Days defaults to one priority when the list is absent or empty.
         values = switch.get("priorities") or [1]
@@ -113,6 +182,7 @@ def switch_port(
 
     return SERVERS[kind](
         env, rate, values, flow_classes=classify, origin=origin, waiting_limit=capacity,
+        ecn=ecn, pfc=pfc, credit=credit,
     )
 
 
@@ -123,12 +193,12 @@ def simulate(scenario: Table, output: Path) -> Counts:
         raise ValueError("Only custom graphs with edges and hosts are supported.")
     if scenario.get("routing", {}).get("policy", "ShortestPath") != "ShortestPath":
         raise ValueError("Only ShortestPath routing is supported.")
-    if scenario.get("link", {}).get("mode", "None") != "None":
-        raise ValueError("PFC and credits are not supported.")
+    settings = scenario.get("link", {})
+    mode = settings.get("mode", "None")
+    if mode not in ("None", "Pfc", "Credit"):
+        raise ValueError(f"Unsupported link mode {mode!r}.")
     if switch["drop"] != "TailDrop":
         raise ValueError("Only TailDrop is supported.")
-    if "ecn" in switch or "ecn_by_rate" in switch:
-        raise ValueError("ECN is not supported.")
     if {"flow_set", "collective", "collective_set", "compute"} & scenario.keys():
         raise ValueError("Only explicit flows are supported.")
     flows = sorted(map(flow_key, scenario.get("flow", [])))
@@ -144,28 +214,62 @@ def simulate(scenario: Table, output: Path) -> Counts:
     wires: list[Wire] = []
     departures: list[dict[int, Tap]] = [{} for _ in cables]
     arrivals: list[dict[int, Tap]] = [{} for _ in cables]
+    pfc = None
+    if mode == "Pfc":
+        delays = [seconds(delay) for _, delay in cables.values()]
+        pfc = pause_policy(settings["pfc"], flows, delays)
 
     # Each host and egress port owns one directed link. With these custom
     # graphs the sorted process IDs therefore coincide with the link IDs.
-    for i, ((source, _), (rate, delay)) in enumerate(cables.items()):
+    for i, ((source, target), (rate, delay)) in enumerate(cables.items()):
         origin = Origin(i)
+        # Only links into a switch spend credit. Host-facing switch ports
+        # still return units to their inputs when they start service.
+        credit = None
+        if mode == "Credit" and target[0] == "switch":
+            credit = Credit(**settings["credit"], reverse_delay=seconds(delay))
         kind, number = source
         if kind == "host":
-            device = Host(env, rate, origin=origin, process_count=len(cables))
+            device = Host(
+                env, rate, origin=origin, process_count=len(cables),
+                pfc=pfc, credit=credit,
+            )
             hosts[number] = device
         else:
-            device = switch_port(env, switch, rate, origin)
+            device = switch_port(
+                env, switch, rate, origin,
+                ecn=marking(switch, scenario.get("seed", 0), rate),
+                pfc=pfc, credit=credit, credited_inputs=mode == "Credit",
+            )
         wire = Wire(env, lambda ns=delay: seconds(ns), wire_id=i, origin=origin)
         device.out = FIBDemux(ends=departures[i])
         wire.out = FIBDemux(ends=arrivals[i])
         devices.append(device)
         wires.append(wire)
 
+    def connect(fid: int, path: list[Endpoint], *, feedback: bool = False) -> list[int]:
+        """Wire one path and tap both sides of each link."""
+        route = [ids[edge] for edge in pairwise(path)]
+        destination = hosts[path[-1][1]]
+        disposition = "feedback" if feedback else "delivered"
+        # At a switch the next egress owns the arrival. A descriptor's
+        # target_lp would send the packet to the reverse port instead.
+        for link, target in pairwise([*route, destination.origin.number]):
+            departures[link][fid] = rec.departure(
+                wires[link], link=link, source=link, target=target
+            )
+            receiver = devices[target]
+            arrivals[link][fid] = rec.arrival(
+                receiver, link=link, node=target,
+                disposition=disposition if receiver is destination else None,
+            )
+        return route
+
     # Days includes events at duration. SimPy's stopping horizon is exclusive.
     horizon = to_ns(scenario.get("duration", 1500)) + 1
     warned = False
     for fid, flow in enumerate(flows):
-        path = [("host", flow.source)]
+        path: list[Endpoint] = [("host", flow.source)]
         switches = shortest_path(graph, flow.source, flow.target)
         if not warned and len(switches) > 2:
             # A tied route must branch somewhere on the chosen path.
@@ -178,29 +282,35 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 warned = True
         path.extend(("switch", s) for s in switches)
         path.append(("host", flow.target))
-        route = [ids[edge] for edge in pairwise(path)]
-        destination = hosts[flow.target]
+        route = connect(fid, path)
+        sender, destination = hosts[flow.source], hosts[flow.target]
+        kind, limit = flow.termination
+        if flow.transport != Transport.CONSTANT:
+            reverse = connect(fid, path[::-1], feedback=True)
+            mss = flow.packet_size
+            if flow.transport == Transport.CUBIC:
+                cc = TCPCubic(mss=mss, cwnd=mss)
+            elif flow.transport == Transport.DCTCP:
+                cc = DCTCP(mss=mss)
+            else:
+                cc = TCPReno(mss=mss, cwnd=2 * mss)
+            stream = TCPFlow(
+                fid, flow.source, flow.target, size=limit, start_time=seconds(flow.start_ns)
+            )
+            tcp = TCPPacketGenerator(env, stream, cc, host=sender)
+            sink = TCPSink(env, rec_arrivals=False, rec_waits=False, host=destination)
+            destination.receivers[fid] = sink
+            tcp.out = rec.source(sender.tx, route=route, kind="tcp_data")
+            sink.out = rec.source(destination.tx, route=reverse, kind="tcp_ack")
+            continue
+
         destination.receivers[fid] = PacketSink(
             env, rec_arrivals=False, rec_waits=False
         )
-        # At a switch the next egress owns the arrival. A descriptor's
-        # target_lp would send the packet to the reverse port instead.
-        for link, target in pairwise([*route, destination.origin.number]):
-            departures[link][fid] = rec.departure(
-                wires[link], link=link, source=link, target=target
-            )
-            receiver = devices[target]
-            arrivals[link][fid] = rec.arrival(
-                receiver, link=link, node=target,
-                disposition="delivered" if receiver is destination else None,
-            )
-
         # Every nonempty flow reserves its first ID, even beyond the cutoff.
         finish = max(horizon, flow.start_ns + 1)
-        kind, limit = flow.termination
         if kind == "duration":
             finish = min(finish, flow.start_ns + limit)
-        sender = hosts[flow.source]
         source = ConstantSource(
             sender, flow.packet_size, seconds(flow.interval_ns),
             initial_delay=seconds(flow.start_ns), finish=seconds(finish),

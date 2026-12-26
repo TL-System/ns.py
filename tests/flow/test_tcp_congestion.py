@@ -34,7 +34,7 @@ def test_tcp_reno_fast_recovery_paths():
 
 def test_cubic_fast_convergence_tracks_curve_and_observed_maxima():
     cubic = TCPCubic(mss=1000, cwnd=20000, ssthresh=1000)
-    cubic.W_last_max = 30  # packets
+    cubic.W_max = 30  # Compare with the preceding curve peak in segments.
 
     cubic.consecutive_dupacks_received()
 
@@ -46,14 +46,15 @@ def test_cubic_fast_convergence_tracks_curve_and_observed_maxima():
     assert cubic.W_last_max == 20
 
 
-def test_cubic_timeout_resets_epoch_and_previous_max():
+def test_cubic_timeout_resets_epoch_and_remembers_loss_window() -> None:
     cubic = TCPCubic(mss=1000, cwnd=20000, ssthresh=1000)
 
     cubic.timer_expired()
 
     assert cubic.cwnd == cubic.mss
     assert cubic.ssthresh == 14000
-    assert cubic.W_last_max == 0
+    assert cubic.W_last_max == 20
+    assert cubic.W_max == 0
     assert cubic.epoch_start is None
 
 

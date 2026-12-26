@@ -111,14 +111,10 @@ def test_unique_application_delivery_is_distinct_from_physical_arrivals():
     assert sink.arrivals[1] == pytest.approx([0.1, 0.2, 0.3, 0.4])
 
 
-def test_ack_echoes_sampling_metadata_without_mutating_data():
+def test_ack_echoes_attempt_times_without_mutating_data():
     _, sink = make_sink()
     data = make_data_packet(0, 123, time=0.25, flow_id=9)
-    data.delivered_time = 0.1
-    data.first_sent_time = 0.2
-    data.delivered = 50
-    data.lost = 12
-    data.is_app_limited = True
+    data.sent_time = 1.5
     before = vars(data).copy()
 
     sink.put(data)
@@ -126,7 +122,5 @@ def test_ack_echoes_sampling_metadata_without_mutating_data():
     assert (acknowledgment.ack, acknowledgment.size, acknowledgment.flow_id) == (
         123, 40, 10009
     )
-    for field in ("time", "delivered_time", "first_sent_time", "delivered",
-                  "lost", "is_app_limited"):
-        assert getattr(acknowledgment, field) == getattr(data, field)
+    assert (acknowledgment.time, acknowledgment.sent_time) == (0.25, 1.5)
     assert vars(data) == before

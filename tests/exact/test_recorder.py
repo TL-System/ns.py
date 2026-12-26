@@ -10,6 +10,7 @@ from ns.demux.flow_demux import FlowDemux
 from ns.demux.random_demux import RandomDemux
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
+from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_sink import TCPSink
@@ -154,6 +155,28 @@ def test_reusing_a_source_id_cannot_merge_two_transmissions() -> None:
     source.put(Packet(0, 64, 0))
     with pytest.raises(ValueError, match="Packet ID 0.*Host"):
         source.put(Packet(1, 64, 0))
+
+
+def test_two_distributions_can_share_local_packet_numbers(tmp_path: Path) -> None:
+    env = simpy.Environment()
+    host = Host(env, rate=8e9)
+    recorder = Recorder(env)
+    for fid in (1, 0):
+        source = DistPacketGenerator(
+            env, "src", lambda: 1, lambda: 10, size=20, flow_id=fid,
+        )
+        source.out = recorder.source(host.tx, route=[4])
+    sink = PacketSink(env)
+    arrival = recorder.arrival(sink, link=4, node=1, disposition="delivered")
+    host.out = recorder.departure(arrival, link=4, source=0, target=1)
+    env.run()
+    recorder.write(tmp_path)
+    assert [row[0] for row in recorder.departures] == [1, 0, 3, 2]
+    assert [row[0] for row in recorder.arrivals] == [1, 0, 3, 2]
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        "0,1,data,10,4,1,0", "1,0,data,10,4,1,0",
+        "2,1,data,10,4,1,0", "3,0,data,10,4,1,0",
+    ]
 
 
 def test_shared_id_explains_how_to_number_several_flows() -> None:

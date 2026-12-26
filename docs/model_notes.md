@@ -4,22 +4,20 @@ ns.py teaches network behavior through small SimPy components. A source calls
 `out.put(packet)`. A port or scheduler serializes packets, a wire adds propagation
 delay, and a sink records arrivals.
 
-The [test suite](../tests/) groups checks by component. Cross-simulator
-claims refer to pinned Days CPU revision
-`9ff20eac16dcdf752510b05cbcf526684dc05146`, not its historical implementations.
-Ordinary pytest runs consume recorded CPU fixtures without Rust or Days.
+The [test suite](../tests/) groups checks by component. The TCP CPU fixtures
+use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
+`9ff20eac`. Ordinary pytest runs read the recorded fixtures without Rust or Days.
 [Reference instructions](../tests/reference/README.md) describe regeneration.
 
 ## Time, size, and observation
 
 | Quantity | Unit or meaning |
 | --- | --- |
-| Simulation clocks, arrival distributions, RTT/RTO | Seconds; ordinary SimPy uses floating-point time. |
+| Simulation clocks, arrival distributions, RTT/RTO | Seconds at the API. TCP senders schedule on whole nanoseconds. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
 | Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
-| BBR delivery and pacing rate | Bytes/second; new-data pacing takes `segment_bytes / pacing_rate`. |
 | `StackDelayer.speed` | Bytes/second. |
-| TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary; controller windows can retain fractional credit. |
+| TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
 At admission, a FIFO `Port` reads its rate and schedules one delivery for the
@@ -87,7 +85,7 @@ See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
 ## Scheduling choices
 
-All five schedulers [share a service loop](../ns/scheduler/base.py). Each
+All six schedulers [share a service loop](../ns/scheduler/base.py). Each
 admitted packet has two events. The scheduler chooses after arrivals and timers at
 that instant, then delivers the packet after serialization, rounded up to
 whole nanoseconds. Delivery is an arrival at the next component. Service is
@@ -102,6 +100,9 @@ service starts, including a burst reaching an idle link. Zero and `None`
 mean unlimited. A drop returns `None`. An admission returns an event that
 a SimPy process can yield immediately.
 
+- **FIFO** serves the oldest eligible packet. Use
+  [FIFOServer](../ns/scheduler/fifo.py) for marking or link control and
+  the one-event [Port](../ns/port/port.py) for a plain FIFO.
 - **SP** serves larger priorities first. Equal priorities share one FIFO,
   even across classes. A persistent high-priority backlog can starve others.
 - **DRR** scans a fixed class order. When the cursor wraps, each class
@@ -147,38 +148,152 @@ scheduler per egress this way. Its `buffer_size` limits resident packets,
 including service. The [composition tests](../tests/scheduler/test_composition.py)
 cover all pairs of disciplines, reentrant callbacks and mapped-class counts.
 
+## Marking and link control
+
+Each scheduler accepts `ecn` and either `pfc` or `credit`. Both switches
+pass these options to their egress schedulers. With any option,
+`SimplePacketSwitch` builds a `FIFOServer` behind each resident buffer.
+Connect `ports[i].out` and read resident counts on `egress_ports[i]`.
+A queue rejection takes no buffer slot. Each control message adds one
+arrival event, outside the data queue. A stopped link finishes its current
+transmission, then schedules nothing until a packet can go.
+
+### ECN
+
+[`ECNRamp(kmin, kmax, pmax, capacity, seed=0)`](../ns/scheduler/ecn.py)
+uses the waiting bytes across all classes including the arriving packet,
+excluding the packet in service. Its byte capacity replaces `waiting_limit`.
+An exact fit is allowed. At depth `d` between the thresholds, the marking
+probability is `pmax * (d - kmin) / (kmax - kmin)`. It is zero below
+`kmin` and one at or above `kmax`. Use equal thresholds and `pmax=1`
+for a step. The seed, port origin and transmission ID (`uid`, falling back
+to `packet_id`) determine the draw.
+
+As in Days, every data packet can acquire `ce`, including data from senders
+that ignore ECN. This differs from RFC 3168 §5. ACKs consume space and
+never acquire a mark. An earlier mark survives every downstream hop.
+
+### Priority flow control
+
+[`PFC`](../ns/scheduler/pfc.py) counts waiting bytes separately for each
+incoming link and priority at each egress. For example, this link takes
+1,000-byte packets from 8 Gb/s to 2 Gb/s without dropping them.
+
+```python
+import simpy
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.pfc import PFC
+
+env = simpy.Environment()
+fast = FIFOServer(env, 8e9)
+control = PFC(xoff=2000, xon=1000, buffer_capacity=5000, reverse_delay=36e-9)
+fast.out = slow = FIFOServer(env, 2e9, waiting_limit=5, pfc=control)
+slow.out = sink = PacketSink(env)
+for i in range(10):
+    fast.put(Packet(0, 1000, i))
+env.run()
+assert sink.bytes_received[0] == 10_000
+```
+
+Remove `pfc=control` and the queue drops two packets, delivering 8,000 bytes.
+
+At or above `xoff` the receiver sends PAUSE. At or below `xon` it sends
+RESUME. An arrival exceeding `buffer_capacity` drops before ECN marking.
+Give three integers or three lists indexed by priority. A zero XOFF entry
+disables that priority. A `priority` function can separate PFC priority
+from scheduling class. Use the same classification along the path.
+All receivers holding a priority must resume it before transmission.
+A paused priority also holds packets for other destinations. Other
+priorities remain eligible, even within the same scheduling class.
+DRR keeps unused bytes, WRR can end a visit, and WFQ retains finish tags
+as its fluid clock advances. Days uses no refresh or expiry timer.
+
+By default a switch monitors only other switches. Set `host_links=True`
+on its PFC option to include [hosts](../ns/host/host.py). The card uses
+flow IDs as priorities by default. For a custom priority function, give
+the host the same option with `Host(env, rate, pfc=control)`. A pause
+applies to the shared transmit queue, including TCP ACKs.
+
+Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
+`reverse_delay` seconds of reverse propagation. For unequal input delays
+pass a function of the upstream transmitter. The forward propagation delay
+comes from the connected `Wire`. With maximum frame size `F` bytes,
+rate `R` bits/s, forward propagation `P` ns and total reverse control
+delay `D` ns, Days requires this headroom for each active priority.
+
+```text
+buffer_capacity - xoff >= (F - 1) + ceil(R * (P + D) / 8e9) + F
+```
+
+Allow space for a frame already arriving, the traffic in flight before
+the pause takes effect and a final frame. The queue and resident buffer
+must also fit the contributions of all incoming links. ns.py checks
+`0 <= xon < xoff <= buffer_capacity`. Size headroom when wiring the links.
+
+### Link credits
+
+Set [`Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`](../ns/scheduler/credit.py)
+on the transmitter of each link **into a switch**. For a switch with mixed
+outputs use a list such as `credit=[Credit(8, 512), None]`. The output
+to a host returns input credits but spends none. Each transmitter gets
+its own pool shared by its classes. Pass `credit=Credit(8, 512)` to
+`Host` for the first link. Use a scheduler as the receiver.
+
+Service spends `ceil(size / unit_bytes)` whole units. If the winner cannot
+fit, the scheduler waits without spending a grant or searching for a
+smaller packet. Starting service at the next queue frees the input units.
+It returns them together when it has at least `coalesce_units` or the last
+packet from that link leaves the waiting queue. A return takes the same
+64-byte serialization and reverse propagation as a PAUSE.
+
+Use lossless links. Each pool must fit its largest packet. For each
+receiving queue, allow at least the sum of incoming pools in packets,
+or that sum times `unit_bytes` for ECN byte capacity. Leave the resident
+buffer unbounded or include room for service. Cyclic dependencies can
+deadlock. The simulator does not detect them.
+
 ## Congestion control and transport
 
-TCP sends a byte stream with cumulative ACKs and NewReno-style recovery. Short
-last segments exhaust the exact byte budget. Outstanding bytes count unique
-ranges, and retransmissions emit fresh packet attempts without double-counting
-flight. Each connection has one oldest-range timer; partial recovery ACKs can
-retransmit the next hole. Receivers merge overlapping ranges and acknowledge
-only the contiguous prefix. `TCPSink.bytes_delivered` counts unique application
-bytes; inherited sink statistics count physical arrivals, including duplicates.
+TCP sends directly on a start, an application write or an ACK. An
+immediate ACK can return inside `out.put()`. The sender finishes the current
+send before handling another request to transmit. A future application write
+has one wakeup, and a due write needs none. New data stops at the exclusive
+`finish_time`. The plain SimPy event `sender.action` signals the last new send
+or the deadline. Outstanding bytes can still recover and drain afterward.
 
-Each `TCPSink` represents one connection starting at sequence zero. It emits an
-immediate 40-byte ACK with flow ID `data_flow_id + 10000`; route generation
-rejects data/ACK ID collisions. These models omit handshakes, TCP timestamps,
-SACK, receiver-window limits, and delayed ACKs. New transmission stops at the
-exclusive application finish time, while already sent data can recover and drain.
-Karn sampling is conservative: ambiguous or retransmitted ranges supply no RTT.
-Days can learn from echoed attempt timestamps in some of those cases.
+Each `TCPSink` tracks one byte stream starting at zero. Every arrival gets
+an immediate 40-byte cumulative ACK. The sink merges overlapping ranges and
+acknowledges the contiguous prefix. `bytes_delivered` measures this prefix.
+Inherited statistics include duplicate arrivals. A standalone sink adds
+10000 to the data flow ID for ACK routing. With a [host](exact.md#tcp-flows)
+at each endpoint, ACKs keep the data flow ID and share the transmit queue.
+`Packet.packet_id` remains the byte offset. The host assigns a distinct
+`uid` to every attempt and ACK.
 
-Reno uses newly ACKed byte credit and actual flight at loss. CUBIC follows the
-pinned Days equations with floating-point curves and a retained loss fraction
-`beta=0.7`; an explicit beta argument now means the fraction retained. The
-models do not claim complete Linux or RFC conformance. The
-[CPU fixture tests](../tests/flow/test_days_tcp_reference.py) cover aligned
-Reno and CUBIC scenarios. During recovery, Days updates CUBIC's smoothed RTT
-using samples that ns.py skips under Karn's rule.
+Each connection has one timer for the oldest unacknowledged byte. A timeout
+or three duplicate ACKs record the end of the current flight. An advancing
+ACK below this point retries the next hole first. During fast recovery a
+partial ACK or an extra duplicate ACK may release one fresh segment.
+Retransmissions add no new bytes to flight. Reno, CUBIC and DCTCP measure RTT
+from the echoed `sent_time` of the received attempt, even on a retry. They
+use at least one nanosecond and floor each RFC 6298 average. A hand-built
+ACK without that echo supplies a sample only for a single unambiguous range.
 
-[BBR](bbr.md) is an educational bandwidth/propagation-delay controller: BBRv1
-core estimation with a deterministic four-phase ProbeBW teaching cycle. It is
-not Linux BBRv3. Application-limited filtering, packet-timed rounds, paced new
-data, ProbeRTT, and byte-conserving recovery have independent tests and composed
-flows. Current Days CPU has no BBR counterpart. The separate model document
-lists its gains, sampling rules, probe timing, and omitted production mechanisms.
+Reno counts newly acknowledged bytes and halves actual flight on loss.
+Reno and DCTCP can spend a small amount of remaining credit on a short
+segment. CUBIC saves credit until the whole next segment fits. It uses a
+billion units per MSS, floors K to integer nanoseconds and retains
+`beta=0.7` of flight by default, with a two-segment threshold floor.
+It uses Reno slow start without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
+compare seven Days runs, including loss recovery, with integer equality.
+
+DCTCP sets `ect` on data and retries. A queue can mark `ce`. The sink copies
+that packet's mark to `ece` on its ACK, even for duplicates and out-of-order
+arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
+can cut its window once when an observation window closes. Reno and CUBIC
+ignore marks. The models omit handshakes, SACK, receive windows and delayed ACKs.
 
 ## RED, shaping, sources, and real traffic
 

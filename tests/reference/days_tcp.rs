@@ -87,8 +87,10 @@ fn tcp_image(control: TcpCongestionControl, total_bytes: u64) -> SimulationImage
                     )),
                 }],
                 stages: Vec::new(),
-                tcp_receivers: vec![],
-                dcqcn_receivers: vec![],
+                tcp_receivers: vec![].into(),
+                dcqcn_receivers: None,
+                roce_selective: None,
+                swift_receivers: None,
                 roce_receivers: None,
                 pfc: None,
                 next_origin_seq: 1,
@@ -104,8 +106,10 @@ fn tcp_image(control: TcpCongestionControl, total_bytes: u64) -> SimulationImage
                 tx_ready_pending: false,
                 generators: vec![],
                 stages: Vec::new(),
-                tcp_receivers: vec![TcpReceiverState::new(FLOW, ACK_BYTES)],
-                dcqcn_receivers: vec![],
+                tcp_receivers: vec![TcpReceiverState::new(FLOW, ACK_BYTES)].into(),
+                dcqcn_receivers: None,
+                roce_selective: None,
+                swift_receivers: None,
                 roce_receivers: None,
                 pfc: None,
                 next_origin_seq: 0,
@@ -122,6 +126,7 @@ fn tcp_image(control: TcpCongestionControl, total_bytes: u64) -> SimulationImage
             target: SINK,
             priority: 0,
             feedback_priority: 0,
+            dctcp: false,
             route: vec![FORWARD],
             reverse_route: vec![REVERSE],
         }],
@@ -143,6 +148,10 @@ fn tcp_image(control: TcpCongestionControl, total_bytes: u64) -> SimulationImage
             payload: FIRST,
         }],
         seed: 1,
+        stage_joins: vec![],
+        seeded_all_to_alls: vec![],
+        stage_streams: Box::default(),
+        spray: None,
     }
 }
 
@@ -181,12 +190,14 @@ fn observe(name: &str, cubic: bool, avoidance: bool, loss: bool) -> String {
     // Configure public initial controller state, never fabricate output transitions.
     if avoidance {
         match &mut control {
+            TcpCongestionControl::Dctcp(..) => unreachable!(),
             TcpCongestionControl::Reno(s) => s.ssthresh_bytes = 4 * MSS,
             TcpCongestionControl::Cubic(s) => s.ssthresh_scaled = 4_000_000_000,
         }
     }
     if loss && !name.contains("timeout") {
         match &mut control {
+            TcpCongestionControl::Dctcp(..) => unreachable!(),
             TcpCongestionControl::Reno(s) => s.cwnd_bytes = 8 * MSS,
             TcpCongestionControl::Cubic(s) => s.cwnd_scaled = 8_000_000_000,
         }
@@ -259,6 +270,12 @@ fn observe(name: &str, cubic: bool, avoidance: bool, loss: bool) -> String {
     let scalar = run_scalar_with_observations(&image, None, ObservationMode::Full)
         .expect("secondary Scalar check");
     assert_eq!(cpu.result, scalar);
+    // Check the exact TCP CSV that the Days CLI emits in full observation.
+    let csv = |result: &days_executor::RunResult| {
+        days_executor::tcp_transitions_csv(&result.diagnostics.as_ref().unwrap().tcp_transitions)
+            .unwrap()
+    };
+    assert_eq!(csv(&cpu.result), csv(&scalar));
     let result = cpu.result;
     let packets = result
         .observed_packets
@@ -317,8 +334,9 @@ fn observe(name: &str, cubic: bool, avoidance: bool, loss: bool) -> String {
                     acknowledged_bytes, rtt_sample_ns, flight_size_bytes, acknowledgment),
             TcpTransitionInput::DuplicateAck { flight_size_bytes, recovery_high_sequence } =>
                 format!("{{\"kind\":\"duplicate_ack\",\"flight_size_bytes\":{},\"recovery_high_sequence\":{}}}", flight_size_bytes, recovery_high_sequence),
-            TcpTransitionInput::Timeout { flight_size_bytes } =>
-                format!("{{\"kind\":\"timeout\",\"flight_size_bytes\":{}}}", flight_size_bytes),
+            TcpTransitionInput::Timeout { flight_size_bytes, recovery_high_sequence } =>
+                format!("{{\"kind\":\"timeout\",\"flight_size_bytes\":{},\"recovery_high_sequence\":{}}}", flight_size_bytes, recovery_high_sequence),
+            TcpTransitionInput::DctcpAck { .. } => unreachable!(),
         };
         format!("{{\"time_ns\":{},\"node_id\":{},\"flow_id\":{},\"input\":{},\"before\":{},\"after\":{}}}",
             t.key.time_ns, t.node.0, t.flow.0, input, state(t.before), state(t.after))
@@ -352,6 +370,6 @@ fn main() {
         observe("reno_bottleneck_timeout", false, false, true),
         observe("cubic_bottleneck_loss", true, false, true),
     ];
-    println!(concat!("{{\"reference\":{{\"revision\":\"9ff20eac16dcdf752510b05cbcf526684dc05146\",",
+    println!(concat!("{{\"reference\":{{\"revision\":\"fa99eb32e57762c635f57904a269093d93f4fcbf\",",
         "\"backend\":\"cpu\",\"workers\":2,\"observation_mode\":\"full\",\"scalar_equal\":true}},\"cases\":[{}]}}"), cases.join(","));
 }

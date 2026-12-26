@@ -11,5 +11,3 @@ def test_packet_identity_units_and_mutable_metadata_are_per_packet():
     assert (first.src, first.dst, first.flow_id) == ("a", "b", "flow")
     assert second.prio == {}
     assert second.perhop_time == {}
-    assert first.delivered == 7
-    assert Packet(0, 40, 9, delivered=100).delivered == 100

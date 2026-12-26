@@ -70,7 +70,7 @@ def test_legacy_base_adapter_preserves_two_argument_controller_callback():
 
 
 @pytest.mark.parametrize("loss", ["timer_expired", "consecutive_dupacks_received"])
-@pytest.mark.parametrize("flight, threshold", [(10000, 5000), (1000, 2000), (0, 2000)])
+@pytest.mark.parametrize("flight, threshold", [(10000, 5000), (10001, 5000), (1000, 2000), (0, 2000)])
 def test_loss_uses_actual_flight_even_when_window_is_larger(loss, flight, threshold):
     reno = TCPReno(mss=1000, cwnd=30000, ssthresh=30000)
     reno.set_before_control(0.1, flight)
@@ -119,16 +119,16 @@ def test_loss_discards_previous_avoidance_credit(loss):
     assert reno.cwnd == 4000
 
 
-def test_partial_recovery_deflates_to_threshold_plus_one_segment():
+def test_partial_recovery_subtracts_the_advance_less_one_segment() -> None:
     reno = TCPReno(mss=1000, cwnd=16000, ssthresh=16000)
     reno.set_before_control(0.1, 10000)
     reno.consecutive_dupacks_received()
     reno.more_dupacks_received()
     assert reno.cwnd == 9000
     reno.partial_ack_received(2000, 0.2)
-    assert reno.cwnd == 6000
+    assert reno.cwnd == 8000
     reno.more_dupacks_received()
-    assert reno.cwnd == 7000
+    assert reno.cwnd == 9000
     reno.dupack_over()
     assert reno.cwnd == 5000
     reno.ack_received(acknowledged_bytes=4999)

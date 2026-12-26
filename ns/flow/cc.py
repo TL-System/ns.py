@@ -11,8 +11,6 @@ from abc import abstractmethod
 from enum import Enum, auto
 from typing import Final
 
-from ns.packet.rate_sample import Connection, RateSample
-
 
 class LossEvent(Enum):
     """Enumerates the two canonical loss signals in TCP."""
@@ -49,11 +47,6 @@ class CongestionControl:
         self.cwnd: float = cwnd
         self.ssthresh: float = ssthresh
         self.debug = debug
-        self.next_departure_time: float = 0
-        self.pacing_rate: float = 0
-        # Only BBR attaches delivery-rate state; Reno and CUBIC leave it absent.
-        self.rs: RateSample | None = None
-        self.C: Connection | None = None
 
     def __repr__(self) -> str:
         return f"cwnd: {self.cwnd}, ssthresh: {self.ssthresh}"
@@ -250,6 +243,20 @@ class LossBasedCongestionControl(CongestionControl):
 
 class TCPReno(LossBasedCongestionControl):
     """Reno with byte-counted avoidance and transport-managed NewReno recovery."""
+
+    def partial_ack_received(
+        self, acknowledged_bytes: int, current_time: float,
+    ) -> None:
+        """Deflate by the advance, restoring one MSS for a full segment."""
+        self.flight_size = None
+        debit = acknowledged_bytes
+        if debit >= self.mss:
+            debit -= self.mss
+        self.cwnd = max(self.mss, self.cwnd - debit)
+
+    def _ssthresh_after_loss(self, flight_size: float, event: LossEvent) -> int:
+        """Days halves outstanding bytes with integer truncation."""
+        return max(2 * self.mss, int(flight_size) // 2)
 
     def _congestion_avoidance_ack(
         self, rtt: float | None, current_time: float, acknowledged_bytes: int

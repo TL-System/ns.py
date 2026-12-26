@@ -41,7 +41,7 @@ class Flow:
         """Bulk data is ready immediately; streaming data arrives over time.
 
         ``None`` keeps the existing unlimited-bulk sentinel. Streaming helpers
-        are optional; TCP/BBR senders maintain their own application clocks.
+        are optional; TCP senders maintain their own application clock.
         """
         if self.typ == AppType.BULK_TRANSFER:
             return self.size
