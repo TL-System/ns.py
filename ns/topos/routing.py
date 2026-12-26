@@ -7,6 +7,7 @@ from math import isqrt
 
 import networkx as nx
 
+from ns.utils.schedule import to_ns
 from ns.utils.splitmix import mix
 
 
@@ -42,11 +43,49 @@ def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
     return paths[_region(paths, flow_id, seed)]
 
 
+def fat_tree_flow_hash(
+    src: int, dst: int, *, packet_size: int, size: int | None = None,
+    duration: float | None = None, initial_delay: float = 0, interval: float = 0,
+    transport: str = "constant", seed: int = 0, priority: int = 0, duplicate: int = 0,
+) -> int:
+    """Days' fat-tree ECMP hash for one explicit constant or TCP flow.
+
+    Use host origin numbers, seconds and bytes. Count identical flows from
+    duplicate=0. TCP uses a zero interval and its segment size as packet_size.
+    See generator_seed and mix_traffic_seed in Days' src/scenario/compile.rs.
+    """
+    if (size is None) == (duration is None):
+        raise ValueError("Give exactly one of size or duration.")
+    # The spelling TPC in the transport tags is part of Days' hash.
+    tags = {"reno": b"TPC_RENO", "cubic": b"TPC_CUBI", "dctcp": b"TPC_DCTC"}
+    gap = to_ns(interval) if transport == "constant" else 0
+    if transport != "constant" and transport not in tags:
+        raise ValueError("transport must be constant, reno, cubic or dctcp.")
+    if transport == "constant" and gap <= 0:
+        raise ValueError("A constant flow needs a positive interval.")
+    if transport in tags and size is None:
+        raise ValueError("TCP needs a byte size.")
+
+    base = seed ^ int.from_bytes(b"ECMP_HAS") ^ 0x6A09E667F3BCC909
+    words = [base, int.from_bytes(b"EXPLICIT"), src, dst]
+    if priority:
+        words.append(priority)
+    words.extend((to_ns(initial_delay), gap, packet_size))
+    if duration is None:
+        assert size is not None
+        words.extend((int.from_bytes(b"BYTES\0\0\0"), size))
+    else:
+        words.extend((int.from_bytes(b"DURATION"), to_ns(duration)))
+    if transport in tags:
+        words.append(int.from_bytes(tags[transport]))
+    return mix(*words, duplicate)
+
+
 def fat_tree_ecmp(paths: Sequence[list[int]], flow_hash: int) -> list[int]:
     """Choose among all_shortest_paths on an Al-Fares fat tree as in Days.
 
-    Pass Days' 64-bit hash. Flow lacks the full traffic and duplicate
-    identity used to derive it. Feedback follows the chosen path in reverse.
+    Pass fat_tree_flow_hash(...) or a precomputed 64-bit hash for other
+    workloads. Feedback follows the chosen path in reverse.
     """
     if not paths:
         raise ValueError("At least one path is required")

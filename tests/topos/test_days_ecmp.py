@@ -7,6 +7,53 @@ from ns.topos import fattree, rail, routing
 
 
 @pytest.mark.parametrize(
+    "transport, start, priority, expected",
+    [
+        ("reno", 0, 0, 17723108089572364424),
+        ("reno", 10e-6, 0, 13400672591318235993),
+        ("cubic", 0, 2, 5832526221818492358),
+        ("dctcp", 0, 2, 3253151398646086912),
+    ],
+)
+def test_days_tcp_hash(
+    transport: str, start: float, priority: int, expected: int,
+) -> None:
+    # Days' rng_state with seed 7 XOR ECMP_HAS. The endpoints are host
+    # ordinals, independent of the graph labels and the assigned flow ID.
+    assert routing.fat_tree_flow_hash(
+        0, 6, seed=7, packet_size=1000, size=2000, transport=transport,
+        initial_delay=start, priority=priority,
+    ) == expected
+
+
+def test_days_constant_hash_distinguishes_termination_and_duplicates() -> None:
+    def key(
+        size: int | None = None, duration: float | None = None, duplicate: int = 0,
+    ) -> int:
+        return routing.fat_tree_flow_hash(
+            0, 6, seed=7, priority=2, packet_size=1000, interval=1e-6,
+            size=size, duration=duration, duplicate=duplicate,
+        )
+
+    assert key(size=2000) == 11071010282813666877
+    assert key(size=2000, duplicate=1) == 4600157781848087922
+    assert key(duration=2e-6) == 15512370105162366237
+    with pytest.raises(ValueError, match="size.*duration"):
+        key(size=2000, duration=2e-6)
+    with pytest.raises(ValueError, match="size.*duration"):
+        key()
+
+
+def test_days_hash_needs_the_transport_and_its_traffic_parameters() -> None:
+    with pytest.raises(ValueError, match="transport"):
+        routing.fat_tree_flow_hash(0, 1, packet_size=40, size=80, transport="other")
+    with pytest.raises(ValueError, match="interval"):
+        routing.fat_tree_flow_hash(0, 1, packet_size=40, size=80)
+    with pytest.raises(ValueError, match="size"):
+        routing.fat_tree_flow_hash(0, 1, packet_size=40, duration=1, transport="reno")
+
+
+@pytest.mark.parametrize(
     "k, flow_hash, path",
     [
         (4, 17723108089572364424, [20, 6, 4, 0, 16, 18, 32]),
