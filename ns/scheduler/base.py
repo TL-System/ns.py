@@ -279,18 +279,9 @@ class Scheduler:
         # A hand-wired zero-buffer sender already owns the packet.
         retained = upstream_update is not None and upstream_store is not None
         resident = None if self.zero_buffer and retained else self.resident
-        if resident is not None:
-            if not resident.accepts(packet, now):
-                refuse_loss(packet)
-                return None
-            if resident.out is not self:  # A tap precedes classification.
-                store = self.stores[None]
-                store.put(packet)
-                resident.admit(packet.size)
-                resident.out.put(
-                    packet, upstream_update=resident.update, upstream_store=store,
-                )
-                return self._admitted
+        if resident is not None and not resident.accepts(packet, now):
+            refuse_loss(packet)
+            return None
 
         class_id = self.flow_classes(packet)
         upstream = getattr(packet, "upstream", None)

@@ -42,25 +42,24 @@ class SimplePacketSwitch:
         flow_classes: Classifier = by_flow,
     ) -> None:
         self.env = env
-        self.ports: list[Port | FIFOServer] = []
-        self.egress_ports: list[PortStats] = []
-        plain = ecn is None and pfc is None and credit is None
-        for port, pool in enumerate(port_credits(credit, nports)):
-            name = f"{element_id}_{port}"
-            if plain:
-                output = Port(
-                    env, port_rate, qlimit=buffer_size, element_id=name, debug=debug,
-                )
-                buffer = output
-            else:
+        if ecn is None and pfc is None and credit is None:
+            self.ports = self.egress_ports = [
+                Port(env, port_rate, qlimit=buffer_size,
+                     element_id=f"{element_id}_{i}", debug=debug)
+                for i in range(nports)
+            ]
+        else:
+            self.ports: list[Port | FIFOServer] = []
+            self.egress_ports: list[PortStats] = []
+            for i, pool in enumerate(port_credits(credit, nports)):
                 output = FIFOServer(
                     env, port_rate, flow_classes, zero_buffer=True, debug=debug,
                     ecn=ecn, pfc=pfc, credit=pool,
                 )
-                buffer = output.set_buffer(buffer_size, name)
-            self.ports.append(output)
-            self.egress_ports.append(buffer)
-        self.demux = FIBDemux(outs=self.ports)
+                self.ports.append(output)
+                name = f"{element_id}_{i}"
+                self.egress_ports.append(output.set_buffer(buffer_size, name))
+        self.demux = FIBDemux(outs=self.egress_ports)
 
     def put(self, packet: Packet) -> Any:
         """Route through the current demux and return the admission result."""

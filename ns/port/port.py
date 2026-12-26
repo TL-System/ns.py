@@ -33,9 +33,6 @@ class PortStats(Occupancy):
         super().__init__()
         self.env = env
         self.out = out
-        if out is not None:
-            # Direct puts enter the scheduler even if a tap replaces out.
-            self.put = out.put
         self.qlimit = qlimit
         self.limit_bytes = False
         self.waiting_limit = self._waiting = 0
@@ -43,6 +40,7 @@ class PortStats(Occupancy):
         self.debug = debug
         self.origin = origin or Origin()
         self.packets_received = self.packets_dropped = 0
+        self._accepted = processed(env)
 
     @property
     def byte_size(self) -> float:
@@ -55,6 +53,12 @@ class PortStats(Occupancy):
     @property
     def _packets_removed(self) -> int:
         return self.packets_received - self.packets_dropped - self.packet_count
+
+    def put(self, packet: Packet) -> simpy.Event | None:
+        """A tap can forward a packet without returning its admission event."""
+        before = self.packets
+        event = self.out.put(packet)
+        return self._accepted if event is None and self.packets > before else event
 
     def update(self, packet: Packet) -> None:
         """Account for a packet removed from the retained store downstream."""
@@ -122,7 +126,6 @@ class Port(PortStats):
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
         if self.waiting_limit < 0:
             raise ValueError("waiting_limit must be nonnegative.")
-        self._accepted = processed(env)
         self._instant: int | None = None
         self._queue = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None

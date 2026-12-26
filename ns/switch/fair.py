@@ -81,7 +81,7 @@ class FairPacketSwitch:
             self.ports.append(scheduler)
             name = f"{element_id}_{port}"
             self.egress_ports.append(scheduler.set_buffer(buffer_size, name))
-        self.demux = FIBDemux(outs=self.ports)
+        self.demux = FIBDemux(outs=self.egress_ports)
 
     def put(self, packet: Packet) -> Any:
         """Route through the current demux and return the admission result."""

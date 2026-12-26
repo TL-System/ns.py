@@ -147,7 +147,7 @@ A scheduler's `RetainedStore` returns the packet immediately. A SimPy store
 still returns a get event. The [composition tests](../tests/scheduler/test_composition.py)
 show how to connect pairs of disciplines.
 
-[FairPacketSwitch](../ns/switch/fair.py) routes directly to one scheduler
+[FairPacketSwitch](../ns/switch/fair.py) uses one scheduler
 per output. The scheduler counts residents from admission through delivery.
 Connect `ports[i].out` and use `ServerMonitor` on `ports[i]` for per-class
 waiting counts. The `PortStats` at `egress_ports[i]` exposes resident counts
@@ -155,6 +155,11 @@ and drops without keeping a second copy of the queue.
 On a scheduled output, `PortMonitor` on these counters includes service even
 with its default settings. For example, with one packet waiting and one in
 service, the monitors report one waiting and two resident packets.
+
+To watch every arrival on a scheduled output, set `egress_ports[i].out` to
+a tap whose `put(packet)` forwards to `ports[i].put(packet)`.
+A [second scheduler](../examples/two_level_drr.py) placed there holds packets
+outside `buffer_size` until it forwards them to `ports[i]`.
 
 ## Marking and link control
 
