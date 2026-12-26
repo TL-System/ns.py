@@ -48,7 +48,7 @@ def _weights(experts: int, skew: str, key: int) -> list[int]:
     if skew not in ("zipf", "zipf1"):
         raise ValueError("skew must be 'uniform' or 'zipf1'")
     order = list(range(1, experts + 1))
-    draws = stream(mix(key ^ 0x5045524D))  # PERM
+    draws = stream(mix(key ^ int.from_bytes(b"PERM")))
     for i in range(experts - 1, 0, -1):
         j = next(draws) % (i + 1)
         order[i], order[j] = order[j], order[i]
@@ -81,7 +81,7 @@ def expert_all_to_all(
     if not 1 <= topk <= experts:
         raise ValueError("topk must be between 1 and the number of experts")
 
-    key = mix(mix(mix(seed) ^ matrix) ^ group)
+    key = mix(seed, matrix, group)
     weights = _weights(experts, skew.lower(), key)
     cumulative = list(accumulate(weights))
     width, extra = divmod(size, tokens * topk)
