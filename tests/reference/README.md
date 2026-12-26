@@ -37,16 +37,20 @@ The 0.000001 ns timing tolerance covers floating-point accumulation only and
 rejects even a one-nanosecond difference. Global admission/delivery trace order
 is not compared across unrelated links.
 
-The reference revision, replay command, compiler version, helper source and
-dependency-lock hashes, explicit input, and actual CPU output are recorded in
-the JSON. See `evidence/phase2_reference.md` for executed commands and results.
+The [FIFO fixture](days_fifo.json) records the reference revision, replay
+command, compiler version, helper source and dependency-lock hashes, explicit
+input, and actual CPU output. The [FIFO tests](../port/test_days_fifo.py)
+check the results against hand calculations and the simulated port and wire.
 
 ## Current Days CPU scheduler fixtures
 
 The same wrapper regenerates the recorded SP, DRR, and WFQ cases with
 `--case schedulers`. Run `uv run --locked pytest -q tests/scheduler/test_days_schedulers.py` to consume them without Rust.
-`evidence/phase3_reference.md` records the scheduler inputs, matching decisions,
-and preserved DRR activation-order difference.
+The [scheduler fixture](days_schedulers.json) records the inputs and CPU
+departures. The [comparison tests](../scheduler/test_days_schedulers.py)
+check four matching cases and one DRR counterexample. In the counterexample,
+class 1 activates before class 0. ns.py follows activation order, while Days
+serves class 0 first.
 
 ## Current Days CPU TCP fixtures
 
@@ -87,5 +91,8 @@ have only lattice/float error. No identity or recovery decision tolerance applie
 A separate counterexample test intentionally omits fresh recovery RTT samples,
 as Python transport does under conservative Karn handling, and requires the
 CUBIC state comparison to fail. The explicit CPU sample replay does not erase
-that transport difference. See `evidence/phase5_reference.md` for exact cases,
-rounding derivation, limitations, sensitivity checks, and executed commands.
+that transport difference. The [TCP fixture](days_tcp.json) records each case
+and the regeneration command. The
+[comparison tests](../flow/test_days_tcp_reference.py) derive the rounding
+limits and reject a changed packet identity, a departure shifted by 1 ns,
+or a window changed by one MSS.

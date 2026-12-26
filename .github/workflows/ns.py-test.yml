@@ -11,38 +11,74 @@ permissions:
   contents: read
 
 jobs:
-  test_and_build:
+  types:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy: &python-matrix
+      fail-fast: false
+      matrix:
+        python-version: ["3.14", "3.15"]
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7.0.1
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
+      - &setup-uv
+        name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
+          python-version: ${{ matrix.python-version }}
 
-      - name: Install Python
+      - &install-python
+        name: Install Python
         run: uv python install
 
-      - name: Sync dependencies
+      - &sync
+        name: Sync dependencies
         run: uv sync --locked
 
       - name: Check types
-        run: uv run --locked ty check
+        run: uv run --locked ty check --python-version "${{ matrix.python-version }}"
 
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: *python-matrix
+    steps:
+      - *checkout
+      - *setup-uv
+      - *install-python
+      - *sync
       - name: Run regression tests
         run: uv run --locked pytest -q
 
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: *python-matrix
+    steps:
+      - *checkout
+      - *setup-uv
+      - *install-python
+      - *sync
       - name: Run finite headless examples
         run: uv run --locked python scripts/run_examples.py
 
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy: *python-matrix
+    steps:
+      - *checkout
+      - *setup-uv
+      - *install-python
+      - *sync
       - name: Build distributions
         run: uv build
 
       - name: Install and import the wheel in isolation
         run: |
-          uv venv --python 3.14 "$RUNNER_TEMP/ns-wheel"
+          uv venv --python "${{ matrix.python-version }}" "$RUNNER_TEMP/ns-wheel"
           uv pip install --python "$RUNNER_TEMP/ns-wheel/bin/python" dist/*.whl
           "$RUNNER_TEMP/ns-wheel/bin/python" -I - <<'PY'
           import importlib

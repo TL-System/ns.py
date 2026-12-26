@@ -5,8 +5,8 @@ ns.py teaches network behavior through small SimPy components. A source calls
 adds propagation; a sink records arrivals. These are algorithm models with
 explicit boundaries, rather than full operating-system network stacks.
 
-The [component inventory](modernization.md#component-inventory) records tests
-and reference evidence. Cross-simulator claims refer to pinned Days CPU revision
+The [test suite](../tests/) groups checks by component. Cross-simulator
+claims refer to pinned Days CPU revision
 `9ff20eac16dcdf752510b05cbcf526684dc05146`, not its historical implementations.
 Ordinary pytest runs consume recorded CPU fixtures without Rust or Days.
 [Reference instructions](../tests/reference/README.md) describe regeneration.
@@ -64,25 +64,28 @@ flows into scheduling classes while preserving their routing flow IDs.
   across visits; they do not enlarge all classes' quanta. An empty waiting class
   discards credit immediately. Days instead scans a numerical class cursor,
   credits classes at cursor wraps, and can retain empty-class credit until a
-  wrap. The [DRR counterexamples](../evidence/phase3_reference.md) preserve these
-  deliberate order and credit differences.
+  wrap. The [Days comparison](../tests/scheduler/test_days_schedulers.py)
+  shows the difference in activation order. The
+  [DRR tests](../tests/scheduler/test_drr.py) check when ns.py carries or
+  clears credit.
 - **WFQ:** the selected Days packet-active recurrence, approximating fluid GPS.
   A class is active while it has queued or locally in-service physical packets.
   With rate `R` in bits/second and packet length `L` bytes, its finish tag is
   `max(V, previous_finish[class]) + 8*L/R/weight[class]`; elapsed virtual time
   advances by `elapsed / sum(active_weights)`. Completion retires its weight
   after advancing the clock; an idle server resets virtual and finish history.
-  The smallest finish tag wins, with admission order for exact ties. Fluid GPS
-  can choose a different next packet: the five-class counterexample in
-  [WFQ evidence](../evidence/phase3_wfq.md) establishes the chosen recurrence.
+  The smallest finish tag wins, with admission order for exact ties. In the
+  [five-class counterexample](../tests/scheduler/test_wfq.py), this recurrence
+  selects class 3 before class 4. Fluid GPS would reverse that pair.
   Days rate-scales these tags and uses exact rational arithmetic.
 - **Virtual Clock:** tag an arrival with
   `max(now, previous_tag[class]) + 8*L*vtick[class]`, where `vtick` is seconds per
   bit. Tags rank packets without holding an otherwise idle link until tag time.
   The model implements the paper's forwarding rule, omitting flow-monitoring
   feedback, periodic synchronization, and overflow policy. Current Days CPU has
-  no counterpart; [independent evidence](../evidence/phase3_virtual_clock.md)
-  uses the algorithm reference and calculated timings.
+  no counterpart. The
+  [Virtual Clock tests](../tests/scheduler/test_virtual_clock.py) check packet
+  order and departure times calculated from the paper's rule.
 
 To compose one bounded buffer with several scheduling stages, configure the
 upstream owner with `zero_downstream_buffer=True` and its consumer with
@@ -90,8 +93,8 @@ upstream owner with `zero_downstream_buffer=True` and its consumer with
 consumer releases it through the existing callback chain. Reordered completion
 must remove that exact object, rather than the first object in an upstream FIFO.
 The small internal `utils/retained_store.py` helper centralizes this operation.
-[Composition evidence](../evidence/phase3_composition.md) covers FIFO and tagged
-ownership stores, reentrant callbacks, and mapped-class telemetry.
+The [composition tests](../tests/scheduler/test_composition.py) cover FIFO and
+tagged ownership stores, reentrant callbacks, and mapped-class telemetry.
 
 ## Congestion control and transport
 
@@ -114,9 +117,10 @@ Days can learn from echoed attempt timestamps in some of those cases.
 Reno uses newly ACKed byte credit and actual flight at loss. CUBIC follows the
 pinned Days equations with floating-point curves and a retained loss fraction
 `beta=0.7`; an explicit beta argument now means the fraction retained. The
-models do not claim complete Linux or RFC conformance. Actual CPU fixtures cover
-aligned Reno/CUBIC scenarios and preserve the documented Karn/SRTT divergence;
-see [controller/reference evidence](../evidence/phase5.md).
+models do not claim complete Linux or RFC conformance. The
+[CPU fixture tests](../tests/flow/test_days_tcp_reference.py) cover aligned
+Reno and CUBIC scenarios. During recovery, Days updates CUBIC's smoothed RTT
+using samples that ns.py skips under Karn's rule.
 
 [BBR](bbr.md) is an educational bandwidth/propagation-delay controller: BBRv1
 core estimation with a deterministic four-phase ProbeBW teaching cycle. It is
@@ -132,8 +136,9 @@ drops. It drops unconditionally at/above the maximum threshold and draws
 independently between thresholds. There is no count correction, ECN marking, or
 continuous idle decay. Days uses deterministic counter signaling and waiting
 occupancy; Python uses random draws and Port resident occupancy. Aligning seeds
-or numeric queue limits cannot establish equal drops. See
-[RED evidence](../evidence/phase6_queues_shapers.md) for explicit draws and limits.
+or numeric queue limits cannot establish equal drops. The
+[RED tests](../tests/port/test_red_port.py) use explicit draws to check
+thresholds and capacity limits.
 
 Token buckets begin full, refill byte credit at `rate_bps / 8`, and cap idle
 credit. Single-rate tokens gate departures unless optional peak serialization
@@ -146,8 +151,9 @@ it. Without PIR, CIR gates all traffic: green consumes available committed
 tokens, while yellow waits for its deficit and consumes the resulting credit,
 leaving the committed bucket empty. These colors differ from arrival metering:
 color-blind `TrTCM` colors immediately, preserves flow ID, and neither waits nor
-drops. The [shaper evidence](../evidence/phase6_queues_shapers.md) states envelopes
-and color rules precisely.
+drops. The [shaper tests](../tests/shaper/test_token_buckets.py) check burst
+and rate limits as well as color decisions. The
+[meter tests](../tests/utils/test_trtcm.py) check colors on arrival.
 
 Distribution sources emit first at their initial delay; subsequent intervals
 are finite and nonnegative, and zero permits same-time bursts. A finite byte
@@ -157,8 +163,9 @@ An unbounded callable source must eventually advance time and bytes as needed.
 Flow streaming helpers retain future arrivals across polls. MAP/BMAP helpers
 validate balanced transition tables and use stationary-time initialization;
 Pareto on/off helpers use seconds and a bit-budget endpoint for packet bursts.
-These changes and the source/iterator first-arrival distinction are detailed in
-[source evidence](../evidence/phase6_sources.md).
+The [Pareto iterator](../ns/utils/generators/pareto_onoff_generator.py) starts
+with an off interval. `DistPacketGenerator` sends its first packet before
+drawing that interval, so the initial off period delays the second packet.
 
 Socket proxies count actual payload bytes, keep distinct TCP connections/UDP
 clients, and preserve whole UDP datagrams. They use positive cooperative polls

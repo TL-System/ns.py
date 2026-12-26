@@ -129,7 +129,7 @@ class LossBasedCongestionControl(CongestionControl):
     state (e.g., CUBIC's epoch) needs to be updated.
     """
 
-    beta: Final[float] = 0.5
+    beta: float = 0.5
     beta_timeout: Final[float] = 0.5
 
     def __init__(

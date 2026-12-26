@@ -38,10 +38,18 @@ def test_finish_is_exclusive_and_does_not_wait_past_stop():
     assert env.now == 3
 
 
-@pytest.mark.parametrize("limit", [{"size": 0}, {"initial_delay": 2, "finish": 2}])
-def test_empty_source_never_draws_packet_size(limit):
+@pytest.mark.parametrize("size, initial_delay, finish", [(0, 0, None), (None, 2, 2)])
+def test_empty_source_never_draws_packet_size(
+    size: int | None, initial_delay: int, finish: int | None
+) -> None:
+    def unexpected_size() -> float:
+        pytest.fail("An empty source must not draw a packet size")
+
     env = simpy.Environment()
-    source = DistPacketGenerator(env, "source", lambda: 1, lambda: 1 / 0, **limit)
+    source = DistPacketGenerator(
+        env, "source", lambda: 1, unexpected_size,
+        size=size, initial_delay=initial_delay, finish=finish,
+    )
     source.out = Collector()
     env.run()
     assert source.packets_sent == 0
