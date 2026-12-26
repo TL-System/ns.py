@@ -7,7 +7,7 @@ from typing import Any
 
 import simpy
 
-from ns.utils.schedule import ARRIVAL, ScheduledEvent, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, to_ns
 
 
 class ServerMonitor:
@@ -59,7 +59,7 @@ class ServerMonitor:
         self.action = env.process(self.run())
 
     def run(self) -> Generator[simpy.Event, None, None]:
-        """Sample in the arrival phase after each whole-nanosecond interval."""
+        """Sample after deliveries and before service choices at each instant."""
         while True:
             interval = self.dist()
             delay = to_ns(interval) if isfinite(interval) else 0
@@ -68,7 +68,7 @@ class ServerMonitor:
                     "Sampling interval must be positive and finite and round to "
                     "at least one nanosecond."
                 )
-            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, ARRIVAL)
+            yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, TIMER)
 
             current = (
                 self.server.packet_in_service()

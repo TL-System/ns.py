@@ -23,17 +23,20 @@ def test_invalid_sampling_interval_fails_without_livelock(interval: float) -> No
             env.step()
 
 
-def test_repeated_samples_land_on_the_delivery_nanosecond() -> None:
+def test_repeated_samples_follow_delivery_and_precede_the_next_choice() -> None:
     env = simpy.Environment()
     server = SPServer(env, 800, [1])
     server.out = PacketSink(env)
-    monitor = ServerMonitor(env, server, lambda: 0.1, pkt_in_service_included=True)
+    waiting = ServerMonitor(env, server, lambda: 0.1)
+    total = ServerMonitor(env, server, lambda: 0.1, pkt_in_service_included=True)
     server.put(Packet(0, 30, 0))
-    env.run(until=0.41)
-    # The third sample is tied with the 0.3 s delivery. An ordinary SimPy
-    # event runs before a port's origin-ordered delivery in the same phase.
-    assert monitor.sizes[0] == [1, 1, 1, 0]
-    assert monitor.byte_sizes[0] == [30, 30, 30, 0]
+    server.put(Packet(0, 50, 1))
+    env.run(until=0.91)
+    # At 0.3 s the second packet is still waiting. At 0.8 s it has left.
+    # Repeated floating-point addition would sample late, then early.
+    assert waiting.sizes[0] == [1, 1, 1, 0, 0, 0, 0, 0, 0]
+    assert total.sizes[0] == [2, 2, 1, 1, 1, 1, 1, 0, 0]
+    assert total.byte_sizes[0] == [80, 80, 50, 50, 50, 50, 50, 0, 0]
 
 
 @pytest.mark.parametrize(
