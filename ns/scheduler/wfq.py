@@ -12,6 +12,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import Classifier, QueuedPacket, Scheduler, by_flow, class_values
+from ns.scheduler.ecn import ECNRamp
 from ns.utils.schedule import NS_PER_SECOND, Origin
 
 
@@ -34,10 +35,12 @@ class WFQServer(Scheduler):
         debug: bool = False,
         origin: Origin | None = None,
         waiting_limit: int | None = None,
+        *,
+        ecn: ECNRamp | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit,
+            origin, waiting_limit, ecn,
         )
         # Through str, 0.1 means 1/10 and a numpy integer cannot overflow.
         self.weights = {

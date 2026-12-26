@@ -9,6 +9,7 @@ from ns.packet.packet import Packet
 from ns.scheduler.base import (
     FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_values,
 )
+from ns.scheduler.ecn import ECNRamp
 from ns.utils.schedule import Origin
 
 
@@ -30,10 +31,12 @@ class SPServer(Scheduler):
         debug: bool = False,
         origin: Origin | None = None,
         waiting_limit: int | None = None,
+        *,
+        ecn: ECNRamp | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit,
+            origin, waiting_limit, ecn,
         )
         self.element_id = uuid.uuid1()
         self.prio = class_values(priorities, "priorities", positive=False)

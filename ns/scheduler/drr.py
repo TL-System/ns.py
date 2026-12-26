@@ -16,6 +16,7 @@ from ns.packet.packet import Packet
 from ns.scheduler.base import (
     FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_order, class_values,
 )
+from ns.scheduler.ecn import ECNRamp
 from ns.utils.schedule import Origin
 
 
@@ -41,10 +42,12 @@ class DRRServer(Scheduler):
         debug: bool = False,
         origin: Origin | None = None,
         waiting_limit: int | None = None,
+        *,
+        ecn: ECNRamp | None = None,
     ) -> None:
         super().__init__(
             env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit,
+            origin, waiting_limit, ecn,
         )
         if not isfinite(mtu_bytes) or mtu_bytes <= 0:
             raise ValueError("mtu_bytes must be finite and positive.")

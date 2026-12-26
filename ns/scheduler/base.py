@@ -8,6 +8,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.scheduler.ecn import ECNRamp
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
@@ -59,6 +60,7 @@ class Scheduler:
     Subclasses enqueue a packet in its mapped class and select the next packet.
     Rates are bits per second. A positive waiting_limit counts waiting packets
     across classes. As in Days, zero or None leaves the queue unbounded.
+    An ECN ramp replaces this limit with its own byte capacity.
     An optional Origin orders events from this port at equal times.
 
     With zero_buffer the upstream owns the packet until we release it. With
@@ -69,7 +71,7 @@ class Scheduler:
     def __init__(
         self, env: simpy.Environment, rate: float, flow_classes: Classifier,
         zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
-        origin: Origin | None, waiting_limit: int | None,
+        origin: Origin | None, waiting_limit: int | None, ecn: ECNRamp | None = None,
     ) -> None:
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
@@ -82,6 +84,7 @@ class Scheduler:
         self.flow_classes = flow_classes
         self.origin = origin if origin is not None else Origin()
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
+        self.ecn = ecn
         self.debug = debug
         self.out: Any = None
         self.packets_received = 0
@@ -137,8 +140,14 @@ class Scheduler:
             raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
         class_id = self.flow_classes(packet)
-        limit = self.waiting_limit
-        full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
+        if self.ecn is None:
+            limit = self.waiting_limit
+            full = limit > 0 and self._waiting.for_arrival(now)[0] >= limit
+        else:
+            depth = self._waiting.for_arrival(now)[1] + packet.size
+            full = depth > self.ecn.capacity
+            if not full:
+                self.ecn.mark(packet, depth, self.origin.number)
         if not full:
             # Validate the class before changing any admission counters.
             self._enqueue(packet, class_id, now)
