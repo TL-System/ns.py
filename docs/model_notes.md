@@ -314,6 +314,52 @@ arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
 can cut its window once when an observation window closes. Reno and CUBIC
 ignore marks. The models omit handshakes, SACK, receive windows and delayed ACKs.
 
+### RoCE Go-back-N
+
+The [incast example](../examples/roce.py) connects eight senders to one
+receiver. Each flow has a [sender](../ns/packet/roce_generator.py) and a
+[sink](../ns/packet/roce_sink.py). Give the sender a `Flow` with a positive
+byte size and optional start time in seconds. Pass `sink=` to register both
+endpoints by flow ID and check their settings. Connect the hosts' `out`
+links for data and returning ACKs. Yield `sender.action` to wait until the
+last byte is acknowledged.
+
+The card finishes its current frame, then considers arrivals and timers
+at that instant before choosing again. Eligible RoCE ACKs and NACKs go first
+in order of enqueue time, flow ID and transmission ID. The remaining turns
+go to waiting senders in registration order, skipping paused priorities.
+All ordinary packets, including TCP ACKs, take one place after the senders.
+If the chosen frame needs more link credits, the card waits. With a custom
+PFC classifier, pass its data priority as `priority=` to the sender. The
+classifier can use `packet.is_roce_control` to assign replies a different
+priority.
+
+The sender builds a frame only on its turn. By default it paces at the
+host's link rate. A turn is due one full MTU at `rate` bits/s after the
+previous start. Changing `rate` preserves a waiting turn or pending tick.
+When the tick fires, the sender checks the rate again.
+Like Days, this model of InfiniBand reliable connections uses byte offsets
+as packet sequence numbers (PSNs). A frame starting at `packet.packet_id`
+contains up to `mtu` remaining bytes. Each retry gets a fresh `uid`.
+The sender may start a frame while `next_psn - snd_una < window`, even if
+the frame crosses the window. Zero removes the limit. Days requires DCQCN
+for a rate-scaled window, so the checker rejects the `variable_window` key.
+
+Only in-order frames advance `sink.bytes_delivered`. The sink sends an ACK
+every `ack_every_packets` frames (default 1) and at the final byte. A gap
+elicits a NACK for the missing byte. Repeated NACKs for that same byte must
+be at least `nack_interval` seconds apart (default 500 µs). A duplicate
+elicits an ACK unless `duplicate_ack=False`. Every reply resets the count,
+uses `ack_size` bytes (default 64) and echoes the triggering attempt's
+send time and CE bit. Fixed-rate senders ignore the echo.
+
+A NACK or timeout restarts transmission at the first unacknowledged byte.
+The fixed timeout `rto` starts with the first outstanding frame and restarts
+on progress, a current NACK or a timeout. Set `rto=0` for NACK-only recovery.
+Then the window must reach the first ACK, and losing the final packet or
+ACK can leave the flow incomplete. Disabling duplicate ACKs also requires
+`rto=0`, since a repeated final packet would receive no reply.
+
 ## RED, shaping, sources, and real traffic
 
 On every arrival, `REDPort` updates its exponentially weighted average of

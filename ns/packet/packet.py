@@ -35,6 +35,14 @@ class Packet:
         an integer or string that can be used to identify a flow
     """
 
+    # Days' packet kind. Ordinary sources keep the default.
+    kind: str = "data"
+
+    @property
+    def is_roce_control(self) -> bool:
+        """RoCE feedback goes ahead of the shared data and TCP queue."""
+        return self.kind in ("roce_ack", "roce_nack")
+
     def __init__(
         self,
         time: float,
@@ -47,7 +55,7 @@ class Packet:
         payload: Any = None,
     ) -> None:
         self.time = time
-        # When this attempt left the sender. A TCP receiver echoes it on the ACK.
+        # TCP and RoCE receivers echo the send time of this attempt.
         self.sent_time: float | None = None
         self.size = size
         self.packet_id = packet_id
@@ -58,7 +66,7 @@ class Packet:
         self.payload = payload
         self.color = None  # String color used by two-rate shaping and TrTCM.
         self.prio = {}  # used by the Static Priority scheduler
-        self.ack = None  # used by TCPPacketGenerator and TCPSink
+        self.ack: int | None = None  # Cumulative byte frontier for TCP and RoCE.
         # Number of this transmission within a run, which a Host sets if it is None.
         self.uid: int | None = None
         # ECN: the sender supports it, a queue marked the packet, the receiver echoes a mark.

@@ -1,10 +1,12 @@
 """A network card shared by the flows of one host."""
 
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Hashable
 from heapq import heapify, heappop, heappush
 from itertools import count
-from typing import Any
+from operator import attrgetter
+from typing import TYPE_CHECKING, Any
 
 import simpy
 
@@ -21,13 +23,17 @@ from ns.utils.schedule import (
     to_ns,
 )
 
+if TYPE_CHECKING:
+    from ns.packet.roce_generator import RoCEPacketGenerator
+
 
 class Host:
     """Connect local senders and receivers to one link of `rate` bits/s.
 
     Register each endpoint by flow ID in ``senders`` or ``receivers``. Connect
-    their outputs, including the output of a receiver sending ACKs, to
-    ``host.tx``. Connect ``host.out`` to the wire. Incoming packets go to
+    their outputs, including a receiver's replies, to ``host.tx``. A RoCE
+    sender registers for turns instead and builds a frame only when chosen.
+    Connect ``host.out`` to the wire. Incoming packets go to
     ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
 
     Each transmission gets a unique ``uid`` without changing the sender's
@@ -35,9 +41,9 @@ class Host:
     host the same process_count (hosts plus switch ports) to interleave their
     IDs as in Days' executor/src/event.rs.
 
-    A PFC receiver can pause the card by flow ID. Pass the same pfc option
-    here if it assigns a separate priority. With credit, the first packet
-    must fit in the available units before any packet can leave.
+    A PFC receiver can pause the card by flow ID. For a custom priority,
+    pass the same pfc option here and give each RoCE sender its data priority.
+    With credits, the chosen frame must fit before any packet can leave.
     """
 
     def __init__(
@@ -104,18 +110,36 @@ class Host:
             self.senders[flow].put(packet)
 
 
-type _Entry = tuple[int, Hashable, int, Packet]
+type _Entry = tuple[int, int, Hashable, int, Packet]
 
 
 class _TransmitQueue:
-    """Hold outgoing packets until the card can start another transmission."""
+    """Serve RoCE feedback first, then senders and the queued traffic in turn."""
 
     def __init__(self, host: Host) -> None:
         self.host = host
         self._waiting: list[_Entry] = []
+        self._places = count()
+        self._ready: list[RoCEPacketGenerator] = []  # In registration order.
+        self._next = 0
         self._free_ns = 0
         self._accepted = processed(host.env)
         self._choice: ScheduledEvent | None = None
+
+    def register(self, sender: RoCEPacketGenerator) -> int:
+        """Give a sender its permanent place in the host's generator order."""
+        credit = self.host.credit
+        if credit and credit.units(sender.frame_bytes) > credit.initial_credits:
+            raise ValueError("Even the initial credits cannot cover this frame.")
+        return next(self._places)
+
+    def set_waiting(self, sender: RoCEPacketGenerator) -> None:
+        """Update the round only when a sender joins or leaves it."""
+        index = bisect_left(self._ready, sender.place, key=attrgetter("place"))
+        if sender.waiting:
+            self._ready.insert(index, sender)
+        else:
+            self._ready.pop(index)
 
     def assign_uid(self, packet: Packet) -> int:
         """Number an attempt once, even if a source tap sees it first."""
@@ -130,37 +154,60 @@ class _TransmitQueue:
         if credit and credit.units(packet.size) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(host.env.now)
-        # Data and TCP ACKs share a rank in Days' scalar/source.rs.
-        heappush(self._waiting, (now, packet.flow_id, self.assign_uid(packet), packet))
-        if credit or (self._choice is None and self._open(packet)):
-            self.reconsider()
+        # Only RoCE feedback goes before data and TCP ACKs (Days' scalar/source.rs).
+        rank = 0 if packet.is_roce_control else 1
+        entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
+        heappush(self._waiting, entry)
+        if credit or self._choice is None:
+            if not host._paused or self._open(packet):
+                self.reconsider()
         return self._accepted
 
     def _open(self, packet: Packet) -> bool:
         host = self.host
-        if not host._paused:
-            return True
         priority = packet.flow_id
         if host.pfc and host.pfc.priority:
             priority = host.pfc.priority(packet)
         return priority not in host._paused
 
-    def _head(self) -> _Entry | None:
-        head = self._waiting[0]
-        if self._open(head[3]):
+    def _choose(self) -> int | _Entry | None:
+        """Preview an index in the ready list or the first eligible queued packet."""
+        head = self._waiting[0] if self._waiting else None
+        if head is not None and self.host._paused and not self._open(head[4]):
+            # Skip paused priorities without changing their original queue order.
+            head = min(
+                (row for row in self._waiting if self._open(row[4])), default=None
+            )
+        if not self._ready or (head is not None and head[0] == 0):
             return head
-        # Skip paused priorities without changing their original queue order.
-        return min((row for row in self._waiting if self._open(row[3])), default=None)
+        # The shared queue takes the last place in the round (Days' card.rs).
+        start = bisect_left(self._ready, self._next, key=attrgetter("place"))
+        count = len(self._ready)
+        for offset in range(count + 1):
+            index = (start + offset) % (count + 1)
+            if index == count:
+                if head is not None:
+                    return head
+            elif self._ready[index].priority not in self.host._paused:
+                return index
+        return None
 
     def reconsider(self) -> None:
-        """Keep one pending choice exactly when a queued packet can start."""
-        if not self._waiting:
-            return
+        """Keep one service event only if the winner has enough credit."""
         host = self.host
-        head = self._head()
-        if head is None or (
-            host.credit and host.credit.units(head[3].size) > host.available_credits
-        ):
+        if self._ready or host._paused:
+            choice = self._choose()
+        else:
+            choice = self._waiting[0] if self._waiting else None
+        if host.credit and choice is not None:
+            if isinstance(choice, tuple):
+                size = choice[4].size
+            else:
+                size = self._ready[choice].frame_bytes
+            # Each whole credit covers unit_bytes of this frame.
+            if size > host.available_credits * host.credit.unit_bytes:
+                choice = None
+        if choice is None:
             if self._choice is not None:
                 self._choice.cancel()
                 self._choice = None
@@ -174,19 +221,27 @@ class _TransmitQueue:
         """Wait for arrivals and timers, then spend credit only on the winner."""
         host = self.host
         self._choice = None
-        head = self._head()
-        assert head is not None
-        if head is self._waiting[0]:
-            heappop(self._waiting)
+        choice = self._choose() if self._ready or host._paused else self._waiting[0]
+        assert choice is not None
+        # Convert frame bytes to link bits and round up for each transmission.
+        if isinstance(choice, tuple):
+            if choice is self._waiting[0]:
+                heappop(self._waiting)
+            else:
+                self._waiting.remove(choice)
+                heapify(self._waiting)
+            packet = choice[4]
+            self._free_ns = start + serialization_ns(packet.size, host.rate)
+            if choice[0] == 1:  # Feedback leaves the round where it was.
+                self._next = 0
         else:
-            self._waiting.remove(head)
-            heapify(self._waiting)
-        packet = head[3]
+            sender = self._ready[choice]
+            self._next = sender.place + 1
+            self._free_ns = start + serialization_ns(sender.frame_bytes, host.rate)
+            packet = sender.next_frame(self._free_ns)
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)
         setattr(packet, "upstream", host)
-        # Convert packet bytes to link bits and round up for each transmission.
-        self._free_ns = start + serialization_ns(packet.size, host.rate)
         call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
-        if self._waiting:
+        if self._waiting or self._ready:
             self.reconsider()

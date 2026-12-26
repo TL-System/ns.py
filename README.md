@@ -61,11 +61,15 @@ The network components that have already been implemented include:
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
 
+* `RoCEPacketGenerator` sends a paced Go-back-N flow through a shared host card.
+
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 
 * `PacketSink`: receives packets and records delay statistics.
 
 * `TCPSink`: receives packets, records delay statistics, and produces acknowledgements back to a TCP sender.
+
+* `RoCESink` accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
 
 * `ProxySink`: forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [proxy timing and lifecycle](docs/proxies.md).
 
@@ -126,6 +130,8 @@ The network components that have already been implemented include:
 * `parallel_sweep.py`: this example runs the M/M/1 queue for several loads and random seeds at the same time, one independent simulation per processor core, and compares the average delays with theory. Use this pattern to speed up any parameter sweep. It showcases `DistPacketGenerator`, `PacketSink`, and `Port`.
 
 * `tcp.py`: this example shows how a two-hop simple network from a sender to a receiver, via a simple packet forwarding switch, can be configured, and how acknowledgment packets can be sent from the receiver back to the sender via the same switch. The sender uses a TCP as its transport protocol, and the congestion control algorithm is configurable (such as TCP Reno or TCP CUBIC). It showcases `TCPPacketGenerator`, `CongestionControl`, `TCPSink`, `Wire`, and `SimplePacketSwitch`.
+
+* [`roce.py`](examples/roce.py) sends eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput when its final ACK returns.
 
 * `token_bucket.py`: this example creates a traffic shaper whose bucket size is the same as the packet size, and whose bucket rate is one half the input packet rate. It showcases `DistPacketGenerator`, `PacketSink`, and `TokenBucketShaper`.
 
