@@ -19,6 +19,8 @@ class TCPSink(PacketSink):
     Inherited PacketSink counters and delay samples still describe physical
     arrivals, including retransmissions; ``bytes_delivered`` counts the unique
     contiguous application prefix. No receive-window or delayed-ACK model is used.
+    Days echoes each packet's CE on its immediate ACK, including duplicates
+    and out-of-order arrivals. ACKs themselves are never ECN-capable.
     """
 
     def __init__(
@@ -87,6 +89,7 @@ class TCPSink(PacketSink):
         )
 
         acknowledgment.ack = self.next_seq_expected
+        acknowledgment.ece = packet.ce
         acknowledgment.sent_time = packet.sent_time
         # BBR uses these echoed fields for its separate delivery-rate sampler.
         acknowledgment.delivered_time = packet.delivered_time
