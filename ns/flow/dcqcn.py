@@ -17,6 +17,7 @@ class DCQCN:
 
     Deliver all marks with ``on_feedback(now)``, then call ``advance(now)``
     before reading the state at that time. Timer intervals must be positive.
+    Pass a decimal string for ``g`` to preserve every digit of a long gain.
     The methods return the counts of alpha ticks, rate increases and cuts.
     """
 
@@ -62,7 +63,7 @@ class DCQCN:
     def on_feedback(self, now: int) -> Firings:
         """Apply strictly earlier timers, then record one CNP or ECN echo."""
         if not self.armed:
-            # The first notification requests a cut but skips the first EWMA.
+            # The first mark requests a cut but does not count in the EWMA.
             self.armed = self.decrease_pending = True
             self.next_alpha_ns = now + self.alpha_resume_interval
             self.next_decrease_ns = now + self.rate_decrease_interval + 1
@@ -136,8 +137,10 @@ class DCQCN:
     def _decrease(self) -> None:
         if self.clamp_target_rate or self.stage:
             self.target_rate = self.rate
-        factor = 2 * DCQCN_ALPHA_ONE - self.alpha_q63
-        self.rate = max(self.min_rate, self.rate * factor // (2 * DCQCN_ALPHA_ONE))
+        # Round the reduction R * alpha / 2 up to a whole bit/s.
+        divisor = 2 * DCQCN_ALPHA_ONE
+        reduction = (self.rate * self.alpha_q63 + divisor - 1) // divisor
+        self.rate = max(self.min_rate, self.rate - reduction)
         self.stage = 0
         self.decrease_pending = False
         self.increase_armed = True

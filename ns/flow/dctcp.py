@@ -108,7 +108,9 @@ class DCTCP(TCPReno):
             return True
         return False
 
-    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
+    def partial_ack_received(
+        self, acknowledged_bytes: int, current_time: float,
+    ) -> None:
         """Deflate by the advance, restoring one MSS for a full segment."""
         debit = acknowledged_bytes
         if debit >= self.mss:
