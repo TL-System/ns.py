@@ -1,0 +1,11 @@
+payload,time_ns,disposition,node,link
+0,1100,admitted,3,0
+6,2100,admitted,3,0
+12,3100,dropped,3,0
+0,3200,admitted,4,3
+18,4100,admitted,3,0
+0,4300,delivered,1,4
+6,5200,admitted,4,3
+6,6300,delivered,1,4
+18,7200,admitted,4,3
+18,8300,delivered,1,4

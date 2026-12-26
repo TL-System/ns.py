@@ -1,0 +1,1109 @@
+{
+  "protocol": "cubic",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        1
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 1,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 1000,
+      "edge_attributes": [
+        {
+          "propagation_ns": 1000,
+          "rate_bps": 4000000000
+        }
+      ]
+    },
+    "flow": [
+      {
+        "flow_type": "TCP",
+        "graph": [
+          [
+            0,
+            1
+          ]
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 13000,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          },
+          "tcp": {
+            "cc_algorithm": "TCPCubic"
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 1000
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 1000
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 1000
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 5,
+      "rate_bps": 4000000000,
+      "propagation_ns": 1000
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 1000
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 3,
+      "rate_bps": 4000000000,
+      "propagation_ns": 1000
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "f77f07edc086acd48bb7a91571517308463386169982a004076c02b9c021240f",
+    "arrivals.csv": "9a321259a133dda01bd505df0c22cb133c22df613ae8397e771a4af2cbe5011f",
+    "packets.csv": "4a2156cf5c4d6b7f1538dc802dce014b4dc7668765ad07f6e6850e9203cdc63b"
+  },
+  "observed": {
+    "sourced_packets": 28,
+    "sourced_bytes": 15520,
+    "received_packets": 13,
+    "received_bytes": 13000,
+    "dropped_packets": 2,
+    "dropped_bytes": 2000,
+    "packets": [
+      {
+        "payload": 0,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 0,
+        "sent_time_ns": 0,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          1000,
+          4000,
+          6000
+        ],
+        "arrivals_ns": [
+          2000,
+          5000,
+          7000
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 1,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 1000,
+        "echoed_sent_time_ns": 0,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          7040,
+          8120,
+          9160
+        ],
+        "arrivals_ns": [
+          8040,
+          9120,
+          10160
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 6,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 1000,
+        "sent_time_ns": 10160,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          11160,
+          14160,
+          16160
+        ],
+        "arrivals_ns": [
+          12160,
+          15160,
+          17160
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 12,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 2000,
+        "sent_time_ns": 10160,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          12160,
+          16160,
+          18160
+        ],
+        "arrivals_ns": [
+          13160,
+          17160,
+          19160
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 7,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 2000,
+        "echoed_sent_time_ns": 10160,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          17200,
+          18280,
+          19320
+        ],
+        "arrivals_ns": [
+          18200,
+          19280,
+          20320
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 13,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 3000,
+        "echoed_sent_time_ns": 10160,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          19200,
+          20280,
+          21320
+        ],
+        "arrivals_ns": [
+          20200,
+          21280,
+          22320
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 18,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 3000,
+        "sent_time_ns": 20320,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          21320,
+          24320,
+          26320
+        ],
+        "arrivals_ns": [
+          22320,
+          25320,
+          27320
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 24,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 4000,
+        "sent_time_ns": 20320,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          22320,
+          26320,
+          28320
+        ],
+        "arrivals_ns": [
+          23320,
+          27320,
+          29320
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 30,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 5000,
+        "sent_time_ns": 22320,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          23320
+        ],
+        "arrivals_ns": [
+          24320
+        ],
+        "disposition": "dropped"
+      },
+      {
+        "payload": 36,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 6000,
+        "sent_time_ns": 22320,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          24320,
+          28320,
+          30320
+        ],
+        "arrivals_ns": [
+          25320,
+          29320,
+          31320
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 19,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 4000,
+        "echoed_sent_time_ns": 20320,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          27360,
+          28440,
+          29480
+        ],
+        "arrivals_ns": [
+          28360,
+          29440,
+          30480
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 25,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 5000,
+        "echoed_sent_time_ns": 20320,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          29360,
+          30440,
+          31480
+        ],
+        "arrivals_ns": [
+          30360,
+          31440,
+          32480
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 31,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 5000,
+        "echoed_sent_time_ns": 22320,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          31360,
+          32440,
+          33480
+        ],
+        "arrivals_ns": [
+          32360,
+          33440,
+          34480
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 42,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 7000,
+        "sent_time_ns": 30480,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          31480,
+          34480,
+          36480
+        ],
+        "arrivals_ns": [
+          32480,
+          35480,
+          37480
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 48,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 8000,
+        "sent_time_ns": 30480,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          32480,
+          36480,
+          38480
+        ],
+        "arrivals_ns": [
+          33480,
+          37480,
+          39480
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 54,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 9000,
+        "sent_time_ns": 32480,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          33480
+        ],
+        "arrivals_ns": [
+          34480
+        ],
+        "disposition": "dropped"
+      },
+      {
+        "payload": 60,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 10000,
+        "sent_time_ns": 32480,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          34480,
+          38480,
+          40480
+        ],
+        "arrivals_ns": [
+          35480,
+          39480,
+          41480
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 37,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 5000,
+        "echoed_sent_time_ns": 30480,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          37520,
+          38600,
+          39640
+        ],
+        "arrivals_ns": [
+          38520,
+          39600,
+          40640
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 43,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 5000,
+        "echoed_sent_time_ns": 30480,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          39520,
+          40600,
+          41640
+        ],
+        "arrivals_ns": [
+          40520,
+          41600,
+          42640
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 49,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 5000,
+        "echoed_sent_time_ns": 32480,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          41520,
+          42600,
+          43640
+        ],
+        "arrivals_ns": [
+          42520,
+          43600,
+          44640
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 66,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 5000,
+        "sent_time_ns": 42640,
+        "retransmission": true,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          43640,
+          46640,
+          48640
+        ],
+        "arrivals_ns": [
+          44640,
+          47640,
+          49640
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 72,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 11000,
+        "sent_time_ns": 44640,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          45640,
+          48640,
+          50640
+        ],
+        "arrivals_ns": [
+          46640,
+          49640,
+          51640
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 55,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 9000,
+        "echoed_sent_time_ns": 42640,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          49680,
+          50760,
+          51800
+        ],
+        "arrivals_ns": [
+          50680,
+          51760,
+          52800
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 61,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 9000,
+        "echoed_sent_time_ns": 44640,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          51680,
+          52760,
+          53800
+        ],
+        "arrivals_ns": [
+          52680,
+          53760,
+          54800
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 78,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 9000,
+        "sent_time_ns": 52800,
+        "retransmission": true,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          53800,
+          56800,
+          58800
+        ],
+        "arrivals_ns": [
+          54800,
+          57800,
+          59800
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 84,
+        "flow": 0,
+        "kind": "tcp_data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "sequence": 12000,
+        "sent_time_ns": 52800,
+        "retransmission": false,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          54800,
+          58800,
+          60800
+        ],
+        "arrivals_ns": [
+          55800,
+          59800,
+          61800
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 67,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 12000,
+        "echoed_sent_time_ns": 52800,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          59840,
+          60920,
+          61960
+        ],
+        "arrivals_ns": [
+          60840,
+          61920,
+          62960
+        ],
+        "disposition": "feedback"
+      },
+      {
+        "payload": 73,
+        "flow": 0,
+        "kind": "tcp_ack",
+        "size_bytes": 40,
+        "ecn_marked": 0,
+        "acknowledgment": 13000,
+        "echoed_sent_time_ns": 52800,
+        "route": [
+          1,
+          5,
+          2
+        ],
+        "departures_ns": [
+          61840,
+          62920,
+          63960
+        ],
+        "arrivals_ns": [
+          62840,
+          63920,
+          64960
+        ],
+        "disposition": "feedback"
+      }
+    ],
+    "last_ack_ns": [
+      64960
+    ],
+    "tcp": [
+      {
+        "time_ns": 10160,
+        "kind": "new_ack",
+        "flight_bytes": 1000,
+        "acked_bytes": 1000,
+        "rtt_ns": 10160,
+        "acknowledgment": 1000,
+        "before_cwnd_bytes": 1000,
+        "after_cwnd_bytes": 2000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 2000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10160,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 20320,
+        "kind": "new_ack",
+        "flight_bytes": 2000,
+        "acked_bytes": 1000,
+        "rtt_ns": 10160,
+        "acknowledgment": 2000,
+        "before_cwnd_bytes": 2000,
+        "after_cwnd_bytes": 3000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 3000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10160,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 22320,
+        "kind": "new_ack",
+        "flight_bytes": 3000,
+        "acked_bytes": 1000,
+        "rtt_ns": 12160,
+        "acknowledgment": 3000,
+        "before_cwnd_bytes": 3000,
+        "after_cwnd_bytes": 4000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 4000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10410,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 30480,
+        "kind": "new_ack",
+        "flight_bytes": 4000,
+        "acked_bytes": 1000,
+        "rtt_ns": 10160,
+        "acknowledgment": 4000,
+        "before_cwnd_bytes": 4000,
+        "after_cwnd_bytes": 5000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 5000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10378,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 32480,
+        "kind": "new_ack",
+        "flight_bytes": 5000,
+        "acked_bytes": 1000,
+        "rtt_ns": 12160,
+        "acknowledgment": 5000,
+        "before_cwnd_bytes": 5000,
+        "after_cwnd_bytes": 6000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 6000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10600,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 34480,
+        "kind": "duplicate_ack",
+        "flight_bytes": 6000,
+        "recovery_high_input": 11000,
+        "before_cwnd_bytes": 6000,
+        "after_cwnd_bytes": 6000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 1,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 6000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10600,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 40640,
+        "kind": "duplicate_ack",
+        "flight_bytes": 6000,
+        "recovery_high_input": 11000,
+        "before_cwnd_bytes": 6000,
+        "after_cwnd_bytes": 6000,
+        "after_ssthresh_bytes": 65535,
+        "after_phase": "slow_start",
+        "after_dupacks": 2,
+        "after_recovery_high": 0,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 6000000000,
+        "after_w_max_scaled": 0,
+        "after_srtt_ns": 10600,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 42640,
+        "kind": "duplicate_ack",
+        "flight_bytes": 6000,
+        "recovery_high_input": 11000,
+        "before_cwnd_bytes": 6000,
+        "after_cwnd_bytes": 7200,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "fast_recovery",
+        "after_dupacks": 3,
+        "after_recovery_high": 11000,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 7200000000,
+        "after_w_max_scaled": 6000000000,
+        "after_srtt_ns": 10600,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 44640,
+        "kind": "duplicate_ack",
+        "flight_bytes": 6000,
+        "recovery_high_input": 11000,
+        "before_cwnd_bytes": 7200,
+        "after_cwnd_bytes": 8200,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "fast_recovery",
+        "after_dupacks": 4,
+        "after_recovery_high": 11000,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 8200000000,
+        "after_w_max_scaled": 6000000000,
+        "after_srtt_ns": 10600,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 52800,
+        "kind": "new_ack",
+        "flight_bytes": 7000,
+        "acked_bytes": 4000,
+        "rtt_ns": 10160,
+        "acknowledgment": 9000,
+        "before_cwnd_bytes": 8200,
+        "after_cwnd_bytes": 5200,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "fast_recovery",
+        "after_dupacks": 0,
+        "after_recovery_high": 11000,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 5200000000,
+        "after_w_max_scaled": 6000000000,
+        "after_srtt_ns": 10545,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 54800,
+        "kind": "duplicate_ack",
+        "flight_bytes": 4000,
+        "recovery_high_input": 13000,
+        "before_cwnd_bytes": 5200,
+        "after_cwnd_bytes": 6200,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "fast_recovery",
+        "after_dupacks": 1,
+        "after_recovery_high": 11000,
+        "after_ca_credit": 0,
+        "after_cwnd_scaled": 6200000000,
+        "after_w_max_scaled": 6000000000,
+        "after_srtt_ns": 10545,
+        "after_k_ns": 0
+      },
+      {
+        "time_ns": 62960,
+        "kind": "new_ack",
+        "flight_bytes": 4000,
+        "acked_bytes": 3000,
+        "rtt_ns": 10160,
+        "acknowledgment": 12000,
+        "before_cwnd_bytes": 6200,
+        "after_cwnd_bytes": 4200,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "congestion_avoidance",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 4200000000,
+        "after_cwnd_scaled": 4200000000,
+        "after_w_max_scaled": 6000000000,
+        "after_epoch_ns": 62960,
+        "after_srtt_ns": 10496,
+        "after_k_ns": 1650963624
+      },
+      {
+        "time_ns": 64960,
+        "kind": "new_ack",
+        "flight_bytes": 1000,
+        "acked_bytes": 1000,
+        "rtt_ns": 12160,
+        "acknowledgment": 13000,
+        "before_cwnd_bytes": 4200,
+        "after_cwnd_bytes": 4326,
+        "after_ssthresh_bytes": 4200,
+        "after_phase": "congestion_avoidance",
+        "after_dupacks": 0,
+        "after_recovery_high": 0,
+        "after_ca_credit": 4326050420,
+        "after_cwnd_scaled": 4326050420,
+        "after_w_max_scaled": 6000000000,
+        "after_epoch_ns": 62960,
+        "after_srtt_ns": 10704,
+        "after_k_ns": 1650963624
+      }
+    ]
+  }
+}

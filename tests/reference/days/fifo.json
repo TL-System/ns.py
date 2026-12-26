@@ -1,0 +1,263 @@
+{
+  "protocol": "fifo",
+  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "engine": "scalar",
+  "observe": "full",
+  "scenario": {
+    "seed": 7,
+    "duration": 0.0001,
+    "edges": [
+      [
+        0,
+        1
+      ]
+    ],
+    "hosts": [
+      0,
+      1
+    ],
+    "switch": {
+      "port_rate": 8000000000,
+      "capacity": 1,
+      "discipline": "FIFO",
+      "drop": "TailDrop"
+    },
+    "link": {
+      "propagation_ns": 100,
+      "edge_attributes": [
+        {
+          "propagation_ns": 100,
+          "rate_bps": 4000000000
+        }
+      ]
+    },
+    "flow": [
+      {
+        "flow_type": "PacketDistribution",
+        "graph": [
+          [
+            0,
+            1
+          ]
+        ],
+        "traffic": {
+          "initial_delay": 0.0,
+          "size": 4000,
+          "arr_dist": {
+            "type": "Uniform",
+            "low": 1e-06,
+            "high": 1e-06
+          },
+          "pkt_size_dist": {
+            "type": "DiscreteUniform",
+            "low": 1000,
+            "high": 1000
+          }
+        }
+      }
+    ]
+  },
+  "logical_processes": [
+    {
+      "id": 0,
+      "host": 0,
+      "egress_link": 0
+    },
+    {
+      "id": 1,
+      "host": 1,
+      "egress_link": 1
+    },
+    {
+      "id": 2,
+      "switch": 0,
+      "egress_link": 2,
+      "queue_id": 0
+    },
+    {
+      "id": 3,
+      "switch": 0,
+      "egress_link": 3,
+      "queue_id": 0
+    },
+    {
+      "id": 4,
+      "switch": 1,
+      "egress_link": 4,
+      "queue_id": 0
+    },
+    {
+      "id": 5,
+      "switch": 1,
+      "egress_link": 5,
+      "queue_id": 0
+    }
+  ],
+  "links": [
+    {
+      "id": 0,
+      "source_lp": 0,
+      "target_lp": 2,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 1,
+      "source_lp": 1,
+      "target_lp": 4,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 2,
+      "source_lp": 2,
+      "target_lp": 0,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 3,
+      "source_lp": 3,
+      "target_lp": 5,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 4,
+      "source_lp": 4,
+      "target_lp": 1,
+      "rate_bps": 8000000000,
+      "propagation_ns": 100
+    },
+    {
+      "id": 5,
+      "source_lp": 5,
+      "target_lp": 3,
+      "rate_bps": 4000000000,
+      "propagation_ns": 100
+    }
+  ],
+  "csv_sha256": {
+    "departures.csv": "ff7955bf9c7c822c7d521ef596a4608915757d7a3a63fa843f25042d1509044a",
+    "arrivals.csv": "920f4317bf52e4f80dd83b54d4dc89bf3075121ef72284cdfcdd36ee97b5ff89",
+    "packets.csv": "5abe3fecacef83851ad05955ca494701c4b3a8465614c878c4408253779490e0"
+  },
+  "observed": {
+    "sourced_packets": 4,
+    "sourced_bytes": 4000,
+    "received_packets": 3,
+    "received_bytes": 3000,
+    "dropped_packets": 1,
+    "dropped_bytes": 1000,
+    "packets": [
+      {
+        "payload": 0,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          1000,
+          3100,
+          4200
+        ],
+        "arrivals_ns": [
+          1100,
+          3200,
+          4300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 6,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          2000,
+          5100,
+          6200
+        ],
+        "arrivals_ns": [
+          2100,
+          5200,
+          6300
+        ],
+        "disposition": "delivered"
+      },
+      {
+        "payload": 12,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          3000
+        ],
+        "arrivals_ns": [
+          3100
+        ],
+        "disposition": "dropped"
+      },
+      {
+        "payload": 18,
+        "flow": 0,
+        "kind": "data",
+        "size_bytes": 1000,
+        "ecn_marked": 0,
+        "route": [
+          0,
+          3,
+          4
+        ],
+        "departures_ns": [
+          4000,
+          7100,
+          8200
+        ],
+        "arrivals_ns": [
+          4100,
+          7200,
+          8300
+        ],
+        "disposition": "delivered"
+      }
+    ],
+    "service": [
+      {
+        "time_ns": 3100,
+        "payload": 0,
+        "flow": 0,
+        "size_bytes": 1000
+      },
+      {
+        "time_ns": 5100,
+        "payload": 6,
+        "flow": 0,
+        "size_bytes": 1000
+      },
+      {
+        "time_ns": 7100,
+        "payload": 18,
+        "flow": 0,
+        "size_bytes": 1000
+      }
+    ]
+  }
+}
