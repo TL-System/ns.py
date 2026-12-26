@@ -64,12 +64,8 @@ def double_tree_all_reduce(
 
 
 def nvls_all_reduce(
-    ranks: int,
-    size: int,
-    head: int = 0,
-    *,
-    heads: Sequence[int] | None = None,
-    chunk_bytes: int | None = None,
+    ranks: int, size: int, head: int = 0,
+    *, heads: Sequence[int] | None = None, chunk_bytes: int | None = None,
 ) -> list[Message]:
     """Model NCCL NVLink SHARP with one head or a repeating list of heads.
 
@@ -79,11 +75,9 @@ def nvls_all_reduce(
     The head represents the switch and needs a link as fast as the switch.
     """
     check(ranks, size)
-    if heads is None:
-        heads = [head]
-    if not heads or len(set(heads)) != len(heads):
-        raise ValueError("heads must be nonempty and distinct")
-    if min(heads) < 0 or max(heads) >= ranks:
+    heads = [head] if heads is None else heads
+    valid = {h for h in heads if 0 <= h < ranks}
+    if not valid or len(valid) != len(heads):
         raise ValueError("heads must be distinct participating ranks")
     if chunk_bytes is None:
         chunk_bytes = max(1, size)

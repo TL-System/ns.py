@@ -28,10 +28,9 @@ def rank_order(messages: list[Message]) -> list[Message]:
     """Number stages as in Days, keeping each sender's steps in order."""
     messages.sort(key=lambda m: (not m.reduce, m.channel, m.src))
     ids = {m.id: i for i, m in enumerate(messages)}
-    return [
-        replace(m, id=i, after=tuple(ids[p] for p in m.after))
-        for i, m in enumerate(messages)
-    ]
+    for i, m in enumerate(messages):
+        messages[i] = replace(m, id=i, after=tuple(ids[p] for p in m.after))
+    return messages
 
 
 def check(ranks: int, size: int) -> None:
@@ -49,20 +48,12 @@ def split(data: range, count: int) -> list[range]:
 
 
 def send(
-    messages: list[Message],
-    src: int,
-    dst: int,
-    data: range,
-    after: tuple[int, ...] = (),
-    *,
-    reduce: bool = False,
-    channel: int = 0,
+    messages: list[Message], src: int, dst: int, data: range,
+    after: tuple[int, ...] = (), *, reduce: bool = False, channel: int = 0,
 ) -> tuple[int, ...]:
     """Append a nonempty transfer and return the ids a successor must wait for."""
     if not data:
         return ()
-    index = len(messages)
-    messages.append(
-        Message(index, src, dst, len(data), after, data.start, reduce, channel)
-    )
-    return (index,)
+    i = len(messages)
+    messages.append(Message(i, src, dst, len(data), after, data.start, reduce, channel))
+    return (i,)

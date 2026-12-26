@@ -71,11 +71,8 @@ def _permutation(seed: int, key: int, epoch: int) -> tuple[int, int]:
 
 
 def spray(
-    paths: Sequence[list[int]],
-    flow_key: int,
-    packet_number: int,
-    mode: str = "round_robin",
-    seed: int = 0,
+    paths: Sequence[list[int]], flow_key: int, packet_number: int,
+    mode: str = "round_robin", seed: int = 0,
 ) -> list[int]:
     """Choose a path for a zero-based send, including retransmissions.
 
