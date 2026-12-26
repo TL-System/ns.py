@@ -1,163 +1,221 @@
-"""Swift, Kumar et al., SIGCOMM 2020, Algorithm 1 and §§3.3–3.5.
+"""Swift, Kumar et al., SIGCOMM 2020, Algorithm 1 and §3.5.
 
-Windows are floating-point packet counts. The fabric target scales over the
-configured window bounds. The optional endpoint uses the paper's delay signal
-with a caller-supplied target, without modeling the Days NIC buffer. As in
-Days, loss affects the fabric window and five consecutive timeouts reset it.
-The transport measures delays, detects losses and enforces the pacing gap.
+Days follows Falcon v1.2 §10 for the sender. It smooths fabric delay,
+grows at target equality and uses the NIC buffer level for the second
+window. It applies the paper's inverse-square-root scaling through a
+130-entry table. Windows and gains use Q16.16, and gaps round up to ns.
+The transport measures delays, detects loss and enforces the gap.
 """
 
-import math
+from fractions import Fraction
+from math import isqrt
+from typing import Literal
+
+Q16 = 1 << 16
+INCREASE, DECREASE = 0, 1
+
+
+def _q16(value: float | str) -> int:
+    """Round a decimal configuration value to nearest, ties to even."""
+    return round(Fraction(str(value)) * Q16)
+
+
+def _scale_table(low: int, high: int, extra: int) -> tuple[int, ...]:
+    """Tabulate the inverse-square-root delay adder in whole ns."""
+    if not extra or low == high:
+        return (0,) * 130
+    # Keep 16 extra fractional bits in each square root.
+    lo, hi = isqrt(low << 32), isqrt(high << 32)
+
+    def adder(window: int) -> int:
+        if window <= low:
+            return extra
+        if window >= high:
+            return 0
+        root = isqrt(window << 32)
+        return extra * lo * (hi - root) // (root * (hi - lo))
+
+    # Four bins per power of two, plus the two exact endpoints. Below
+    # four quanta the bins repeat the only available integer windows.
+    windows = [low, 1, 1, 1, 1, 2, 3, 3, 3]
+    for exponent in range(2, 32):
+        windows.extend(m << (exponent - 2) for m in range(4, 8))
+    windows.append(high)
+    return tuple(adder(w) for w in windows)
 
 
 class Swift:
-    """Delay-based windows in packets, with all times and delays in seconds.
+    """Control fabric and NIC windows in packets. All times are in ns.
 
-    Set ``hops`` to the forward path length. Each hop adds ``hop`` seconds to
-    the fabric target. Small windows get up to ``flow_scale`` extra seconds.
-    Set ``endpoint_target`` to also control the smoothed endpoint delay.
+    Each forward hop adds ``hop`` to the base target. Small windows get up
+    to ``flow_scale`` extra ns. Set ``total_bytes`` to recognize the final ACK.
+    The caller supplies the minimum timeout and reports live expiries only.
     """
 
     def __init__(
         self,
         *,
-        base_target: float = 25e-6,
+        mtu: int = 1000,
+        total_bytes: int | None = None,
+        base_target: int = 25000,
         hops: int = 0,
-        hop: float = 1e-6,
-        flow_scale: float = 0,
-        min_cwnd: float = 0.001,
-        max_cwnd: float = 1000,
-        initial_cwnd: float = 1,
-        ai: float = 1,
-        beta: float = 0.8,
-        max_cut: float = 0.5,
-        endpoint_target: float | None = None,
-        ema_alpha: float = 0.25,
+        hop: int = 1000,
+        flow_scale: int = 0,
+        min_cwnd: float | str = 0.001,
+        max_cwnd: int = 1000,
+        initial_cwnd: float | str = 1,
+        ai: float | str = 1,
+        beta: float | str = 0.8,
+        max_cut: float | str = 0.5,
+        ema_alpha: float | str = 0.25,
+        rx_target: int = 16,
+        min_rto: int = 0,
     ) -> None:
-        if not 0 < min_cwnd <= initial_cwnd <= max_cwnd < math.inf:
-            raise ValueError("Swift requires 0 < min_cwnd <= initial_cwnd <= max_cwnd")
-        if not 0 < base_target < math.inf or hops < 0:
-            raise ValueError("Swift needs a positive base_target and nonnegative hops")
-        if not (0 <= hop < math.inf and 0 <= flow_scale < math.inf):
-            raise ValueError("Swift hop and flow_scale must be finite and nonnegative")
-        if not (0 <= ai < math.inf and 0 <= beta <= 1 and 0 <= max_cut < 1):
-            raise ValueError("Swift needs ai >= 0, beta in [0, 1], max_cut in [0, 1)")
-        if endpoint_target is not None and not 0 < endpoint_target < math.inf:
-            raise ValueError("Swift endpoint_target must be positive and finite")
-        if not 0 < ema_alpha <= 1:
-            raise ValueError("Swift ema_alpha must be in (0, 1]")
-
-        self.min_cwnd = min_cwnd
-        self.max_cwnd = max_cwnd
-        self.ai = ai
-        self.beta = beta
-        self.max_cut = max_cut
+        self.mtu = mtu
+        self.total_bytes = total_bytes
+        self.snd_una = 0
+        self.min_cwnd_q16 = _q16(min_cwnd)
+        self.max_cwnd_q16 = max_cwnd * Q16
+        self.ai_q16 = _q16(ai)
+        self.beta_q16 = _q16(beta)
+        self.max_cut_q16 = _q16(max_cut)
+        self.ema_q16 = _q16(ema_alpha)
+        self.rx_target = rx_target
         self._path_target = base_target + hops * hop
-        self.flow_scale = flow_scale
-        self.fabric_window = initial_cwnd
-        self.endpoint_target = endpoint_target
-        self.endpoint_window = max_cwnd if endpoint_target is None else initial_cwnd
-        self.ema_alpha = ema_alpha
-        self._endpoint_delay: float | None = None
-        self._fabric_decrease = self._endpoint_decrease = -math.inf
-        self._timeouts = 0
-        self._now = 0.0
-        self.rtt = self.target_delay  # initial estimate before the first sample
+        self.scale_table = _scale_table(
+            self.min_cwnd_q16, self.max_cwnd_q16, flow_scale
+        )
+
+        self.fcwnd_q16 = self.ncwnd_q16 = _q16(initial_cwnd)
+        self.ncwnd_direction = INCREASE
+        self.fabric_marker_ns = self.nic_marker_ns = 0
+        self.smoothed_rtt_ns = self.smoothed_delay_ns = 0
+        self.has_sample = False
+        self.gap = self.retransmit_count = 0
+        self.min_rto_ns = self.rto_ns = min_rto
 
     @property
-    def target_delay(self) -> float:
-        """Scale linearly in 1/sqrt(window) between the two window bounds."""
-        if not self.flow_scale or self.min_cwnd == self.max_cwnd:
-            return self._path_target
-        low = 1 / math.sqrt(self.max_cwnd)
-        high = 1 / math.sqrt(self.min_cwnd)
-        position = (1 / math.sqrt(self.fabric_window) - low) / (high - low)
-        return self._path_target + self.flow_scale * position
+    def target_delay(self) -> int:
+        """Add the delay of the bin containing the current fabric window."""
+        w = self.fcwnd_q16
+        if w <= self.min_cwnd_q16:
+            index = 0
+        elif w >= self.max_cwnd_q16:
+            index = -1
+        else:
+            exponent = w.bit_length() - 1
+            quarter = (w - (1 << exponent)) >> max(0, exponent - 2)
+            index = 1 + 4 * exponent + quarter
+        return self._path_target + self.scale_table[index]
+
+    @property
+    def cwnd_q16(self) -> int:
+        """The smaller window limits packets in flight."""
+        return min(self.fcwnd_q16, self.ncwnd_q16)
 
     @property
     def cwnd(self) -> float:
-        """The smaller window limits the number of packets in flight."""
-        return min(self.fabric_window, self.endpoint_window)
+        """Effective congestion window in packets."""
+        return self.cwnd_q16 / Q16
 
     @property
-    def gap(self) -> float:
-        """Seconds between single packets when the window is below one."""
-        return self.rtt / self.cwnd if self.cwnd < 1 else 0.0
+    def allowed_packets(self) -> int:
+        """A fractional window still allows a single, paced packet."""
+        return max(1, self.cwnd_q16 // Q16)
 
     def on_ack(
-        self,
-        now: float,
-        delay: float,
-        *,
-        num_acked: int = 1,
-        rtt: float | None = None,
-        endpoint_delay: float = 0,
+        self, now: int, delay: int, *, ack: int | None = None, rtt: int | None = None,
+        rx_level: int = 0, kind: Literal["ack", "nack", "resource_nack"] = "ack",
     ) -> None:
-        """Use instantaneous fabric delay and optionally filtered endpoint delay.
+        """Consume fabric delay (RTT minus turnaround) and NIC level 0–31.
 
-        ``num_acked`` counts newly acknowledged packets. The RTT for the
-        decrease guard and gap defaults to the sum of both measured delays.
+        Supply the cumulative byte ACK and raw RTT in ns. By default an ACK
+        advances one MTU, a NACK advances zero bytes and turnaround is zero.
         """
-        if not (0 <= delay < math.inf and 0 <= endpoint_delay < math.inf):
-            raise ValueError("Swift delays must be finite and nonnegative")
-        if num_acked < 0:
-            raise ValueError("Swift num_acked must be nonnegative")
-        self._set_time(now, delay + endpoint_delay if rtt is None else rtt)
-        self._timeouts = 0
-        self.fabric_window, self._fabric_decrease = self._adjust(
-            self.fabric_window, self._fabric_decrease,
-            delay, self.target_delay, num_acked,
-        )
-        if self.endpoint_target is not None:
-            if self._endpoint_delay is None:
-                self._endpoint_delay = endpoint_delay
-            else:
-                self._endpoint_delay += self.ema_alpha * (
-                    endpoint_delay - self._endpoint_delay
-                )
-            self.endpoint_window, self._endpoint_decrease = self._adjust(
-                self.endpoint_window, self._endpoint_decrease,
-                self._endpoint_delay, self.endpoint_target, num_acked,
-            )
+        if self.total_bytes is not None and self.snd_una >= self.total_bytes:
+            return
+        if ack is None:
+            ack = self.snd_una + (self.mtu if kind == "ack" else 0)
+            if self.total_bytes is not None:
+                ack = min(ack, self.total_bytes)
+        if ack < self.snd_una:
+            return
+        if rtt is None:
+            rtt = delay
+        weight = self.ema_q16 if self.has_sample else Q16
+        keep = Q16 - weight
+        self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt) // Q16
+        self.smoothed_delay_ns = (keep * self.smoothed_delay_ns + weight * delay) // Q16
+        self.has_sample = True
+        self.retransmit_count = 0
+        packets = (ack - self.snd_una + self.mtu - 1) // self.mtu
+        self.snd_una = ack
+        if self.total_bytes is not None and ack >= self.total_bytes:
+            return
 
-    def on_loss(
-        self, now: float, *, timeout: bool = False, rtt: float | None = None,
-    ) -> None:
-        """Report fast recovery or a timeout, reusing the last RTT by default."""
-        self._set_time(now, self.rtt if rtt is None else rtt)
-        self._timeouts = self._timeouts + 1 if timeout else 0
-        self.fabric_window, self._fabric_decrease = self._adjust(
-            self.fabric_window, self._fabric_decrease, None, self.target_delay, 0
-        )
+        self._fabric(now, rtt, packets)
+        if kind == "nack":
+            self._cut_for_loss(now, rtt)
+        self._nic(now, rtt, rx_level, kind == "resource_nack")
+        self._pace(rtt)
 
-    def _set_time(self, now: float, rtt: float) -> None:
-        if not math.isfinite(now) or now < self._now:
-            raise ValueError("Swift time must be finite and nondecreasing")
-        if not 0 <= rtt < math.inf:
-            raise ValueError("Swift RTT must be finite and nonnegative")
-        self._now = now
-        self.rtt = rtt
+    def _fabric(self, now: int, rtt: int, packets: int) -> None:
+        previous = window = self.fcwnd_q16
+        target = self.target_delay
+        delay = self.smoothed_delay_ns
+        if delay <= target:
+            window += self.ai_q16 * packets * Q16 // max(Q16, previous)
+        elif now - self.fabric_marker_ns >= rtt:
+            cut = self.beta_q16 * (delay - target) // delay
+            window = previous * (Q16 - min(self.max_cut_q16, cut)) // Q16
+        window = min(self.max_cwnd_q16, max(self.min_cwnd_q16, window))
+        self.fcwnd_q16 = window
+        if window < previous or window == self.min_cwnd_q16:
+            self.fabric_marker_ns = now
+        else:
+            self.fabric_marker_ns = max(self.fabric_marker_ns, now - rtt)
 
-    def _adjust(
-        self, window: float, last_decrease: float, delay: float | None,
-        target: float, num_acked: int,
-    ) -> tuple[float, float]:
-        """Apply Algorithm 1 to one window. A missing delay denotes loss."""
-        previous = window
-        # Subtracting timestamps and adding hop delays can round opposite ways.
-        slack = 4 * math.ulp(max(self._now, target))
-        if delay is not None and abs(delay - target) <= slack:
-            delay = target
-        if self._timeouts >= 5:
-            window = self.min_cwnd
-        elif delay is not None and delay < target:
-            window += self.ai * num_acked / max(1, window)
-        elif self._now + slack >= last_decrease + self.rtt:
-            cut = self.max_cut
-            if delay is not None:
-                cut = min(cut, self.beta * (delay - target) / delay)
-            window *= 1 - cut
-        window = min(self.max_cwnd, max(self.min_cwnd, window))
-        if window <= previous:  # line 27 includes unchanged windows
-            last_decrease = self._now
-        return window, last_decrease
+    def _cut_for_loss(self, now: int, rtt: int) -> None:
+        if now - self.fabric_marker_ns >= rtt:
+            reduced = self.fcwnd_q16 * (Q16 - self.max_cut_q16) // Q16
+            self.fcwnd_q16 = max(self.min_cwnd_q16, reduced)
+            self.fabric_marker_ns = now
+
+    def _nic(self, now: int, rtt: int, level: int, resource_nack: bool) -> None:
+        previous = window = self.ncwnd_q16
+        elapsed = now - self.nic_marker_ns >= rtt
+        if resource_nack:
+            if self.ncwnd_direction == DECREASE and not elapsed:
+                return
+            window = previous * (Q16 - self.max_cut_q16) // Q16
+            self.ncwnd_direction = DECREASE
+        elif level < self.rx_target:
+            if self.ncwnd_direction == DECREASE or elapsed:
+                window += self.ai_q16
+                self.ncwnd_direction = INCREASE
+        elif elapsed:
+            cut = Q16 * (level - self.rx_target) // level
+            window = previous * (Q16 - min(self.max_cut_q16, cut)) // Q16
+            self.ncwnd_direction = DECREASE
+        window = min(self.max_cwnd_q16, max(self.min_cwnd_q16, window))
+        self.ncwnd_q16 = window
+        at_limit = window in (self.min_cwnd_q16, self.max_cwnd_q16)
+        if resource_nack or window != previous or at_limit:
+            self.nic_marker_ns = now
+        else:
+            self.nic_marker_ns = max(self.nic_marker_ns, now - rtt)
+
+    def _pace(self, rtt: int) -> None:
+        window = self.cwnd_q16
+        self.gap = (rtt * Q16 + window - 1) // window if window < Q16 else 0
+
+    def on_timeout(self, now: int) -> None:
+        """Use the smoothed RTT on expiry, cutting on the first and fifth."""
+        self.retransmit_count += 1
+        if self.retransmit_count == 1:
+            self._cut_for_loss(now, self.smoothed_rtt_ns)
+        elif self.retransmit_count >= 5:
+            self.fcwnd_q16 = self.min_cwnd_q16
+            self.fabric_marker_ns = now
+        self.rto_ns = max(self.min_rto_ns, 2 * self.smoothed_rtt_ns)
+        self._pace(self.smoothed_rtt_ns)
