@@ -13,6 +13,7 @@ from ns.port.red_port import REDPort
 from ns.port.wire import Wire
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
+from ns.switch.fair import FairPacketSwitch
 from ns.utils.schedule import Origin, call_at, seconds
 
 
@@ -122,6 +123,38 @@ def test_tap_or_loss_draw_runs_at_departure(lossy: bool) -> None:
     assert departures == [seconds(1), seconds(2)]
     assert wire.packets_rec == 2
     assert arrivals == ([seconds(3)] if lossy else [seconds(3), seconds(4)])
+
+
+@pytest.mark.parametrize("stage_first", [False, True])
+@pytest.mark.parametrize("delay", [None, 0, 5])
+def test_switch_releases_after_both_stages_before_propagation(
+    stage_first: bool, delay: int | None,
+) -> None:
+    env = simpy.Environment()
+    switch = FairPacketSwitch(env, 1, 8e9, 1, [1], "DRR")
+    switch.demux.fib = {0: 0}
+    buffer, scheduler = switch.egress_ports[0], switch.ports[0]
+    stage = FIFOServer(env, 4e9, zero_buffer=True)
+    first, last = (stage, scheduler) if stage_first else (scheduler, stage)
+    first.zero_downstream_buffer = True
+    buffer.out, first.out = first, last
+    sink = PacketSink(env)
+    if delay is None:
+        last.out = sink
+    else:
+        last.out = Wire(env, seconds(delay))
+        last.out.out = sink
+    # Two bytes take 2 ns at the switch and 4 ns at the extra stage.
+    assert switch.put(Packet(0, 2, 1)) is not None
+    env.run(until=seconds(5))
+    assert buffer.packet_count == 1 and buffer.byte_size == 2
+    assert switch.put(Packet(env.now, 2, 2)) is None
+    env.run(until=seconds(7))
+    assert buffer.packet_count == buffer.byte_size == 0
+    assert switch.put(Packet(env.now, 2, 3)) is not None
+    env.run()
+    assert sink.arrivals[0] == [seconds(t + (delay or 0)) for t in (6, 13)]
+    assert (buffer.packets_received, buffer.packets_dropped) == (3, 1)
 
 
 def network(
