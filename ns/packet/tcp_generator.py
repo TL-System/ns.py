@@ -6,6 +6,7 @@ neither TCP timestamps nor SACK, so ambiguous ACKs cannot supply RTT samples.
 """
 
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Any
@@ -31,19 +32,12 @@ class SegmentState:
     rtt_eligible: bool = True
 
 
-class TCPPacketGenerator:
-    """Generate TCP data from a Flow and a congestion-control byte window.
-
-    ``start_time`` and ``finish_time`` are absolute simulation seconds. The
-    finish boundary excludes new data, while already transmitted data continues
-    to be acknowledged or retransmitted. An omitted finish time is unbounded.
-    The maximum data segment size follows ``cc.mss`` (512 for older controllers
-    without that attribute). Public sequence/window fields are measured in bytes.
-    """
+class _Sender(ABC):
+    """The ACK-driven send loop and oldest-byte timer shared by TCP and BBR."""
 
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: Any,
-        element_id: Hashable | None = None, debug: bool = False,
+        element_id: Hashable | None, debug: bool,
     ) -> None:
         self.env = env
         self.flow = flow
@@ -51,32 +45,13 @@ class TCPPacketGenerator:
         self.element_id = element_id
         self.debug = debug
         self.out: Any = None
-        self.mss = getattr(cc, "mss", 512)
-        if isinstance(self.mss, bool) or not isinstance(self.mss, int) or self.mss <= 0:
-            raise ValueError("TCP MSS must be a positive integer byte count.")
-        if flow.size is not None and (
-            isinstance(flow.size, bool) or not isinstance(flow.size, int)
-            or flow.size < 0
-        ):
-            raise ValueError("TCP flow size must be a nonnegative integer byte count.")
-
         self.next_seq = 0       # SND.NXT: next new byte to transmit
         self.send_buffer = 0    # application byte frontier (sent or waiting)
         self.last_ack = 0       # SND.UNA: oldest unacknowledged byte
         self.dupack = 0
         self.recovery_high_sequence: int | None = None
-        self.rtt_var = 0.0
-        self.smoothed_rtt = 0.0
         self.rto = 1.0
-        self.last_rtt_sample = 0.0
-        # Zero-delay compositions can measure RTT=0; zero is not a sentinel.
-        self._rtt_initialized = False
-
-        self.segment_state: dict[int, SegmentState] = {}
-        # Retain the latest physical attempt for inspection; logical state above
-        # is authoritative and is never reconstructed from mutable packets.
-        self.sent_packets: dict[int, Packet] = {}
-        self.timer: Timer | None = None
+        self._timer: Timer | None = None
         # Compatibility view: at most one entry, keyed by the oldest byte range.
         self.timers: dict[int, Timer] = {}
         self._action = env.event()
@@ -107,7 +82,7 @@ class TCPPacketGenerator:
         return self._action
 
     def _schedule(self, when: int) -> None:
-        """Wait for start or a future write. ACKs can still request retries."""
+        """Wait for start, a write or pacing. ACKs can still request retries."""
         self._waiting = True
         if self._finish_ns is None or when < self._finish_ns:
             call_at(self.env, when, self._wake, None)
@@ -131,9 +106,11 @@ class TCPPacketGenerator:
                 if self._retry is not None:
                     seq, self._retry = self._retry, None
                     if seq == self.last_ack:
-                        self._retransmit(self.segment_state[seq])
+                        self._retransmit(seq)
                 if not self._again and self._fill and not self._waiting:
-                    self._fill_window()
+                    now = to_ns(self.env.now)
+                    if self._finish_ns is None or now < self._finish_ns:
+                        self._fill_window(now)
                 if not self._again:
                     break
         finally:
@@ -144,8 +121,74 @@ class TCPPacketGenerator:
             self._action.succeed()
         # An ACK may have emptied and immediately refilled the window. Keep
         # the same timer process across that transition.
-        if not self.segment_state and self.timer is not None and not self.timer.stopped:
-            self.timer.stop()
+        if self.last_ack == self.next_seq and self._timer is not None:
+            self._timer.stop()
+
+    def _restart_timer(self) -> None:
+        """Arm one deadline from now for the oldest outstanding byte range."""
+        self.timers.clear()
+        if self.last_ack == self.next_seq:
+            return
+
+        oldest = self.last_ack
+        if self._timer is None:
+            self._timer = Timer(self.env, oldest, self.timeout_callback, self.rto)
+        else:
+            self._timer.timer_id = oldest
+            self._timer.restart(self.rto)
+        self.timers[oldest] = self._timer
+
+    @abstractmethod
+    def _fill_window(self, now: int) -> None:
+        """Send new data until the window, application or pacer blocks."""
+
+    @abstractmethod
+    def _retransmit(self, seq: int) -> None:
+        """Send a fresh attempt for the first missing byte range."""
+
+    @abstractmethod
+    def timeout_callback(self, packet_id: int = 0) -> None:
+        """Apply a timeout and request a retry."""
+
+
+class TCPPacketGenerator(_Sender):
+    """Generate TCP data from a Flow and a congestion-control byte window.
+
+    ``start_time`` and ``finish_time`` are absolute simulation seconds. The
+    finish boundary excludes new data, while already transmitted data continues
+    to be acknowledged or retransmitted. An omitted finish time is unbounded.
+    The maximum data segment size follows ``cc.mss`` (512 for older controllers
+    without that attribute). Public sequence/window fields are measured in bytes.
+    """
+
+    def __init__(
+        self, env: simpy.Environment, flow: Flow, cc: Any,
+        element_id: Hashable | None = None, debug: bool = False,
+    ) -> None:
+        self.mss = getattr(cc, "mss", 512)
+        if isinstance(self.mss, bool) or not isinstance(self.mss, int) or self.mss <= 0:
+            raise ValueError("TCP MSS must be a positive integer byte count.")
+        if flow.size is not None and (
+            isinstance(flow.size, bool) or not isinstance(flow.size, int)
+            or flow.size < 0
+        ):
+            raise ValueError("TCP flow size must be a nonnegative integer byte count.")
+
+        super().__init__(env, flow, cc, element_id, debug)
+        self.rtt_var = 0.0
+        self.smoothed_rtt = 0.0
+        self.last_rtt_sample = 0.0
+        # Zero-delay compositions can measure RTT=0; zero is not a sentinel.
+        self._rtt_initialized = False
+
+        self.segment_state: dict[int, SegmentState] = {}
+        # Retain the latest physical attempt for inspection; logical state above
+        # is authoritative and is never reconstructed from mutable packets.
+        self.sent_packets: dict[int, Packet] = {}
+
+    @property
+    def timer(self) -> Timer | None:
+        return self._timer
 
     @property
     def bytes_in_flight(self) -> int:
@@ -162,20 +205,6 @@ class TCPPacketGenerator:
             dst=self.flow.dst,
             flow_id=self.flow.fid,
         )
-
-    def _restart_timer(self) -> None:
-        """Arm one deadline from now for the oldest outstanding byte range."""
-        self.timers.clear()
-        if not self.segment_state:
-            return
-
-        oldest = self.last_ack
-        if self.timer is None:
-            self.timer = Timer(self.env, oldest, self.timeout_callback, self.rto)
-        else:
-            self.timer.timer_id = oldest
-            self.timer.restart(self.rto)
-        self.timers[oldest] = self.timer
 
     def _send_new_packet(self, packet_size: int) -> Packet:
         """Register the whole send transition before synchronous downstream put."""
@@ -195,8 +224,9 @@ class TCPPacketGenerator:
         self.out.put(packet)
         return packet
 
-    def _retransmit(self, state: SegmentState) -> None:
+    def _retransmit(self, seq: int) -> None:
         """Record an attempt before forwarding, even if forwarding ACKs inline."""
+        state = self.segment_state[seq]
         state.retransmit_count += 1
         state.last_tx_time = self.env.now
         packet = self._build_packet(state)
@@ -214,13 +244,8 @@ class TCPPacketGenerator:
         if hook is not None:
             hook(self.env.now, self.bytes_in_flight)
 
-    def _fill_window(self) -> None:
+    def _fill_window(self, now: int) -> None:
         """Use buffered bytes and due writes until the window or app blocks."""
-        if self._action.triggered:
-            return
-        now = to_ns(self.env.now)
-        if self._finish_ns is not None and now >= self._finish_ns:
-            return
         while not self._again and self.next_seq != self.flow.size:
             if self.next_seq == self.send_buffer:
                 if self.flow.arrival_dist is not None:

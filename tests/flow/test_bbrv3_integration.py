@@ -9,6 +9,7 @@ from ns.packet.bbr_generator import BBRPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
+from ns.utils.schedule import seconds
 
 
 def connect(env, flow, cc, *, bottleneck=None, lose_first=False):
@@ -50,7 +51,8 @@ def test_bbr_end_to_end_reaches_probe_bw_at_known_bottleneck():
     # Before the first feedback, the initial cwnd/RTT and Startup gain determine
     # spacing. This checks physical sends, independently of later rate samples.
     assert records[0][0] == 0
-    assert records[1][0] == pytest.approx(512 / (2.885 * 8192 / 0.02))
+    # 512 / (2.885 * 8192 / 0.02) seconds, rounded up to a whole ns.
+    assert records[1][0] == seconds(433_276)
 
 
 def test_sparse_application_writes_preserve_delivery_without_false_full_pipe():

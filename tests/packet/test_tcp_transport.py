@@ -8,6 +8,7 @@ from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from tests.packet.test_tcp_events import retry_with_feedback
 
 
 class TransportCC:
@@ -433,30 +434,11 @@ def test_synchronous_ack_chain_recovers_large_loss_burst_without_recursion():
     assert len(output.records) == 512 + 509
 
 
-def retry_with_feedback(
-    sender: TCPPacketGenerator, output: Attempts, partial: int, final: int | None
-) -> None:
-    """Send two notifications inside the first retry, before put returns."""
-    class Feedback:
-        def put(self, packet: Packet) -> None:
-            output.put(packet)
-            if packet.packet_id == 0:
-                sender.put(ack(partial))
-                if final is None:
-                    sender.timeout_callback(partial)
-                else:
-                    sender.put(ack(final))
-
-    sender.out = Feedback()
-    for _ in range(3):
-        sender.put(ack(0))
-
-
 def test_pending_partial_recovery_retransmission_skips_completed_data():
     env = simpy.Environment()
     sender, output = sender_for(env, 2048)
     env.run(until=0.01)
-    retry_with_feedback(sender, output, 512, 2048)
+    retry_with_feedback(sender, 512, 2048)
     env.run(until=4)
     assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0]
     assert sender.segment_state == sender.timers == {}
@@ -467,7 +449,7 @@ def test_pending_partial_recovery_retransmits_only_latest_trimmed_suffix():
     env = simpy.Environment()
     sender, output = sender_for(env, 1024)
     env.run(until=0.01)
-    retry_with_feedback(sender, output, 128, 256)
+    retry_with_feedback(sender, 128, 256)
     env.run(until=0.02)
     assert [(p.packet_id, p.size) for _, p in output.records] == [
         (0, 512), (512, 512), (0, 512), (256, 256)
@@ -482,7 +464,7 @@ def test_timeout_supersedes_pending_partial_recovery_attempt():
     env = simpy.Environment()
     sender, output = sender_for(env, 2048)
     env.run(until=0.01)
-    retry_with_feedback(sender, output, 512, None)
+    retry_with_feedback(sender, 512, None)
     env.run(until=0.02)
     assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0, 512]
     assert sender.segment_state[512].retransmit_count == 1
