@@ -6,6 +6,7 @@ or call ``spray(paths, flow.fid, n, "permutation", seed=7)`` on each send.
 """
 
 from collections.abc import Sequence
+from functools import lru_cache
 from hashlib import blake2b
 from random import Random
 
@@ -50,6 +51,14 @@ def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
     return paths[_region(flow, len(paths))]
 
 
+@lru_cache
+def _permutation(flow: str, round_number: int, count: int) -> tuple[int, ...]:
+    """Reuse a round's shuffle without retaining the caller's paths or graph."""
+    order = list(range(count))
+    Random(f"{flow}:{round_number}").shuffle(order)
+    return tuple(order)
+
+
 def spray(
     paths: Sequence[list[int]],
     flow_id: int,
@@ -75,7 +84,6 @@ def spray(
         return paths[_region(flow, count, packet_number)]
     if mode == "permutation":
         round_number, position = divmod(packet_number, count)
-        order = list(paths)
-        Random(f"{flow}:{round_number}").shuffle(order)
-        return order[position]
+        order = _permutation(flow, round_number, count)
+        return paths[order[position]]
     raise ValueError("mode must be 'round_robin', 'random' or 'permutation'")
