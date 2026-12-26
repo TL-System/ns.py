@@ -45,7 +45,7 @@ class RandomDemux:
         self.packets_received = 0
         self.packets_dropped = 0
 
-    def put(self, packet: Packet) -> None:
+    def put(self, packet: Packet) -> Any:
         """Sends a packet to this element."""
         self.packets_received += 1
         out = choices(self.outs, weights=self.probs)[0]
@@ -53,5 +53,5 @@ class RandomDemux:
         # by retrying until a connected branch happens to win.
         if out is None:
             self.packets_dropped += 1
-        else:
-            out.put(packet)
+            return None
+        return out.put(packet)

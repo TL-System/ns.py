@@ -92,7 +92,11 @@ class Recorder:
         node: int,
         disposition: Literal["delivered", "feedback"] | None = None,
     ) -> Tap:
-        """Read admission from put(), or specify delivery at an endpoint."""
+        """Record admission from the downstream put() result.
+
+        None means the packet was dropped. Any other result means admission.
+        At an endpoint, specify "delivered" or "feedback" for the arrival.
+        """
 
         def put(packet: Packet, **kwargs: Any) -> Any:
             payload, now = packet.packet_id, to_ns(self.env.now)

@@ -12,6 +12,7 @@ from collections.abc import Hashable
 import simpy
 
 from ns.packet.packet import Packet
+from ns.utils.schedule import processed
 
 
 class PacketSink:
@@ -51,6 +52,7 @@ class PacketSink:
     ) -> None:
         self.store = simpy.Store(env)
         self.env = env
+        self._accepted = processed(env)
         self.rec_waits = rec_waits
         self.rec_flow_ids = rec_flow_ids
         self.rec_arrivals = rec_arrivals
@@ -68,8 +70,8 @@ class PacketSink:
 
         self.debug = debug
 
-    def put(self, packet: Packet) -> None:
-        """Sends a packet to this element."""
+    def put(self, packet: Packet) -> simpy.Event | None:
+        """Record an arrival and return the shared event. Subclasses may drop."""
         now = self.env.now
 
         if self.rec_flow_ids:
@@ -116,3 +118,4 @@ class PacketSink:
 
         self.packets_received[rec_index] += 1
         self.bytes_received[rec_index] += packet.size
+        return self._accepted

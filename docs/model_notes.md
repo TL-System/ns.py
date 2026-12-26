@@ -62,8 +62,12 @@ past a grid point, as in `0.1 + 0.2`, counts as the grid point. Delays overlap,
 but packets cannot overtake one another. Each survivor schedules one delivery.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with loss can now differ.
-For both `Port` and `Wire`, `put()` returns `None` on a drop. On admission it
-returns an already processed event, so a yielding sender can continue immediately.
+
+For packet admission, `put(packet)` returns `None` on a drop and any other
+value on acceptance. A demux passes through the selected output's result
+and drops packets with no route. Ports, wires, schedulers and packet sinks
+return an already processed event on acceptance, so a yielding sender can
+continue immediately.
 
 Pass `origin=port.origin` to the wire following a port. Simultaneous FIFO
 deliveries run in origin order, then in sequence within each origin. The

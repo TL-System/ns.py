@@ -5,12 +5,67 @@ from pathlib import Path
 import pytest
 import simpy
 
+from ns.demux.fib_demux import FIBDemux
+from ns.demux.flow_demux import FlowDemux
+from ns.demux.random_demux import RandomDemux
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
 from ns.utils.recorder import Recorder
 from ns.utils.schedule import processed, seconds
+
+
+@pytest.mark.parametrize("kind", ["fib", "flow", "random"])
+def test_tap_sees_sink_admission_through_demux(kind: str) -> None:
+    env = simpy.Environment()
+    recorder = Recorder(env)
+    sink = PacketSink(env)
+    if kind == "fib":
+        demux = FIBDemux(ends={0: sink})
+    elif kind == "flow":
+        demux = FlowDemux([sink])
+    else:
+        demux = RandomDemux(env, [1])
+        demux.outs[0] = sink
+    tap = recorder.arrival(demux, link=2, node=3)
+    first = tap.put(Packet(0, 10, 0))
+    second = tap.put(Packet(0, 10, 1))
+    assert sink.packets_received[0] == 2
+    assert recorder.arrivals == [(0, 0, "admitted", 3, 2), (1, 0, "admitted", 3, 2)]
+    assert first is second and first.processed
+
+
+def test_tap_sees_a_full_port_and_a_missing_route_through_demux() -> None:
+    env = simpy.Environment()
+    recorder = Recorder(env)
+    port = Port(env, rate=8e9, qlimit=1)
+    port.out = sink = PacketSink(env)
+    demux = FIBDemux({0: 0}, [port])
+    tap = recorder.arrival(demux, link=2, node=3)
+    accepted = tap.put(Packet(0, 10, 0))
+    assert tap.put(Packet(0, 10, 1)) is None
+    assert tap.put(Packet(0, 10, 2, flow_id=1)) is None
+    env.run()
+    assert sink.packets_received[0] == 1
+    assert port.packets_dropped == demux.packets_dropped == 1
+    assert recorder.arrivals == [
+        (0, 0, "admitted", 3, 2), (1, 0, "dropped", 3, 2), (2, 0, "dropped", 3, 2)
+    ]
+    assert accepted.processed
+
+
+def test_tcp_sink_accepts_data_even_if_the_ack_is_dropped() -> None:
+    env = simpy.Environment()
+    sink = TCPSink(env)
+    sink.out = replies = FIBDemux()
+    first = sink.put(Packet(0, 10, 0))
+    second = sink.put(Packet(0, 10, 10))
+    assert replies.packets_dropped == 2
+    assert sink.bytes_delivered == 20
+    assert first is second and first.processed
 
 
 def test_tied_departures_sort_by_sender_and_arrivals_keep_run_order(
