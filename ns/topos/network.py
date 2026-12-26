@@ -127,7 +127,7 @@ class Network:
             wire.out = self.hosts[v] if v in self.hosts else self.switches[v]
 
     def route(self, flow_id: Hashable, path: Sequence[Hashable]) -> None:
-        """Install one host-to-host path and the reverse route for its ACKs."""
+        """Install one host-to-host path and the reverse route for its replies."""
         if flow_id in self._routed:
             raise ValueError(f"Flow {flow_id!r} is already routed.")
         for node in path:

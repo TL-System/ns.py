@@ -1,15 +1,19 @@
-"""Replay the Days scalar fat-tree ECMP reference through real switches."""
+"""Replay Days scalar packet traces through real switches."""
 
 from itertools import pairwise
 from pathlib import Path
 
+import networkx as nx
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
+from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
+from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from ns.scheduler.ecn import ECNRamp
 from ns.topos import fattree, routing
 from ns.topos.network import Network
 from ns.utils.recorder import Recorder
@@ -34,6 +38,13 @@ def observe_path(
         tx.out = FIBDemux(ends={fid: before}, default=tx.out)
         wire.out = FIBDemux(ends={fid: after}, default=wire.out)
     return links
+
+
+def check_trace(rec: Recorder, tmp_path: Path, name: str) -> None:
+    rec.write(tmp_path)
+    for file in PACKET_FILES:
+        expected = FIXTURES / name / file
+        assert (tmp_path / file).read_bytes() == expected.read_bytes()
 
 
 def test_days_fat_tree_ecmp(tmp_path: Path) -> None:
@@ -62,7 +73,34 @@ def test_days_fat_tree_ecmp(tmp_path: Path) -> None:
         sink.out = rec.source(right.tx, route=reverse, kind="tcp_ack")
 
     env.run()
-    rec.write(tmp_path)
-    for name in PACKET_FILES:
-        expected = FIXTURES / "ecmp_fat_tree" / name
-        assert (tmp_path / name).read_bytes() == expected.read_bytes()
+    check_trace(rec, tmp_path, "ecmp_fat_tree")
+
+
+def test_days_dcqcn_notifications_retrace_the_data_path(tmp_path: Path) -> None:
+    env = simpy.Environment()
+    rec = Recorder(env)
+    graph = nx.path_graph(4)
+    graph.add_nodes_from([0, 3], type="host")
+    graph.add_nodes_from([1, 2], type="switch")
+    graph[1][2]["rate"] = 4e9
+    ramp = ECNRamp(2000, 2000, 1, 16_000, seed=7)
+    net = Network(env, graph, rate=8e9, delay=100e-9, ecn=ramp, waiting_limit=32)
+    path = [0, 1, 2, 3]
+    net.route(0, path)
+    forward = observe_path(net, rec, 0, path)
+    reverse = observe_path(net, rec, 0, path[::-1], feedback=True)
+    cc = DCQCN(
+        8e9, min_rate=10**9, g=0.25, ai_rate=125_000_000, hai_rate=500_000_000,
+        alpha_resume_interval_ns=2000, rate_decrease_interval_ns=2000,
+        rp_timer_ns=2000,
+    )
+    sink = DCQCNSink(env, host=net.hosts[3], cnp_interval=8e-6)
+    sender = DCQCNSource(
+        env, Flow(0, 0, 3, size=16_000), cc, host=net.hosts[0], mtu=1000, sink=sink,
+    )
+    sender.out = rec.source(net.hosts[0].tx, route=forward)
+    sink.out = rec.source(net.hosts[3].tx, route=reverse)
+    env.run(until=100e-6)
+    assert sink.bytes_received[0] == 16_000
+    assert sender.cnps_received == sink.cnps_sent == 4
+    check_trace(rec, tmp_path, "dcqcn")

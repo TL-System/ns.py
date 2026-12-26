@@ -189,7 +189,7 @@ def test_control_packet_without_an_ack_takes_the_reverse_route() -> None:
     net.hosts["a"].senders[0] = feedback = PacketSink(env)
     net.hosts["b"].receivers[0] = data = PacketSink(env)
     control = Packet(0, 64, 0)
-    control.kind = "roce_nack"
+    control.kind = "dcqcn_cnp"
     assert control.is_roce_control and control.ack is None
     net.hosts["b"].tx.put(control)
     env.run()
