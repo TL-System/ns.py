@@ -79,8 +79,7 @@ class TCPSink(PacketSink):
         assert isinstance(packet.flow_id, int)  # TCP flow IDs are numeric.
 
         acknowledgment = Packet(
-            # Echo the original latency timestamp for compatibility. RTT/RTO
-            # timing comes from sender-owned segment state, never this echo.
+            # Keep the original latency timestamp independent of the RTT echo.
             packet.time,
             size=40,  # default size of the ack packet
             packet_id=packet.packet_id,
@@ -88,6 +87,7 @@ class TCPSink(PacketSink):
         )
 
         acknowledgment.ack = self.next_seq_expected
+        acknowledgment.sent_time = packet.sent_time
         # BBR uses these echoed fields for its separate delivery-rate sampler.
         acknowledgment.delivered_time = packet.delivered_time
         acknowledgment.first_sent_time = packet.first_sent_time

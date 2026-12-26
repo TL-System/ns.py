@@ -8,6 +8,7 @@ from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from ns.utils.schedule import seconds
 
 
 class CaptureSink:
@@ -173,7 +174,7 @@ def test_reno_short_final_ack_grows_only_by_delivered_bytes():
     assert sender.timer.stopped
 
 
-def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
+def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler():
     class RecordingReno(TCPReno):
         def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
             observations.append((acknowledged_bytes, rtt, self.flight_size))
@@ -189,10 +190,10 @@ def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
     receiver.out = sender
     env.run(until=0.1)
     # Two out-of-order segments produce two duplicate ACKs; filling the gap
-    # then ACKs three segments together, so Karn supplies no fresh RTT sample.
+    # then ACKs three segments together and echoes the first attempt at t=0.
     for index in (1, 2, 0):
         receiver.put(captured.packets[index])
-    assert observations == [(3000, None, 3000)]
+    assert observations == [(3000, 0.1, 3000)]
     assert cc.cwnd == 4000
     assert sender.last_ack == receiver.bytes_delivered == 3000
     assert sender.segment_state == {}
@@ -200,7 +201,7 @@ def test_reno_cumulative_ack_bridge_carries_bytes_and_no_fabricated_rtt():
     assert sender.timer.stopped
 
 
-def test_reno_ack_bridge_preserves_measured_zero_rtt():
+def test_reno_ack_bridge_floors_zero_rtt_at_one_nanosecond():
     class RecordingReno(TCPReno):
         def ack_received_bytes(self, acknowledged_bytes, rtt, current_time):
             observations.append((acknowledged_bytes, rtt))
@@ -214,8 +215,8 @@ def test_reno_ack_bridge_preserves_measured_zero_rtt():
     sender.out = receiver
     receiver.out = sender
     env.run(until=0.1)
-    assert observations == [(123, 0)]
-    assert sender._rtt_initialized
+    assert observations == [(123, seconds(1))]
+    assert sender.smoothed_rtt == seconds(1)
 
 
 @pytest.mark.parametrize("loss", ["timeout", "duplicate_acks"])
@@ -324,3 +325,18 @@ def test_cubic_custom_mss_can_start_with_the_default_window() -> None:
     env.run()
     assert receiver.packet_sizes[1] == [1460, 540]
     assert sender.last_ack == 2000
+
+
+def test_tcp_floors_each_rtt_estimator_update_in_nanoseconds() -> None:
+    env = simpy.Environment()
+    sender, _ = make_sender(env, 1024)
+    env.run(until=seconds(500_000_001))
+    sender.put(make_ack(512))
+    assert sender.rtt_var == seconds(250_000_000)
+    assert sender.rto == seconds(1_500_000_001)
+    env.run(until=0.7)
+    sender.put(make_ack(1024))
+    # Deviation uses the old SRTT. Both integer averages lose a fraction.
+    assert sender.smoothed_rtt == seconds(525_000_000)
+    assert sender.rtt_var == seconds(237_499_999)
+    assert sender.rto == seconds(1_474_999_996)

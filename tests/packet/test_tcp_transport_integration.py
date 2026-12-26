@@ -164,7 +164,12 @@ def test_ack_loss_repeats_physical_delivery_but_not_application_bytes(sender_typ
     assert receiver.packets_received[7] == 2
     assert receiver.bytes_received[7] == 246
     assert receiver.waits[7] == pytest.approx([0.01, 1.01])
-    assert sender.rto == 2  # Karn: the retransmitted ACK supplies no RTT sample.
+    if isinstance(sender, TCPPacketGenerator):
+        # The receiver echoes the retry at t=1, independently of packet.time.
+        assert sender.last_rtt_sample == 0.02
+        assert sender.rto == 1
+    else:
+        assert sender.rto == 2  # BBR still applies Karn's rule.
     assert_drained(env, sender, receiver, data, 123)
 
 

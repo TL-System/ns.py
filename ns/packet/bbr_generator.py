@@ -10,13 +10,13 @@ import simpy
 from ns.flow.flow import AppType, Flow
 from ns.packet.packet import Packet
 from ns.packet.rate_sample import Connection, RateSample
-from ns.packet.tcp_generator import _Sender
-from ns.utils.schedule import seconds, serialization_ns, to_ns
+from ns.packet.tcp_generator import SegmentState as TCPSegment, _Sender
+from ns.utils.schedule import NS_PER_SECOND, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
 
-@dataclass
-class SegmentState:
+@dataclass(slots=True)
+class SegmentState(TCPSegment):
     """One unacknowledged byte range; packet attempts never own this state.
 
     Transport timestamps belong here. Delivery-rate metadata records the flight
@@ -24,19 +24,13 @@ class SegmentState:
     A partial ACK shortens this range without changing its original send time.
     """
 
-    seq: int
-    size: int
-    first_tx_time: float
-    last_tx_time: float
     first_sent_time: float = 0.0
     delivered_time: float | None = 0.0
     delivered: float = 0
     lost: int = 0
     is_app_limited: bool = False
     tx_in_flight: int = 0
-    retransmit_count: int = 0
     self_lost: bool = False
-    partial_acked: bool = False
 
 
 class BBRPacketGenerator(_Sender):
@@ -67,7 +61,7 @@ class BBRPacketGenerator(_Sender):
         self._departure_ns = to_ns(cc.next_departure_time)
         self.rtt_estimate = rtt_estimate
         self.est_deviation = 0
-        self._rtt_initialized = False
+        self._granularity_ns = to_ns(granularity)
         # Align the initial timer, learned timer floor and backoff cap with Days:
         # one to sixty seconds, with a default clock granularity of one ms.
         self.rto = min(60, max(1, rtt_estimate * 2))
@@ -118,11 +112,11 @@ class BBRPacketGenerator(_Sender):
         packet.self_lost = state.self_lost
         return packet
 
-    def _send_new_packet(self, packet_size: int) -> Packet:
+    def _send_new_packet(self, packet_size: int, now: int) -> None:
         """Register every byte and the timer before synchronous forwarding."""
         packet_size = self._byte_count(packet_size)
         state = SegmentState(
-            self.next_seq, packet_size, self.env.now, self.env.now,
+            self.next_seq, packet_size, now, now,
             tx_in_flight=self.packet_in_flight + packet_size,
         )
         packet = self._build_packet(state)
@@ -136,7 +130,7 @@ class BBRPacketGenerator(_Sender):
         # All sender accounting must already describe this emitted segment.
         self.next_seq += packet_size
         # BBR paces in bytes/s. Convert to bits/s for the link-time helper.
-        self._departure_ns = to_ns(self.env.now)
+        self._departure_ns = now
         rate = self.congestion_control.pacing_rate
         if rate > 0:
             self._departure_ns += serialization_ns(packet_size, 8 * rate)
@@ -147,14 +141,13 @@ class BBRPacketGenerator(_Sender):
         if self.debug:
             print(f"BBR sends {state.seq}+{state.size} at {self.env.now:.4f}")
         self.out.put(packet)
-        return packet
 
     def _retransmit(self, seq: int) -> None:
         """Replace only the packet attempt; outstanding bytes do not increase."""
         state = self.segment_state[seq]
         self.congestion_control.C.lost += state.size
         state.retransmit_count += 1
-        state.last_tx_time = self.env.now
+        state.last_tx_ns = to_ns(self.env.now)
         state.tx_in_flight = self.packet_in_flight
         packet = self._build_packet(state)
         self._record_sampling(state, packet, self.packet_in_flight)
@@ -237,7 +230,7 @@ class BBRPacketGenerator(_Sender):
                 self._schedule(self._departure_ns)
                 return
             amount = min(self.mss, available, self.send_buffer - self.next_seq)
-            self._send_new_packet(amount)
+            self._send_new_packet(amount, now)
 
     def timeout_callback(self, packet_id: int = 0) -> None:
         """Declare the oldest attempt lost, back off and rearm before sending."""
@@ -251,23 +244,10 @@ class BBRPacketGenerator(_Sender):
         self.congestion_control.set_before_control(self.env.now, self.packet_in_flight)
         # The controller receives its own metadata object, never a queued attempt.
         self.congestion_control.timer_expired(self._build_packet(state))
-        self.rto = min(60, self.rto * 2)
+        self.rto_ns = min(60 * NS_PER_SECOND, self.rto_ns * 2)
         # Rearm before forwarding: an immediate ACK can safely cancel it.
         self._restart_timer()
         self._send(retry=True, fill=False)
-
-    def _update_rto(self, sample: float) -> None:
-        """RFC 6298 deviation uses the previous SRTT and an absolute error."""
-        if not self._rtt_initialized:
-            self.rtt_estimate = sample
-            self.est_deviation = sample / 2
-            self._rtt_initialized = True
-        else:
-            self.est_deviation = (3 * self.est_deviation
-                                  + abs(self.rtt_estimate - sample)) / 4
-            self.rtt_estimate = (7 * self.rtt_estimate + sample) / 8
-        self.rto = min(60, max(1, self.rtt_estimate
-                              + max(4 * self.est_deviation, self.granularity)))
 
     def put(self, ack: Packet) -> None:
         """Consume valid cumulative ACK bytes; ignore stale or unrelated ACKs."""
@@ -307,10 +287,13 @@ class BBRPacketGenerator(_Sender):
         # Without timestamps/SACK, sample exactly one complete unretransmitted
         # segment. Cumulative/partial ACKs and retransmissions are ambiguous.
         if (oldest.seq == self.last_ack and frontier == oldest.seq + oldest.size
-                and oldest.retransmit_count == 0 and not oldest.partial_acked):
-            sample = self.env.now - oldest.first_tx_time
-            # A synchronous ACK has a valid zero RTT; the RTO floor still applies.
-            self._update_rto(sample)
+                and oldest.retransmit_count == 0 and oldest.rtt_eligible):
+            # A synchronous ACK is a valid zero RTT for BBR.
+            elapsed = to_ns(self.env.now) - oldest.first_tx_ns
+            sample = seconds(elapsed)
+            self._update_rtt(elapsed)
+            self.rtt_estimate = seconds(self._srtt_ns or 0)
+            self.est_deviation = seconds(self._rtt_var_ns)
         packet_id = self.last_ack
         while packet_id < frontier:
             state = self.segment_state[packet_id]
@@ -325,7 +308,7 @@ class BBRPacketGenerator(_Sender):
                 state.seq += acknowledged
                 state.size -= acknowledged
                 # A suffix no longer represents one complete RTT observation.
-                state.partial_acked = True
+                state.rtt_eligible = False
                 self.segment_state[state.seq] = state
                 self.sent_packets[state.seq] = self._build_packet(state)
             packet_id += acknowledged

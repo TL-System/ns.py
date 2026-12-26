@@ -1,8 +1,8 @@
 """A byte-sequenced TCP sender with cumulative ACKs and loss recovery.
 
-Congestion control chooses a byte window; this transport owns segmentation,
-logical outstanding data, RTT sampling, and one retransmission timer. It models
-neither TCP timestamps nor SACK, so ambiguous ACKs cannot supply RTT samples.
+Congestion control chooses a byte window. The transport owns segmentation,
+logical outstanding data, RTT sampling and one retransmission timer. As in
+Days, the sink echoes the send time of the particular attempt it received.
 """
 
 import math
@@ -16,21 +16,29 @@ import simpy
 from ns.flow.cubic import TCPCubic
 from ns.flow.flow import Flow
 from ns.packet.packet import Packet
-from ns.utils.schedule import ScheduledEvent, call_at, seconds, to_ns
+from ns.utils.schedule import NS_PER_SECOND, ScheduledEvent, call_at, seconds, to_ns
 from ns.utils.timer import Timer
 
 
-@dataclass
+@dataclass(slots=True)
 class SegmentState:
     """An unacknowledged byte range, independent of any physical send attempt."""
 
     seq: int
     size: int
-    first_tx_time: float
-    last_tx_time: float
+    first_tx_ns: int
+    last_tx_ns: int
     retransmit_count: int = 0
     # A partial ACK makes timing ambiguous even if the suffix was never resent.
     rtt_eligible: bool = True
+
+    @property
+    def first_tx_time(self) -> float:
+        return seconds(self.first_tx_ns)
+
+    @property
+    def last_tx_time(self) -> float:
+        return seconds(self.last_tx_ns)
 
 
 class _Sender(ABC):
@@ -51,7 +59,10 @@ class _Sender(ABC):
         self.last_ack = 0       # SND.UNA: oldest unacknowledged byte
         self.dupack = 0
         self.recovery_high_sequence: int | None = None
-        self.rto = 1.0
+        self.rto_ns = NS_PER_SECOND
+        self._srtt_ns: int | None = None
+        self._rtt_var_ns = 0
+        self._granularity_ns = to_ns(0.001)
         self._timer: Timer | None = None
         # Compatibility view: at most one entry, keyed by the oldest byte range.
         self.timers: dict[int, Timer] = {}
@@ -63,6 +74,26 @@ class _Sender(ABC):
         self._sending = self._again = False
         self._retry: int | None = None
         self._schedule(self._last_arrival_ns)
+
+    @property
+    def rto(self) -> float:
+        return seconds(self.rto_ns)
+
+    @rto.setter
+    def rto(self, value: float) -> None:
+        self.rto_ns = to_ns(value)
+
+    def _update_rtt(self, sample: int) -> None:
+        """Days' RFC 6298 estimator floors each average in nanoseconds."""
+        srtt = self._srtt_ns
+        if srtt is None:
+            self._srtt_ns = sample
+            self._rtt_var_ns = sample // 2
+        else:
+            self._rtt_var_ns = (3 * self._rtt_var_ns + abs(srtt - sample)) // 4
+            self._srtt_ns = (7 * srtt + sample) // 8
+        margin = max(self._granularity_ns, 4 * self._rtt_var_ns)
+        self.rto_ns = min(60 * NS_PER_SECOND, max(NS_PER_SECOND, self._srtt_ns + margin))
 
     @property
     def last_arrival(self) -> float:
@@ -178,16 +209,20 @@ class TCPPacketGenerator(_Sender):
         super().__init__(env, flow, cc, element_id, debug)
         self._cubic = isinstance(cc, TCPCubic)
         self.in_fast_recovery = False
-        self.rtt_var = 0.0
-        self.smoothed_rtt = 0.0
         self.last_rtt_sample = 0.0
-        # Zero-delay compositions can measure RTT=0; zero is not a sentinel.
-        self._rtt_initialized = False
 
         self.segment_state: dict[int, SegmentState] = {}
         # Retain the latest physical attempt for inspection; logical state above
         # is authoritative and is never reconstructed from mutable packets.
         self.sent_packets: dict[int, Packet] = {}
+
+    @property
+    def smoothed_rtt(self) -> float:
+        return seconds(self._srtt_ns or 0)
+
+    @property
+    def rtt_var(self) -> float:
+        return seconds(self._rtt_var_ns)
 
     @property
     def timer(self) -> Timer | None:
@@ -200,7 +235,7 @@ class TCPPacketGenerator(_Sender):
 
     def _build_packet(self, state: SegmentState) -> Packet:
         """Emit fresh attempt metadata, retaining the original latency clock."""
-        return Packet(
+        packet = Packet(
             state.first_tx_time,
             state.size,
             state.seq,
@@ -208,10 +243,12 @@ class TCPPacketGenerator(_Sender):
             dst=self.flow.dst,
             flow_id=self.flow.fid,
         )
+        packet.sent_time = state.last_tx_time
+        return packet
 
-    def _send_new_packet(self, packet_size: int) -> Packet:
+    def _send_new_packet(self, packet_size: int, now: int) -> None:
         """Register the whole send transition before synchronous downstream put."""
-        state = SegmentState(self.next_seq, packet_size, self.env.now, self.env.now)
+        state = SegmentState(self.next_seq, packet_size, now, now)
         packet = self._build_packet(state)
         self.segment_state[state.seq] = state
         self.sent_packets[state.seq] = packet
@@ -225,13 +262,12 @@ class TCPPacketGenerator(_Sender):
                 f"bytes={state.size} at {self.env.now:.4f}."
             )
         self.out.put(packet)
-        return packet
 
     def _retransmit(self, seq: int) -> None:
         """Record an attempt before forwarding, even if forwarding ACKs inline."""
         state = self.segment_state[seq]
         state.retransmit_count += 1
-        state.last_tx_time = self.env.now
+        state.last_tx_ns = to_ns(self.env.now)
         packet = self._build_packet(state)
         self.sent_packets[state.seq] = packet
         if self.debug:
@@ -283,7 +319,7 @@ class TCPPacketGenerator(_Sender):
             if credit < required:
                 return
             amount = min(segment, self.send_buffer - self.next_seq, credit)
-            self._send_new_packet(amount)
+            self._send_new_packet(amount, now)
 
     def timeout_callback(self, packet_id: int = 0) -> None:
         """Retransmit only the oldest outstanding range and double the RTO."""
@@ -298,27 +334,9 @@ class TCPPacketGenerator(_Sender):
         self.in_fast_recovery = False
         # Backoff belongs to the connection, including its next new-data timer.
         # Match Days's 60-second maximum (permitted by RFC 6298 §2.5).
-        self.rto = min(60.0, self.rto * 2)
+        self.rto_ns = min(60 * NS_PER_SECOND, self.rto_ns * 2)
         self._restart_timer()
         self._send(retry=True, fill=False)
-
-    def _update_rtt(self, sample: float) -> None:
-        """RFC 6298 estimator: update variance using the previous SRTT."""
-        if not self._rtt_initialized:
-            self.smoothed_rtt = sample
-            self.rtt_var = sample / 2
-            self._rtt_initialized = True
-        else:
-            self.rtt_var = 0.75 * self.rtt_var + 0.25 * abs(
-                self.smoothed_rtt - sample
-            )
-            self.smoothed_rtt = 0.875 * self.smoothed_rtt + 0.125 * sample
-        # Days uses a 1 ms estimator granularity. This lower bound on variation
-        # does not quantize the simulator clock or floating-point RTT samples.
-        self.rto = min(
-            60.0, max(1.0, self.smoothed_rtt + max(0.001, 4 * self.rtt_var))
-        )
-        self.last_rtt_sample = sample
 
     def put(self, ack: Packet) -> None:
         """Accept only this flow's cumulative ACKs within transmitted bytes."""
@@ -352,16 +370,17 @@ class TCPPacketGenerator(_Sender):
 
         previous_ack = self.last_ack
         first = self.segment_state[previous_ack]
-        # Without timestamps, only an ACK for exactly one complete, never-resent
-        # segment has an unambiguous sample. Do not trust echoed packet.time.
+        # TCPSink echoes even a retry or a packet that closes several gaps.
+        # For hand-built ACKs with no echo, retain Karn's unambiguous samples.
+        sent = ack.sent_time
+        if (sent is None and sequence == previous_ack + first.size
+                and first.retransmit_count == 0 and first.rtt_eligible):
+            sent = first.first_tx_time
         sample = None
-        if (
-            sequence == previous_ack + first.size
-            and first.retransmit_count == 0
-            and first.rtt_eligible
-        ):
-            sample = self.env.now - first.first_tx_time
-            self._update_rtt(sample)
+        if sent is not None:
+            elapsed = max(1, to_ns(self.env.now) - to_ns(sent))
+            self._update_rtt(elapsed)
+            self.last_rtt_sample = sample = seconds(elapsed)
         self._before_control()
         self.last_ack = sequence
         self.dupack = 0
@@ -398,10 +417,8 @@ class TCPPacketGenerator(_Sender):
                 # The exit ACK does not also grow the congestion window.
         else:
             rtt = self.smoothed_rtt if sample is None else sample
-            # Built-in loss controllers need the exact frontier advance, even
-            # for short or cumulative ACKs. The bridge carries only a fresh
-            # Karn sample (None if ambiguous); old custom callbacks keep their
-            # two-argument interface and historical estimator-value fallback.
+            # Old controllers accept two arguments and expect the current
+            # estimate when a caller supplies a timestamp-free ambiguous ACK.
             hook = getattr(self.congestion_control, "ack_received_bytes", None)
             if hook is None:
                 self.congestion_control.ack_received(rtt, self.env.now)
