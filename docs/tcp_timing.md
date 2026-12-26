@@ -8,7 +8,7 @@ TCP timestamps, SACK, receive-window limits, and delayed ACKs.
 Sequences, data sizes, congestion windows, and in-flight counts are bytes. TCP
 segments contain whole bytes and follow the controller's positive integer `mss`
 (512 if omitted). A finite flow's final segment contains exactly the remaining
-bytes. Fractional congestion-window credit allows only its whole-byte prefix.
+bytes. CUBIC waits for a whole segment or that tail. Reno may use fewer bytes.
 Generic packet/link sizes can still be floats; TCP's byte-stream rules are stricter.
 
 ## Receiver and delivery accounting
@@ -28,8 +28,8 @@ delivers 123 application bytes. Delivery counting is independent of optional
 arrival/wait sample recording.
 
 Every physical data arrival generates an immediate 40-byte cumulative ACK,
-including duplicate and out-of-order data. ACK flow IDs equal the data flow ID
-plus 10000. Both senders accept only their own flow's ACKs within the transmitted
+including duplicate and out-of-order data. Hosted ACKs keep the data flow ID.
+Standalone ACKs add 10000. Senders accept their own ACKs within the transmitted
 byte range; stale, unrelated, noninteger, and future ACKs cannot release credit.
 The receiver echoes BBR's delivery-rate fields without owning RTT/RTO estimation.
 
@@ -58,12 +58,12 @@ flow stops it. Timeout retransmits only that oldest range and doubles the RTO.
 Three duplicate ACKs enter fast recovery and retransmit the first hole. A partial
 recovery ACK retransmits the next hole while retaining the recovery frontier;
 the connection exits recovery when the ACK covers the bytes outstanding at entry.
-Partial-recovery retransmissions yield one zero-time SimPy turn so immediate
-ACK paths cannot grow the Python call stack with every missing segment. Before
-forwarding, the sender checks that the requested range is still missing and has
-not been superseded by another attempt.
+After a timeout, each advancing ACK below the recovery point also retries the
+next hole. The guarded send loop finishes the current put before retrying and
+checks that the requested range is still missing.
 
-Both senders conservatively apply Karn's rule: only an ACK for exactly one
+TCP samples the echoed attempt time in `sent_time`, with a one-nanosecond floor.
+For BBR and for TCP without an echo, Karn's rule applies. Only an ACK for one
 complete, never-retransmitted, never-partially-ACKed outstanding segment supplies
 an RTT sample. An ACK spanning multiple segments is ambiguous even when its
 echoed timestamp looks plausible. Ambiguous ACKs retain the current backed-off
@@ -77,11 +77,8 @@ positive `rtt_estimate`, clamped to the same range; its `granularity` parameter
 supplies `G`, defaulting to 0.001 seconds. Backoff also caps at 60 seconds.
 The granularity limits the estimator's uncertainty term, not SimPy's clock.
 
-These timer bounds align with the pinned Days CPU model
-`9ff20eac16dcdf752510b05cbcf526684dc05146`. Days echoes attempt timing and can
-learn an RTT where ns.py's conservative sampling declines an ambiguous ACK.
-That is an intentional measurement difference, not a claim of matching RTT
-traces. Current Days CPU has no BBR controller; its TCP transport rules provide
+TCP's attempt sampling and integer averages follow Days `fa99eb32`.
+Days has no BBR controller. Its TCP transport rules provide
 shared reference points, while BBR's pacing and delivery-rate model need their
 own tests. The [educational BBR model](bbr.md) documents its delivery sampling,
 round tracking, pacing, probe timing, and deliberate production omissions.
