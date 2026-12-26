@@ -9,7 +9,9 @@ import pytest
 
 from ns.collectives import (
     Message,
+    all_to_all,
     double_tree_all_reduce,
+    expert_all_to_all,
     halving_doubling_all_reduce,
     hierarchical_all_reduce,
     nvls_all_reduce,
@@ -17,6 +19,7 @@ from ns.collectives import (
     ring_all_reduce,
     ring_broadcast,
     ring_reduce_scatter,
+    send_recv,
 )
 
 
@@ -210,6 +213,72 @@ def test_nvls(ranks: int, head: int, size: int) -> None:
     for m in down:
         assert m.src == head
         assert set(m.after) == {u.id for u in up}
+
+
+def test_send_recv() -> None:
+    messages = send_recv(2, 9)
+    assert messages == [Message(0, 0, 1, 9, ())]
+    assert execute(messages, 2, 9, seed=0) == [[{0}] * 9] * 2
+    assert send_recv(2, 0) == []
+    with pytest.raises(ValueError, match="two ranks"):
+        send_recv(3, 9)
+
+
+def check_dispatch(messages: list[Message], rows: list[list[int]]) -> None:
+    """Row i lists the bytes from i to each destination, including local data."""
+    assert [m.id for m in messages] == list(range(len(messages)))
+    assert all(not m.after and not m.reduce for m in messages)
+    received = {(m.dst, m.src): (m.offset, m.size) for m in messages}
+    assert len(received) == len(messages)
+    for src, row in enumerate(rows):
+        sent = [m for m in messages if m.src == src]
+        assert sum(m.size for m in sent) == sum(row) - row[src]
+        for dst, count in enumerate(row):
+            if dst != src and count:
+                assert received.pop((dst, src)) == (sum(row[:dst]), count)
+    assert not received
+
+
+@pytest.mark.parametrize("ranks", [1, 2, 4, 5])
+@pytest.mark.parametrize("size", [0, 1, 3, 20, 23])
+def test_all_to_all(ranks: int, size: int) -> None:
+    messages = all_to_all(ranks, size)
+    width, extra = divmod(size, ranks)
+    row = [width] * (ranks - 1) + [width + extra]
+    check_dispatch(messages, [row] * ranks)
+    assert len(messages) == (ranks - 1) * sum(n > 0 for n in row)
+    assert sum(m.size for m in messages) == (ranks - 1) * size
+
+
+def test_seeded_expert_routes() -> None:
+    # Two tokens, two distinct experts each. The first of four copies has 5 bytes.
+    # With seed 7, rank 0 selects (2, 0) and (3, 2), so rank 2 gets 9 bytes.
+    messages = expert_all_to_all(4, 17, seed=7, tokens=2, experts_per_rank=1)
+    check_dispatch(messages, [[4, 0, 9, 4], [9, 4, 0, 4], [9, 4, 4, 0], [9, 4, 0, 4]])
+    assert messages == expert_all_to_all(4, 17, seed=7, tokens=2, experts_per_rank=1)
+    assert messages != expert_all_to_all(4, 17, seed=10, tokens=2, experts_per_rank=1)
+
+
+def test_expert_copies_coalesce_by_destination() -> None:
+    # Selecting all six experts gives each rank two copies for every token.
+    messages = expert_all_to_all(3, 60, seed=7, tokens=2, topk=6)
+    check_dispatch(messages, [[20, 20, 20]] * 3)
+    assert expert_all_to_all(1, 5, seed=7) == []
+    assert expert_all_to_all(4, 0, seed=7) == []
+    tiny = expert_all_to_all(4, 1, seed=7, tokens=2, experts_per_rank=1)
+    assert {(m.src, m.dst, m.size) for m in tiny} == {
+        (0, 2, 1), (1, 0, 1), (2, 0, 1), (3, 0, 1)
+    }
+
+
+def test_invalid_expert_routing() -> None:
+    with pytest.raises(ValueError, match="tokens"):
+        expert_all_to_all(4, 32, seed=7, tokens=0)
+    with pytest.raises(ValueError, match="experts_per_rank"):
+        expert_all_to_all(4, 32, seed=7, experts_per_rank=0)
+    for topk in (0, 9):
+        with pytest.raises(ValueError, match="topk"):
+            expert_all_to_all(4, 32, seed=7, topk=topk)
 
 
 def test_invalid_dimensions() -> None:

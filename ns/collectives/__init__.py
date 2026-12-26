@@ -5,6 +5,7 @@ Reductions assume an associative, commutative operation. A single rank or
 an empty vector needs no traffic.
 """
 
+from .direct import all_to_all, expert_all_to_all, send_recv
 from .exchange import (
     halving_doubling_all_reduce,
     hierarchical_all_reduce,
@@ -18,7 +19,9 @@ from .tree import double_tree_all_reduce, nvls_all_reduce
 
 __all__ = [
     "Message",
+    "all_to_all",
     "double_tree_all_reduce",
+    "expert_all_to_all",
     "halving_doubling_all_reduce",
     "hierarchical_all_reduce",
     "nvls_all_reduce",
@@ -26,4 +29,5 @@ __all__ = [
     "ring_all_reduce",
     "ring_broadcast",
     "ring_reduce_scatter",
+    "send_recv",
 ]
