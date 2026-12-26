@@ -330,8 +330,7 @@ Like Days, this model of InfiniBand reliable connections uses byte offsets
 as packet sequence numbers (PSNs). A frame starting at `packet.packet_id`
 contains up to `mtu` remaining bytes. Each retry gets a fresh `uid`.
 The sender may start a frame while `next_psn - snd_una < window`, even if
-the frame crosses the window. Zero removes the limit. Days requires DCQCN
-for a rate-scaled window, so the checker rejects the `variable_window` key.
+the frame crosses the window. Zero removes the limit.
 
 Only in-order frames advance `sink.bytes_delivered`. The sink sends an ACK
 every `ack_every_packets` frames (default 1) and at the final byte. A gap
@@ -347,6 +346,23 @@ on progress, a current NACK or a timeout. Set `rto=0` for NACK-only recovery.
 Then the window must reach the first ACK, and losing the final packet or
 ACK can leave the flow incomplete. Disabling duplicate ACKs also requires
 `rto=0`, since a repeated final packet would receive no reply.
+
+### DCQCN
+
+Give each sender its own [controller](../ns/flow/dcqcn.py) with
+`cc=DCQCN(max_rate=host.rate)`. A RoCE sender uses the ECN echo on each ACK
+or NACK, even a stale reply. The final ACK freezes the controller before
+any tied timer fires. With `variable_window=True`, the sender scales a
+positive `window` by the current rate divided by the maximum rate, rounding
+down to whole bytes with a minimum of one. For unreliable delivery, pair
+[`DCQCNSource` and `DCQCNSink`](../ns/packet/dcqcn_source.py) using the same
+`host`, `mtu` and `sink` wiring. Each `pacing_interval` (default 1 µs) earns
+credit at the current rate, starting at the first tick. A tick sends at
+most one packet and carries unused credit forward. The sink answers marked
+packets with 64-byte congestion notifications spaced by at least
+`cnp_interval` seconds per flow (default zero). The source freezes its rate
+and completes `action` when it queues the last packet or reaches its last
+allowed tick. It never retries losses.
 
 ## RED, shaping, sources, and real traffic
 
