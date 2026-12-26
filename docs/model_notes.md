@@ -204,8 +204,9 @@ Remove `pfc=control` and the queue drops two packets, delivering 8,000 bytes.
 At or above `xoff` the receiver sends PAUSE. At or below `xon` it sends
 RESUME. An arrival exceeding `buffer_capacity` drops before ECN marking.
 Give three integers or three lists indexed by priority. A zero XOFF entry
-disables that priority. A `priority` function can separate PFC priority
-from scheduling class. Use the same classification along the path.
+disables that priority. By default the flow ID is the priority. A queue with
+its own `flow_classes` needs `PFC(..., priority=...)`, because the sender has to
+know which packets to hold. Use the same `pfc` object along the path.
 All receivers holding a priority must resume it before transmission.
 A paused priority also holds packets for other destinations. Other
 priorities remain eligible, even within the same scheduling class.
