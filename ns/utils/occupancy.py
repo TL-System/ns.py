@@ -2,30 +2,36 @@
 
 
 class Occupancy:
-    """Track admitted packets through service until their actual departure.
+    """Count resident packets and bytes through service.
 
-    Readers use ``packets`` and ``bytes`` directly. Admission uses ``for_arrival``
-    before adding the new packet. Match each admission with one departure of
-    the same size in bytes, in simulation time order. Times are nanoseconds.
+    For admission, departures in the arrival's nanosecond still count.
     """
 
     def __init__(self) -> None:
-        self.packets = 0
-        self.bytes = 0.0
+        self._packets = 0
+        self._bytes = 0.0
         self._last_departure: int | None = None
         self._departed_packets = 0
         self._departed_bytes = 0.0
 
+    @property
+    def packet_count(self) -> int:
+        return self._packets
+
+    @property
+    def byte_size(self) -> float:
+        return self._bytes
+
     def admit(self, size: float) -> None:
         """Count an accepted packet, including one entering service immediately."""
-        self.packets += 1
-        self.bytes += size
+        self._packets += 1
+        self._bytes += size
 
     def depart(self, size: float, now: int) -> None:
         """Release a packet, remembering only departures at this instant."""
-        self.packets -= 1
+        self._packets -= 1
         # Clear any rounding residue from fractional byte sizes on drain.
-        self.bytes = self.bytes - size if self.packets else 0.0
+        self._bytes = self._bytes - size if self._packets else 0.0
         if now == self._last_departure:
             self._departed_packets += 1
             self._departed_bytes += size
@@ -34,11 +40,12 @@ class Occupancy:
             self._departed_packets = 1
             self._departed_bytes = size
 
-    def for_arrival(self, now: int) -> tuple[int, float]:
-        """Count same-time departures as resident regardless of event order."""
+    def packets_for_arrival(self, now: int) -> int:
         if now == self._last_departure:
-            return (
-                self.packets + self._departed_packets,
-                self.bytes + self._departed_bytes,
-            )
-        return self.packets, self.bytes
+            return self._packets + self._departed_packets
+        return self._packets
+
+    def bytes_for_arrival(self, now: int) -> float:
+        if now == self._last_departure:
+            return self._bytes + self._departed_bytes
+        return self._bytes

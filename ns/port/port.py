@@ -19,7 +19,70 @@ class Transmissions(deque[tuple[int, Packet]]):
         return [packet for _, packet in self]
 
 
-class Port:
+class PortStats(Occupancy):
+    """Resident capacity and counters shared by FIFOs and scheduled outputs."""
+
+    # The scheduler owns service. Its resident counts include that packet.
+    busy = busy_packet_size = 0
+    zero_downstream_buffer = True
+
+    def __init__(
+        self, env: simpy.Environment, qlimit: int | None, element_id: int | str | None,
+        debug: bool, origin: Origin | None = None, *, out: Any = None,
+    ) -> None:
+        super().__init__()
+        self.env = env
+        self.out = out
+        self.qlimit = qlimit
+        self.limit_bytes = False
+        self.waiting_limit = self._waiting = 0
+        self.element_id = element_id
+        self.debug = debug
+        self.origin = origin or Origin()
+        self.packets_received = self.packets_dropped = 0
+        self._accepted = processed(env)
+
+    @property
+    def _packets_removed(self) -> int:
+        return self.packets_received - self.packets_dropped - self.packet_count
+
+    def put(self, packet: Packet) -> simpy.Event | None:
+        """A tap can forward a packet without returning its admission event."""
+        before = self._packets
+        event = self.out.put(packet)
+        return self._accepted if event is None and self._packets > before else event
+
+    def update(self, packet: Packet) -> None:
+        """Account for a packet removed from the retained store downstream."""
+        self.depart(packet.size, to_ns(self.env.now))
+
+    def _drop(self, depth: float, increment: float) -> bool:
+        if self.waiting_limit and self._waiting >= self.waiting_limit:
+            return True
+        return self.qlimit is not None and depth + increment > self.qlimit
+
+    def accepts(self, packet: Packet, now: int) -> bool:
+        """Check capacity before any other policy can mark or queue a packet."""
+        self.packets_received += 1
+        if self.element_id is not None:
+            packet.perhop_time[self.element_id] = self.env.now
+        packets = self.packets_for_arrival(now)
+        if self.limit_bytes:
+            full = self._drop(self.bytes_for_arrival(now), packet.size)
+        else:
+            full = self._drop(packets, 1)
+        if full:
+            self.packets_dropped += 1
+            if self.debug:
+                print(f"Packet dropped: {packet}")
+            return False
+
+        if self.debug:
+            print(f"Queue length at port: {packets} packets.")
+        return True
+
+
+class Port(PortStats):
     """A FIFO packet's departure time is known when it arrives
     (``max(now, end of the previous service) + size / rate``).
 
@@ -48,38 +111,17 @@ class Port:
         origin: Origin | None = None,
         waiting_limit: int | None = None,
     ) -> None:
-        self.env = env
+        super().__init__(env, qlimit, element_id, debug, origin)
         self.rate = rate
-        self.out: Any = None
-        self.qlimit = qlimit
         self.limit_bytes = limit_bytes
         self.zero_downstream_buffer = zero_downstream_buffer
-        self.element_id = element_id
-        self.debug = debug
-        self.origin = origin or Origin()
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
         if self.waiting_limit < 0:
             raise ValueError("waiting_limit must be nonnegative.")
-        self.packets_received = self.packets_dropped = 0
-        self._occupancy = Occupancy()
-        self._accepted = processed(env)
         self._instant: int | None = None
-        self._waiting = 0
         self._queue = Transmissions()
         self._retained = RetainedStore() if zero_downstream_buffer else None
         self.store = self._retained if self._retained is not None else self._queue
-
-    @property
-    def byte_size(self) -> float:
-        return self._occupancy.bytes
-
-    @property
-    def packet_count(self) -> int:
-        return self._occupancy.packets
-
-    @property
-    def _packets_removed(self) -> int:
-        return self.packets_received - self.packets_dropped - self.packet_count
 
     @property
     def busy(self) -> int:
@@ -89,10 +131,6 @@ class Port:
     def busy_packet_size(self) -> float:
         return self._queue[0][1].size if self.busy else 0
 
-    def update(self, packet: Packet) -> None:
-        """Account for a packet removed from the retained store downstream."""
-        self._occupancy.depart(packet.size, to_ns(self.env.now))
-
     def _count_waiting(self, now: int) -> None:
         # At the first event of a new instant, only the head started earlier.
         # Every admission then counts through this instant, even a zero-time one.
@@ -100,32 +138,14 @@ class Port:
             self._instant = now
             self._waiting = max(0, len(self._queue) - 1)
 
-    def _drop(self, depth: float, increment: float) -> bool:
-        return (
-            self.qlimit is not None and depth + increment > self.qlimit
-            or self.waiting_limit > 0 and self._waiting >= self.waiting_limit
-        )
-
     def put(self, packet: Packet) -> simpy.Event | None:
         """Admit and schedule one departure, or return None on a drop."""
-        self.packets_received += 1
         now = to_ns(self.env.now)
-        if self.element_id is not None:
-            packet.perhop_time[self.element_id] = self.env.now
-
         if self.waiting_limit:
             self._count_waiting(now)
-        packets, size = self._occupancy.for_arrival(now)
-        depth, increment = (size, packet.size) if self.limit_bytes else (packets, 1)
-        if self._drop(depth, increment):
-            self.packets_dropped += 1
-            if self.debug:
-                print(f"Packet dropped: {packet}")
+        if not self.accepts(packet, now):
             return None
-
-        if self.debug:
-            print(f"Queue length at port: {packets} packets.")
-        self._occupancy.admit(packet.size)
+        self.admit(packet.size)
         if self._retained is not None:
             self._retained.put(packet)
         if self.waiting_limit:
@@ -137,19 +157,18 @@ class Port:
             self._queue.append((end, packet))
             call_at(self.env, end, self._deliver, end, key=self.origin.draw())
         else:
-            self._forward(packet, now)
+            self._deliver(now, packet)
         return self._accepted
 
-    def _deliver(self, now: int) -> None:
-        if self.waiting_limit:
-            self._count_waiting(now)
-        _, packet = self._queue.popleft()
-        self._forward(packet, now)
-
-    def _forward(self, packet: Packet, now: int) -> None:
+    def _deliver(self, now: int, packet: Packet | None = None) -> None:
+        """A rate-zero port delivers inline. Timed deliveries take the FIFO head."""
+        if packet is None:
+            if self.waiting_limit:
+                self._count_waiting(now)
+            _, packet = self._queue.popleft()
         # Finish local service before out.put() can re-enter this port.
         if self._retained is not None:
             self.out.put(packet, upstream_update=self.update, upstream_store=self.store)
         else:
-            self._occupancy.depart(packet.size, now)
+            self.depart(packet.size, now)
             self.out.put(packet)

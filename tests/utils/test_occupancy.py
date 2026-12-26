@@ -20,7 +20,9 @@ def test_arrival_sees_a_full_buffer_in_either_order(delivery_first: bool) -> Non
         occupancy.depart(size, to_ns(env.now))
 
     def arrive(_: None) -> None:
-        seen.append(occupancy.for_arrival(to_ns(env.now)))
+        now = to_ns(env.now)
+        packets = occupancy.packets_for_arrival(now)
+        seen.append((packets, occupancy.bytes_for_arrival(now)))
 
     if delivery_first:
         call_at(env, 1, deliver, 500)
@@ -30,8 +32,10 @@ def test_arrival_sees_a_full_buffer_in_either_order(delivery_first: bool) -> Non
         call_at(env, 1, deliver, 500)
     env.run()
     assert seen == [(1, 500)]
-    assert (occupancy.packets, occupancy.bytes) == (0, 0)
-    assert occupancy.for_arrival(to_ns(env.now) + 1) == (0, 0)
+    assert (occupancy.packet_count, occupancy.byte_size) == (0, 0)
+    later = to_ns(env.now) + 1
+    assert occupancy.packets_for_arrival(later) == 0
+    assert occupancy.bytes_for_arrival(later) == 0
 
 
 def test_tied_admissions_and_departures_match_a_list_of_packets() -> None:
@@ -51,8 +55,10 @@ def test_tied_admissions_and_departures_match_a_list_of_packets() -> None:
             resident.append(size)
             occupancy.admit(size)
         visible = resident + [size for time, size in departures if time == now]
-        assert occupancy.for_arrival(now) == (len(visible), sum(visible))
-        assert (occupancy.packets, occupancy.bytes) == (len(resident), sum(resident))
+        assert occupancy.packets_for_arrival(now) == len(visible)
+        assert occupancy.bytes_for_arrival(now) == sum(visible)
+        assert occupancy.packet_count == len(resident)
+        assert occupancy.byte_size == sum(resident)
 
 
 def test_fractional_packet_sizes_leave_zero_bytes_when_drained() -> None:
@@ -61,5 +67,6 @@ def test_fractional_packet_sizes_leave_zero_bytes_when_drained() -> None:
     occupancy.admit(0.2)
     occupancy.depart(0.1, 1)
     occupancy.depart(0.2, 2)
-    assert (occupancy.packets, occupancy.bytes) == (0, 0)
-    assert occupancy.for_arrival(2) == (1, 0.2)
+    assert (occupancy.packet_count, occupancy.byte_size) == (0, 0)
+    assert occupancy.packets_for_arrival(2) == 1
+    assert occupancy.bytes_for_arrival(2) == 0.2
