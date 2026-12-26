@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 import simpy
 
+from ns.demux.fib_demux import FIBDemux
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.port.monitor import PortMonitor
@@ -29,6 +30,28 @@ def test_simple_switch_maintains_the_one_event_default() -> None:
     switch.put(Packet(0, 100, 1))
     env.step()
     assert sink.bytes_received == {0: 100}
+
+
+@pytest.mark.parametrize("kind", ["FIFO", "DRR"])
+def test_switch_override_forwards_to_the_current_demux(kind: str) -> None:
+    class EvenFIFO(SimplePacketSwitch):
+        def put(self, packet: Packet) -> Any:
+            return None if packet.packet_id % 2 else super().put(packet)
+
+    class EvenDRR(FairPacketSwitch):
+        def put(self, packet: Packet) -> Any:
+            return None if packet.packet_id % 2 else super().put(packet)
+
+    env = simpy.Environment()
+    switch = (
+        EvenFIFO(env, 1, 8e9, 2) if kind == "FIFO"
+        else EvenDRR(env, 1, 8e9, 2, [1], "DRR")
+    )
+    sink = PacketSink(env)
+    switch.demux = FIBDemux(ends={0: sink})
+    assert switch.put(Packet(0, 10, 0)) is not None
+    assert switch.put(Packet(0, 20, 1)) is None
+    assert sink.bytes_received == {0: 10}
 
 
 @pytest.mark.parametrize("return_event", [True, False])

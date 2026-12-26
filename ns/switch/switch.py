@@ -1,8 +1,11 @@
 """Packet switches with bounded FIFO or scheduled egress queues."""
 
+from typing import Any
+
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
+from ns.packet.packet import Packet
 from ns.port.port import Port, PortStats
 from ns.scheduler.base import Classifier, by_flow
 from ns.scheduler.ecn import ECNRamp
@@ -58,4 +61,7 @@ class SimplePacketSwitch:
             self.ports.append(output)
             self.egress_ports.append(buffer)
         self.demux = FIBDemux(outs=self.ports)
-        self.put = self.demux.put
+
+    def put(self, packet: Packet) -> Any:
+        """Route through the current demux and return the admission result."""
+        return self.demux.put(packet)
