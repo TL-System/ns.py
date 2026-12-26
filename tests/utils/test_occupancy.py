@@ -1,13 +1,12 @@
 """Admission counts same-instant departures, even after delivery has run."""
 
-import math
 from random import Random
 
 import pytest
 import simpy
 
 from ns.utils.occupancy import Occupancy
-from ns.utils.schedule import call_at
+from ns.utils.schedule import call_at, to_ns
 
 
 @pytest.mark.parametrize("delivery_first", [False, True])
@@ -18,10 +17,10 @@ def test_arrival_sees_a_full_buffer_in_either_order(delivery_first: bool) -> Non
     seen: list[tuple[int, float]] = []
 
     def deliver(size: float) -> None:
-        occupancy.depart(size, env.now)
+        occupancy.depart(size, to_ns(env.now))
 
     def arrive(_: None) -> None:
-        seen.append(occupancy.for_arrival(env.now))
+        seen.append(occupancy.for_arrival(to_ns(env.now)))
 
     if delivery_first:
         call_at(env, 1, deliver, 500)
@@ -32,7 +31,7 @@ def test_arrival_sees_a_full_buffer_in_either_order(delivery_first: bool) -> Non
     env.run()
     assert seen == [(1, 500)]
     assert (occupancy.packets, occupancy.bytes) == (0, 0)
-    assert occupancy.for_arrival(math.nextafter(env.now, math.inf)) == (0, 0)
+    assert occupancy.for_arrival(to_ns(env.now) + 1) == (0, 0)
 
 
 def test_tied_admissions_and_departures_match_a_list_of_packets() -> None:

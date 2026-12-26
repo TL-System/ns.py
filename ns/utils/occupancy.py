@@ -6,13 +6,13 @@ class Occupancy:
 
     Readers use ``packets`` and ``bytes`` directly. Admission uses ``for_arrival``
     before adding the new packet. Match each admission with one departure of
-    the same size in bytes, in simulation time order.
+    the same size in bytes, in simulation time order. Times are nanoseconds.
     """
 
     def __init__(self) -> None:
         self.packets = 0
         self.bytes = 0.0
-        self._last_departure: float | None = None
+        self._last_departure: int | None = None
         self._departed_packets = 0
         self._departed_bytes = 0.0
 
@@ -21,7 +21,7 @@ class Occupancy:
         self.packets += 1
         self.bytes += size
 
-    def depart(self, size: float, now: float) -> None:
+    def depart(self, size: float, now: int) -> None:
         """Release a packet, remembering only departures at this instant."""
         self.packets -= 1
         # Clear any rounding residue from fractional byte sizes on drain.
@@ -34,7 +34,7 @@ class Occupancy:
             self._departed_packets = 1
             self._departed_bytes = size
 
-    def for_arrival(self, now: float) -> tuple[int, float]:
+    def for_arrival(self, now: int) -> tuple[int, float]:
         """Count same-time departures as resident regardless of event order."""
         if now == self._last_departure:
             return (
