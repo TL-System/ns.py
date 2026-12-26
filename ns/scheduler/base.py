@@ -72,6 +72,14 @@ class Scheduler:
     Waiting counters exclude both local service and downstream retention.
     """
 
+    # Keep the added link state out of the ordinary attribute dictionary.
+    # Large dictionaries slow even plain DRR. Users can still add attributes.
+    __slots__ = (
+        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "pfc",
+        "_paused", "_priorities", "_monitors", "credit", "available_credits",
+        "_returns", "__dict__", "__weakref__",
+    )
+
     def __init__(
         self, env: simpy.Environment, rate: float, flow_classes: Classifier,
         zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
