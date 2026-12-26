@@ -235,7 +235,7 @@ class Scheduler:
             self._enqueue(packet, class_id, now)
             self._waiting.packets += 1
             return True
-        if limit and self._waiting.for_arrival(now)[0] >= limit:
+        if limit and self._waiting.packets_for_arrival(now) >= limit:
             return False
         monitor = None
         priority = class_id
@@ -253,7 +253,7 @@ class Scheduler:
         if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         if self.ecn is not None:
-            depth = self._waiting.for_arrival(now)[1] + packet.size
+            depth = self._waiting.bytes_for_arrival(now) + packet.size
             if depth > self.ecn.capacity:
                 return False
         # Class validation must precede any marking or PAUSE side effects.

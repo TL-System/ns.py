@@ -34,11 +34,16 @@ class Occupancy:
             self._departed_packets = 1
             self._departed_bytes = size
 
+    def packets_for_arrival(self, now: int) -> int:
+        if now == self._last_departure:
+            return self.packets + self._departed_packets
+        return self.packets
+
+    def bytes_for_arrival(self, now: int) -> float:
+        if now == self._last_departure:
+            return self.bytes + self._departed_bytes
+        return self.bytes
+
     def for_arrival(self, now: int) -> tuple[int, float]:
         """Count same-time departures as resident regardless of event order."""
-        if now == self._last_departure:
-            return (
-                self.packets + self._departed_packets,
-                self.bytes + self._departed_bytes,
-            )
-        return self.packets, self.bytes
+        return self.packets_for_arrival(now), self.bytes_for_arrival(now)

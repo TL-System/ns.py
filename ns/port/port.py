@@ -61,19 +61,21 @@ class PortStats(Occupancy):
         self.depart(packet.size, to_ns(self.env.now))
 
     def _drop(self, depth: float, increment: float) -> bool:
-        return (
-            self.qlimit is not None and depth + increment > self.qlimit
-            or self.waiting_limit > 0 and self._waiting >= self.waiting_limit
-        )
+        if self.waiting_limit and self._waiting >= self.waiting_limit:
+            return True
+        return self.qlimit is not None and depth + increment > self.qlimit
 
     def accepts(self, packet: Packet, now: int) -> bool:
         """Check capacity before any other policy can mark or queue a packet."""
         self.packets_received += 1
         if self.element_id is not None:
             packet.perhop_time[self.element_id] = self.env.now
-        packets, size = self.for_arrival(now)
-        depth, increment = (size, packet.size) if self.limit_bytes else (packets, 1)
-        if self._drop(depth, increment):
+        packets = self.packets_for_arrival(now)
+        if self.limit_bytes:
+            full = self._drop(self.bytes_for_arrival(now), packet.size)
+        else:
+            full = self._drop(packets, 1)
+        if full:
             self.packets_dropped += 1
             if self.debug:
                 print(f"Packet dropped: {packet}")
