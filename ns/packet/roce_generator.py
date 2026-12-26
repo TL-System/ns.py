@@ -9,7 +9,9 @@ from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import RoCESink
-from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
+from ns.utils.schedule import (
+    TIMER, ScheduledEvent, call_at, seconds, serialization_ns, to_ns,
+)
 from ns.utils.timer import Timer
 
 
@@ -66,6 +68,8 @@ class RoCEPacketGenerator:
         self.rto_ns = to_ns(rto)
         self.window, self.variable_window = window, variable_window
         if sink is not None:
+            if not isinstance(sink, RoCESink):
+                raise ValueError("Go-back-N needs a RoCESink at the other end.")
             if sink.size != flow.size:
                 raise ValueError("Both ends must agree on the flow size.")
             if rto and not sink.duplicate_ack:
@@ -82,7 +86,6 @@ class RoCEPacketGenerator:
         self.retransmissions = self.timeouts = 0
         self.timer: Timer | None = None
         self.waiting = False
-        self._tick_pending = True
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
         self.place = host.tx.register(self)
@@ -90,7 +93,9 @@ class RoCEPacketGenerator:
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
         host.next_packet_id()  # Days reserves one ID for the pacing timer token.
-        call_at(env, start, self._tick, start, TIMER, host.origin.draw())
+        self._tick_event: ScheduledEvent | None = call_at(
+            env, start, self._tick, start, TIMER, host.origin.draw()
+        )
 
     @property
     def frame_bytes(self) -> int:
@@ -138,7 +143,7 @@ class RoCEPacketGenerator:
             window and self.next_psn - self.snd_una >= window
         ):
             waiting = False
-        elif self._tick_pending or (self.waiting and end_ns is None):
+        elif self._tick_event is not None or (self.waiting and end_ns is None):
             return
         else:
             turn = self._last_frame_ns
@@ -147,8 +152,9 @@ class RoCEPacketGenerator:
                 turn += serialization_ns(self.mtu, self.rate)
             waiting = turn <= (now if end_ns is None else end_ns)
             if not waiting:
-                self._tick_pending = True
-                call_at(self.env, turn, self._tick, turn, TIMER, self.host.origin.draw())
+                self._tick_event = call_at(
+                    self.env, turn, self._tick, turn, TIMER, self.host.origin.draw()
+                )
 
         # At line rate the sender can keep its place across consecutive frames.
         if waiting != self.waiting:
@@ -157,7 +163,7 @@ class RoCEPacketGenerator:
 
     def _tick(self, now: int) -> None:
         """Recheck the rate when the tick fires, after same-time arrivals."""
-        self._tick_pending = False
+        self._tick_event = None
         if self.snd_una == self.size:
             return
         self._decide(now)
@@ -175,11 +181,11 @@ class RoCEPacketGenerator:
         packet.sent_time = self.env.now
         packet.ect = True
         first_outstanding = self.snd_una == self.bytes_emitted
-        self.next_psn += size
         if psn < self.bytes_emitted:
             self.retransmissions += 1
+            self._retry_sent(psn, size)
         else:
-            self.bytes_emitted = self.next_psn
+            self.next_psn = self.bytes_emitted = psn + size
         self._last_frame_ns = to_ns(self.env.now)
         self._decide(self._last_frame_ns, end_ns=end_ns)
         if first_outstanding:
@@ -187,6 +193,10 @@ class RoCEPacketGenerator:
         if self.on_frame is not None:
             self.on_frame(packet)
         return packet
+
+    def _retry_sent(self, psn: int, size: int) -> None:
+        """Go-back-N replays the entire suffix in order."""
+        self.next_psn = psn + size
 
     def _restart(self) -> None:
         """Time the oldest outstanding byte, even while a replay waits."""
@@ -212,6 +222,8 @@ class RoCEPacketGenerator:
 
     def put(self, packet: Packet) -> None:
         """Advance cumulatively. A NACK at the frontier also requests replay."""
+        if packet.kind in ("roce_selective_ack", "roce_selective_nack"):
+            raise ValueError("Go-back-N cannot use selective RoCE feedback.")
         ack = packet.ack
         if ack is None or ack > self.bytes_emitted:
             raise ValueError("RoCE feedback must acknowledge sent bytes.")
