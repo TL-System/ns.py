@@ -407,11 +407,12 @@ caps throughput at `8 * mtu / pacing_interval` bits/s. The source never
 retries losses. It freezes its rate and completes `action` when it queues
 the last packet or reaches its last allowed tick.
 
-The defaults follow Days. Compared with Zhu et al. (SIGCOMM 2015), the
-rate increase timer is 900 µs versus 55 µs, and fast recovery lasts one
-stage versus five. By default `DCQCNSink` sends a CNP for every marked
-packet. Set `cnp_interval=50e-6` for the paper's limit of one per 50 µs
-per flow.
+The [Days comparison](exact.md) passes the scenario's pacing interval
+explicitly, using 1 µs if the scenario omits it. The controller defaults
+match Days, with a 900 µs rate increase timer and one fast-recovery stage.
+Zhu et al. (SIGCOMM 2015) use 55 µs and five stages. `DCQCNSink` defaults
+to a CNP for every marked packet. Set `cnp_interval=50e-6` for the
+paper's limit of one per 50 µs per flow.
 
 A RoCE sender uses ECN echoes on ACKs and NACKs in place of CNPs, even
 on stale replies. The final ACK freezes the controller before any tied
