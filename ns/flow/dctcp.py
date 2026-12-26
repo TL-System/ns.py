@@ -2,11 +2,13 @@
 
 Days echoes the mark of each arriving packet and cuts once when a marked
 observation window closes. Reno controls loss recovery, including the ACK
-that passes the recovery point. Windows and alpha use floats. The transport
-owns ECN negotiation, ACK generation, retransmissions and timers.
+that passes the recovery point. Days uses the integer estimator of §4.2
+with a scale of 65536. The transport owns ACK generation and timers.
 """
 
-from ns.flow.cc import TCPReno
+from ns.flow.cc import LossEvent, TCPReno
+
+DCTCP_SCALE = 1 << 16
 
 
 class DCTCP(TCPReno):
@@ -16,8 +18,6 @@ class DCTCP(TCPReno):
     Call ``on_ack`` for every ACK and ``on_timeout`` on expiry. The inherited
     legacy ACK callbacks alone provide plain Reno growth without ECN.
     """
-
-    gain = 1 / 16
 
     def __init__(
         self,
@@ -29,13 +29,18 @@ class DCTCP(TCPReno):
         if cwnd is None:
             cwnd = 2 * mss
         super().__init__(mss, cwnd, ssthresh, debug)
-        self.alpha = 1.0
+        self.alpha_q16 = DCTCP_SCALE
         self.window_end = 0
         self.bytes_acked = self.bytes_marked = 0
         self._last_ack = 0
         self.duplicate_acks = 0
         self.in_fast_recovery = False
         self.recovery_high_sequence = 0
+
+    @property
+    def alpha(self) -> float:
+        """Estimated fraction of marked bytes."""
+        return self.alpha_q16 / DCTCP_SCALE
 
     def _observe(self, advance: int, ack: int, next_seq: int, ece: bool) -> bool:
         """Return whether this ACK closes a window containing marked bytes."""
@@ -46,14 +51,17 @@ class DCTCP(TCPReno):
             return False
 
         # The ACK that passes the boundary belongs wholly to the old window.
-        fraction = self.bytes_marked / self.bytes_acked
-        self.alpha += self.gain * (fraction - self.alpha)
+        marked = self.bytes_marked
+        fraction = DCTCP_SCALE * marked // self.bytes_acked
+        # Gain 1/16. Flush values too small to decay, then floor each term.
+        base = self.alpha_q16 if self.alpha_q16 >= 16 else 0
+        self.alpha_q16 = min(DCTCP_SCALE, base - base // 16 + fraction // 16)
         self.window_end = next_seq
         self.bytes_acked = self.bytes_marked = 0
-        return fraction > 0
+        return marked != 0
 
-    def on_ack(self, now: float, ack: int, next_seq: int, ece: bool) -> bool:
-        """Process a cumulative ACK before sending more data at ``now`` seconds.
+    def on_ack(self, now: int, ack: int, next_seq: int, ece: bool) -> bool:
+        """Process a cumulative ACK before sending more data at ``now`` ns.
 
         Pass SND.NXT as ``next_seq``. True requests retransmission of the
         first unacknowledged range, on entry to recovery or a partial ACK.
@@ -76,7 +84,8 @@ class DCTCP(TCPReno):
                 self.dupack_over()
                 self.in_fast_recovery = False
         elif marked_window and not high:
-            self.cwnd = max(self.mss, self.cwnd * (1 - self.alpha / 2))
+            factor = 2 * DCTCP_SCALE - self.alpha_q16
+            self.cwnd = max(self.mss, self.cwnd * factor // (2 * DCTCP_SCALE))
             self.ssthresh = self.cwnd
             self.ca_credit = 0
         elif high or not ece:
@@ -87,7 +96,7 @@ class DCTCP(TCPReno):
             self.recovery_high_sequence = 0
         return ack < high
 
-    def _duplicate(self, now: float, next_seq: int) -> bool:
+    def _duplicate(self, now: int, next_seq: int) -> bool:
         self.duplicate_acks += 1
         if self.in_fast_recovery:
             self.more_dupacks_received()
@@ -106,7 +115,11 @@ class DCTCP(TCPReno):
             debit -= self.mss
         self.cwnd = max(self.mss, self.cwnd - debit)
 
-    def on_timeout(self, now: float, next_seq: int) -> None:
+    def _ssthresh_after_loss(self, flight_size: float, event: LossEvent) -> int:
+        """Days halves outstanding bytes with integer truncation."""
+        return max(2 * self.mss, int(flight_size) // 2)
+
+    def on_timeout(self, now: int, next_seq: int) -> None:
         """Enter Reno slow start without resetting the ECN observation."""
         self.set_before_control(now, next_seq - self._last_ack)
         self.timer_expired()
