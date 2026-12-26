@@ -13,10 +13,9 @@ use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
 
 | Quantity | Unit or meaning |
 | --- | --- |
-| Simulation clocks, arrival distributions, RTT/RTO | Seconds at the API. TCP and BBR senders schedule on whole nanoseconds. |
+| Simulation clocks, arrival distributions, RTT/RTO | Seconds at the API. TCP senders schedule on whole nanoseconds. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
 | Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
-| BBR delivery and pacing rate | Bytes/second. New-data pacing rounds `segment_bytes / pacing_rate` up to the next nanosecond. |
 | `StackDelayer.speed` | Bytes/second. |
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
@@ -257,7 +256,7 @@ deadlock. The simulator does not detect them.
 
 ## Congestion control and transport
 
-TCP and BBR send directly on a start, an application write or an ACK. An
+TCP sends directly on a start, an application write or an ACK. An
 immediate ACK can return inside `out.put()`. The sender finishes the current
 send before handling another request to transmit. A future application write
 has one wakeup, and a due write needs none. New data stops at the exclusive
@@ -295,12 +294,6 @@ that packet's mark to `ece` on its ACK, even for duplicates and out-of-order
 arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
 can cut its window once when an observation window closes. Reno and CUBIC
 ignore marks. The models omit handshakes, SACK, receive windows and delayed ACKs.
-
-[BBR](bbr.md) combines BBRv1 bandwidth and propagation-delay estimates with
-a deterministic four-phase ProbeBW cycle. It paces new data with one pending
-departure and applies Karn's rule to ambiguous RTT samples. Days has no BBR
-counterpart. The model document covers delivery sampling, packet-timed
-rounds, ProbeRTT and recovery.
 
 ## RED, shaping, sources, and real traffic
 

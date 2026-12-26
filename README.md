@@ -5,8 +5,8 @@ This discrete-event network simulator is based on [`simpy`](https://simpy.readth
 Use it to study packet timing, scheduling, queue occupancy, and congestion
 control by connecting small components through `out` and `put(packet)`. The
 models deliberately omit some production protocol mechanisms; read the
-[model notes](docs/model_notes.md) before interpreting results as TCP, WFQ, RED,
-or BBR behavior. The [test suite](tests/) groups checks by component. The
+[model notes](docs/model_notes.md) before interpreting results as TCP, WFQ or
+RED behavior. The [test suite](tests/) groups checks by component. The
 [reference fixtures](tests/reference/README.md) document comparisons with Days.
 
 ## Installation
@@ -60,8 +60,6 @@ The network components that have already been implemented include:
 * `TCPPacketGenerator`: models a cumulative-ACK TCP byte stream with configurable congestion control.
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
-
-* `BBRPacketGenerator`: models a paced TCP sender using the [educational BBR controller](docs/bbr.md).
 
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 
@@ -254,8 +252,8 @@ self.out.put(packet)
 ```
 
 Packet sizes are bytes and link rates are bits/second, so the factor of eight
-converts bytes to bits. Most clocks use seconds. BBR pacing and `StackDelayer`
-use bytes/second instead; check each component's documented units.
+converts bytes to bits. Most clocks use seconds. `StackDelayer`
+uses bytes/second instead; check each component's documented units.
 
 Each repeating process path must yield an event. An idle server should wait for
 work; repeatedly yielding zero-time events without eventual time progress can

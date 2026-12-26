@@ -97,12 +97,6 @@ class TCPSink(PacketSink):
         acknowledgment.ack = self.next_seq_expected
         acknowledgment.ece = packet.ce
         acknowledgment.sent_time = packet.sent_time
-        # BBR uses these echoed fields for its separate delivery-rate sampler.
-        acknowledgment.delivered_time = packet.delivered_time
-        acknowledgment.first_sent_time = packet.first_sent_time
-        acknowledgment.delivered = packet.delivered
-        acknowledgment.lost = packet.lost
-        acknowledgment.is_app_limited = packet.is_app_limited
 
         self.out.put(acknowledgment)
         return self._accepted
