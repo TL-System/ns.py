@@ -1,94 +1,59 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  types:
+  checks:
+    name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy: &python-matrix
+    strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.14", "3.15"]
+        python: ["3.14", "3.15"]
     steps:
-      - &checkout
-        uses: actions/checkout@v7.0.1
-
-      - &setup-uv
-        name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python }}
 
-      - &install-python
-        name: Install Python
-        run: uv python install
-
-      - &sync
-        name: Sync dependencies
+      - name: Install the locked dependencies
         run: uv sync --locked
 
       - name: Check types
-        run: uv run --locked ty check --python-version "${{ matrix.python-version }}"
+        run: uv run --locked ty check --python-version ${{ matrix.python }}
 
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy: *python-matrix
-    steps:
-      - *checkout
-      - *setup-uv
-      - *install-python
-      - *sync
-      - name: Run regression tests
+      - name: Run the tests
         run: uv run --locked pytest -q
 
-  examples:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy: *python-matrix
-    steps:
-      - *checkout
-      - *setup-uv
-      - *install-python
-      - *sync
-      - name: Run finite headless examples
+      - name: Run the examples
         run: uv run --locked python scripts/run_examples.py
 
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy: *python-matrix
-    steps:
-      - *checkout
-      - *setup-uv
-      - *install-python
-      - *sync
-      - name: Build distributions
+      - name: Build the package
         run: uv build
 
-      - name: Install and import the wheel in isolation
-        run: |
-          uv venv --python "${{ matrix.python-version }}" "$RUNNER_TEMP/ns-wheel"
-          uv pip install --python "$RUNNER_TEMP/ns-wheel/bin/python" dist/*.whl
-          "$RUNNER_TEMP/ns-wheel/bin/python" -I - <<'PY'
-          import importlib
-          import importlib.metadata
-          import pkgutil
-          import ns
+      - name: Import every module from the built wheel
+        run: uv run --isolated --no-project --with dist/*.whl python -I scripts/check_wheel.py
 
-          modules = list(pkgutil.walk_packages(ns.__path__, ns.__name__ + "."))
-          for module in modules:
-              importlib.import_module(module.name)
-          assert ns.__version__ == importlib.metadata.version("ns.py")
-          print(f"Imported ns.py {ns.__version__} and {len(modules)} submodules")
-          PY
+  # One stable name to require before merging, whatever the matrix holds.
+  passed:
+    name: CI passed
+    if: always()
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: test "${{ needs.checks.result }}" = success
