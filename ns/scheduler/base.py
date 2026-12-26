@@ -11,7 +11,7 @@ from ns.packet.packet import Packet
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
-    ARRIVAL, SERVICE, Origin, call_at, processed, serialization_ns, to_ns,
+    ARRIVAL, SERVICE, Origin, ScheduledEvent, processed, serialization_ns, to_ns,
 )
 
 
@@ -166,10 +166,12 @@ class Scheduler:
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
-        call_at(self.env, now, self._choose, now, SERVICE, self.origin.draw())
+        event = ScheduledEvent(self.env, now, SERVICE, self.origin.draw())
+        event.callbacks.append(self._choose)
 
-    def _choose(self, now: int) -> None:
+    def _choose(self, event: ScheduledEvent) -> None:
         """Start service only after all arrivals and timers of this instant."""
+        now = event.time_ns
         class_id, packet = self._dequeue()
         self.current_packet = packet
         self.current_class = class_id
@@ -185,9 +187,10 @@ class Scheduler:
             )
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
-        call_at(self.env, end, self._deliver, end, ARRIVAL, self.origin.draw())
+        delivery = ScheduledEvent(self.env, end, ARRIVAL, self.origin.draw())
+        delivery.callbacks.append(self._deliver)
 
-    def _deliver(self, now: int) -> None:
+    def _deliver(self, event: ScheduledEvent) -> None:
         """End service before callbacks, which can synchronously add more work."""
         packet, class_id = self.current_packet, self.current_class
         assert packet is not None
@@ -204,7 +207,7 @@ class Scheduler:
 
         # Stay busy through callbacks so reentrant puts cannot wake us twice.
         if self._waiting.packets:
-            self._schedule_choice(now)
+            self._schedule_choice(event.time_ns)
         else:
             self._busy = False
 
