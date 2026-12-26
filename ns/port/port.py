@@ -151,19 +151,21 @@ class Port(PortStats):
     def busy_packet_size(self) -> float:
         return self._queue[0][1].size if self.busy else 0
 
-    def _advance(self, now: int) -> None:
-        """Release completed transmissions, keeping pending callbacks at now."""
+    def _advance(self, now: int, *, admission: bool = False) -> None:
+        """Keep tied departures through admission so byte sums use FIFO order."""
         queue = self._queue
         tied = 0
         while queue:
             end, packet, event = queue[0]
             if end >= now:
-                if end > now or event is not None and not event.processed:
+                if admission or end > now or event is not None and not event.processed:
                     break
                 tied += 1
             queue.popleft()
             if self._retained is None:
                 self.depart(packet.size, end)
+                if len(queue) == 1:  # Clear fractional residue before the last service.
+                    self._bytes = queue[0][1].size
         if self.waiting_limit and now != self._instant:
             self._instant = now
             # Only a head that started before now is already in service.
@@ -172,7 +174,7 @@ class Port(PortStats):
     def put(self, packet: Packet) -> simpy.Event | None:
         """Admit and schedule one delivery, or return None on a drop."""
         now = to_ns(self.env.now)
-        self._advance(now)
+        self._advance(now, admission=True)
         if not self.accepts(packet, now):
             return None
         self.admit(packet.size)
@@ -185,7 +187,7 @@ class Port(PortStats):
             # Convert packet bytes to link bits and round each service up to ns.
             end = start + serialization_ns(packet.size, self.rate)
             out = self.out
-            if (type(out) is Wire and out.delay_dist is None
+            if (type(out) is Wire and not callable(out.delay_dist)
                     and out.loss_dist is None and self._retained is None):
                 out.propagate(packet, end, self.origin)
                 event = None

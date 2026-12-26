@@ -39,10 +39,8 @@ class Wire:
         origin: Origin | None = None,
     ) -> None:
         self.env = env
-        if isinstance(delay_dist, (int, float)):
-            self.delay_ns, self.delay_dist = max(0, to_ns(delay_dist)), None
-        else:
-            self.delay_ns, self.delay_dist = 0, delay_dist
+        self.delay_dist = delay_dist
+        self.delay_ns = 0 if callable(delay_dist) else max(0, to_ns(delay_dist))
         self.loss_dist = loss_dist
         self.wire_id = wire_id
         self.out: Any = None
@@ -69,7 +67,7 @@ class Wire:
 
         start = to_ns(self.env.now)
         delivery = start + self.delay_ns
-        if self.delay_dist is not None:
+        if not isinstance(self.delay_dist, (int, float)):
             delivery = start + max(0, to_ns(self.delay_dist()))
             if self.store:
                 delivery = max(delivery, self.store[-1][0])

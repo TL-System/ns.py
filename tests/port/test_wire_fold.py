@@ -92,6 +92,21 @@ def test_fixed_wire_chosen_at_admission_reads_its_output_at_delivery() -> None:
     assert replacement.arrivals[0] == [seconds(7)]
 
 
+@pytest.mark.parametrize("fixed", [False, True])
+def test_fractional_bytes_at_a_departure_leave_no_waiting_residue(fixed: bool) -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9, limit_bytes=True, qlimit=1)
+    port.out = Wire(env, seconds(3) if fixed else lambda: seconds(3))
+    port.out.out = PacketSink(env)
+    waiting = PortMonitor(env, port, lambda: seconds(1))
+    total = PortMonitor(env, port, lambda: seconds(1), True)
+    port.put(Packet(0, 0.1, 1))
+    call_at(env, 1, port.put, Packet(seconds(1), 0.2, 2))
+    env.run(until=seconds(3))
+    assert total.sizes_byte == [0.2, 0]
+    assert waiting.sizes_byte == [0, 0]
+
+
 @pytest.mark.parametrize("lossy", [False, True])
 def test_tap_or_loss_draw_runs_at_departure(lossy: bool) -> None:
     env = simpy.Environment()
@@ -176,7 +191,8 @@ def network(
             port = self.port
             admitted = port is None or port.put(packet) is not None
             trace.append((
-                env.now, packet.packet_id, packet.current_time, packet.perhop_time.copy(),
+                env.now, packet.packet_id, packet.current_time,
+                packet.perhop_time.copy(),
                 admitted, port.average_queue_size if isinstance(port, REDPort) else None,
             ))
 
@@ -217,7 +233,8 @@ def network(
     now = 0
     for i in range(80):
         now += rng.choice([0, 0, 1, 2])
-        packet = Packet(seconds(now), rng.randint(1, 4), i, flow_id=i % 2)
+        size = rng.choice([0.1, 0.2, 1, 2, 3.5, 4]) if seed % 2 else rng.randint(1, 4)
+        packet = Packet(seconds(now), size, i, flow_id=i % 2)
         call_at(env, now, rng.choice(inputs).put, packet)
     env.run(until=seconds(now + 200))
     for monitor in monitors:
