@@ -1,5 +1,7 @@
 """Packet switches with bounded FIFO or scheduled egress queues."""
 
+from typing import Any
+
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
@@ -52,6 +54,6 @@ class SimplePacketSwitch:
             )
         self.demux = FIBDemux(fib=None, outs=self.ports, default=None)
 
-    def put(self, packet: Packet) -> None:
-        """Sends a packet to this element."""
-        self.demux.put(packet)
+    def put(self, packet: Packet) -> Any:
+        """Return the selected output's admission result or None on a drop."""
+        return self.demux.put(packet)

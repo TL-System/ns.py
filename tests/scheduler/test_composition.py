@@ -277,6 +277,25 @@ def test_fair_switch_rejects_unknown_scheduler():
         FairPacketSwitch(simpy.Environment(), 1, 800, 1, [1], "unknown")
 
 
+@pytest.mark.parametrize("fair", [False, True], ids=["fifo", "fair"])
+def test_switch_returns_egress_admission_or_drop(fair: bool) -> None:
+    env = simpy.Environment()
+    switch = (
+        FairPacketSwitch(env, 1, 800, 1, [1], "WRR")
+        if fair else SimplePacketSwitch(env, 1, 800, 1)
+    )
+    switch.demux.fib = {0: 0}
+    switch.ports[0].out = sink = CaptureSink(env)
+    first, dropped, later = [packet(i, 0) for i in range(3)]
+    admitted = switch.put(first)
+    assert isinstance(admitted, simpy.Event) and admitted.processed
+    assert switch.put(dropped) is None
+    env.run(until=1.5)
+    assert switch.put(later) is admitted
+    env.run()
+    assert sink.observed == [(first, 1), (later, 2.5)]
+
+
 def test_wrr_switch_groups_flows_and_preserves_fifo_within_class() -> None:
     assert FairSwitch is FairPacketSwitch
     env = simpy.Environment()

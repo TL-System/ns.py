@@ -1,5 +1,7 @@
 """Packet switches with one bounded buffer and scheduler per egress."""
 
+from typing import Any
+
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
@@ -65,6 +67,6 @@ class FairPacketSwitch:
             self.ports.append(scheduler)
         self.demux = FIBDemux(outs=self.egress_ports)
 
-    def put(self, packet: Packet) -> None:
-        """Forward a packet to its egress buffer or local destination."""
-        self.demux.put(packet)
+    def put(self, packet: Packet) -> Any:
+        """Return the selected output's admission result or None on a drop."""
+        return self.demux.put(packet)
