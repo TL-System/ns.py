@@ -15,9 +15,12 @@ import simpy
 from ns.demux.fib_demux import FIBDemux
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
+from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.port.port import Port
 from ns.port.wire import Wire
+from ns.scheduler.base import Scheduler
+from ns.switch.fair import SERVERS
 from ns.topos.routing import shortest_path
 from ns.utils.recorder import Recorder, Tap
 from ns.utils.schedule import Origin, seconds, to_ns
@@ -85,6 +88,34 @@ def links(scenario: Table) -> dict[Cable, tuple[int, int]]:
     return dict(sorted(cables.items()))
 
 
+def switch_port(
+    env: simpy.Environment, switch: Table, rate: int, origin: Origin,
+) -> Port | Scheduler:
+    """Build one egress using the scenario's waiting capacity and class table."""
+    kind = switch["discipline"]
+    capacity = switch["capacity"]
+    if kind == "FIFO":
+        return Port(env, rate, origin=origin, waiting_limit=capacity)
+    if kind == "SP":
+        # Days defaults to one priority when the list is absent or empty.
+        values = switch.get("priorities") or [1]
+    elif kind in ("DRR", "WRR", "WFQ"):
+        values = switch.get("weights")
+        if not values:
+            raise ValueError(f"{kind} requires switch.weights.")
+    else:
+        raise ValueError(f"Unsupported switch discipline {kind!r}.")
+
+    def classify(packet: Packet) -> int:
+        # Days uses the sorted flow number modulo the number of classes.
+        assert isinstance(packet.flow_id, int)
+        return packet.flow_id % len(values)
+
+    return SERVERS[kind](
+        env, rate, values, flow_classes=classify, origin=origin, waiting_limit=capacity,
+    )
+
+
 def simulate(scenario: Table, output: Path) -> Counts:
     """Build a custom graph from the input alone, including all idle ports."""
     switch = scenario["switch"]
@@ -94,8 +125,8 @@ def simulate(scenario: Table, output: Path) -> Counts:
         raise ValueError("Only ShortestPath routing is supported.")
     if scenario.get("link", {}).get("mode", "None") != "None":
         raise ValueError("PFC and credits are not supported.")
-    if switch["discipline"] != "FIFO" or switch["drop"] != "TailDrop":
-        raise ValueError("Only FIFO with TailDrop is supported.")
+    if switch["drop"] != "TailDrop":
+        raise ValueError("Only TailDrop is supported.")
     if "ecn" in switch or "ecn_by_rate" in switch:
         raise ValueError("ECN is not supported.")
     if {"flow_set", "collective", "collective_set", "compute"} & scenario.keys():
@@ -109,7 +140,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
     cables = links(scenario)
     ids = {edge: i for i, edge in enumerate(cables)}
     hosts: dict[int, Host] = {}
-    devices: list[Host | Port] = []
+    devices: list[Host | Port | Scheduler] = []
     wires: list[Wire] = []
     departures: list[dict[int, Tap]] = [{} for _ in cables]
     arrivals: list[dict[int, Tap]] = [{} for _ in cables]
@@ -123,7 +154,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
             device = Host(env, rate, origin=origin, process_count=len(cables))
             hosts[number] = device
         else:
-            device = Port(env, rate, origin=origin, waiting_limit=switch["capacity"])
+            device = switch_port(env, switch, rate, origin)
         wire = Wire(env, lambda ns=delay: seconds(ns), wire_id=i, origin=origin)
         device.out = FIBDemux(ends=departures[i])
         wire.out = FIBDemux(ends=arrivals[i])
