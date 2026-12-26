@@ -107,7 +107,8 @@ def test_byte_window_is_bounded_before_converting_to_rate() -> None:
     cc.on_ack(0, 1, 1, [(20000, 0, 0, LINK)])
     cc.on_ack(100, 2, 2, [(20000, 100, 100, LINK)])
     assert (cc.cwnd, cc.pacing_rate) == (1, 80_000_000)
-    slow = HPCC(10000, 80_000_000)
+    slow = HPCC(10000, 80e6)
+    assert isinstance(slow.cwnd, int) and isinstance(slow.pacing_rate, int)
     assert slow.pacing_rate == slow.min_rate == 80_000_000
 
 

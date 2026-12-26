@@ -26,7 +26,7 @@ class HPCC:
     def __init__(
         self,
         base_rtt: int,
-        max_rate: int,
+        max_rate: float,
         *,
         mtu: int = 1000,
         target_ppm: int = 950_000,
@@ -36,8 +36,8 @@ class HPCC:
         total_bytes: int | None = None,
     ) -> None:
         self.base_rtt = base_rtt
-        self.max_rate = max_rate
-        self.min_rate = min(100_000_000, max_rate) if min_rate is None else min_rate
+        self.max_rate = int(max_rate)
+        self.min_rate = min(100_000_000, self.max_rate) if min_rate is None else min_rate
         self.target_q32 = target_ppm * Q32_ONE // 1_000_000
         self.ai_bytes = mtu if ai_bytes is None else ai_bytes
         self.max_stage = max_stage
@@ -45,7 +45,7 @@ class HPCC:
 
         # Bandwidth-delay products in whole bytes.
         self.min_window = max(1, self.min_rate * base_rtt // BITS_PER_BYTE_NS)
-        self.max_window = max_rate * base_rtt // BITS_PER_BYTE_NS
+        self.max_window = self.max_rate * base_rtt // BITS_PER_BYTE_NS
         self.cwnd = self.reference_window_bytes = self.max_window
         self.smoothed_u_q32 = Q32_ONE
         self.inc_stage = self.last_update_seq = self.snd_una = 0

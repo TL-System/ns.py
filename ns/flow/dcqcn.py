@@ -23,9 +23,9 @@ class DCQCN:
 
     def __init__(
         self,
-        max_rate: int,
+        max_rate: float,
         *,
-        rate: int | None = None,
+        rate: float | None = None,
         min_rate: int = 100_000_000,
         g: float | str = 1 / 256,
         ai_rate: int = 50_000_000,
@@ -36,8 +36,9 @@ class DCQCN:
         fast_recovery_times: int = 1,
         clamp_target_rate: bool = False,
     ) -> None:
-        self.max_rate = max_rate
-        self.min_rate = min_rate
+        self.max_rate = int(max_rate)
+        self.rate = self.target_rate = self.max_rate if rate is None else int(rate)
+        self.min_rate = min(min_rate, self.rate)
         # Round the decimal gain to nearest, ties to even, once at setup.
         self.g_q63 = round(Fraction(str(g)) * DCQCN_ALPHA_ONE)
         self.ai_rate = ai_rate
@@ -48,7 +49,6 @@ class DCQCN:
         self.fast_recovery_times = fast_recovery_times
         self.clamp_target_rate = clamp_target_rate
 
-        self.rate = self.target_rate = max_rate if rate is None else rate
         self.alpha_q63 = DCQCN_ALPHA_ONE
         self.stage = 0
         self.next_alpha_ns = self.next_increase_ns = self.next_decrease_ns = 0

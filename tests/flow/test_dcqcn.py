@@ -14,6 +14,25 @@ GBPS = 1_000_000_000
 ONE = 1 << 63
 
 
+def test_mark_cannot_raise_rate_on_a_ten_megabit_link() -> None:
+    cc = DCQCN(max_rate=10_000_000)
+    cc.on_feedback(0)
+    cc.advance(4001)
+    assert cc.rate == cc.min_rate == 10_000_000
+
+
+def test_whole_rates_in_scientific_notation_match_integer_rates() -> None:
+    for cc in (DCQCN(10**10), DCQCN(10e9), DCQCN(10e9, rate=10e9)):
+        # A marked 1000-byte packet arrives every 800 ns at 10 Gb/s.
+        for t in range(0, 4001, 800):
+            cc.on_feedback(t)
+        cc.advance(4001)
+        assert (cc.alpha_q63, cc.rate, cc.target_rate, cc.stage) == (
+            ONE, 5_000_000_000, 10**10, 0,
+        )
+        assert isinstance(cc.rate, int) and isinstance(cc.target_rate, int)
+
+
 def test_first_feedback_starts_decay_and_delays_the_first_cut() -> None:
     cc = DCQCN(max_rate=10 * GBPS)
     cc.advance(1_000_000)
