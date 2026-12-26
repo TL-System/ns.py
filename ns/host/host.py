@@ -1,9 +1,11 @@
 """A network card shared by the flows of one host."""
 
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Hashable
 from heapq import heapify, heappop, heappush
 from itertools import count
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
 import simpy
@@ -117,18 +119,27 @@ class _TransmitQueue:
     def __init__(self, host: Host) -> None:
         self.host = host
         self._waiting: list[_Entry] = []
-        self._senders: list[RoCEPacketGenerator] = []
+        self._places = count()
+        self._ready: list[RoCEPacketGenerator] = []  # In registration order.
         self._next = 0
         self._free_ns = 0
         self._accepted = processed(host.env)
         self._choice: ScheduledEvent | None = None
 
-    def register(self, sender: RoCEPacketGenerator) -> None:
+    def register(self, sender: RoCEPacketGenerator) -> int:
         """Give a sender its permanent place in the host's generator order."""
         credit = self.host.credit
         if credit and credit.units(sender.frame_bytes) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this frame.")
-        self._senders.append(sender)
+        return next(self._places)
+
+    def set_waiting(self, sender: RoCEPacketGenerator) -> None:
+        """Update the round only when a sender joins or leaves it."""
+        index = bisect_left(self._ready, sender.place, key=attrgetter("place"))
+        if sender.waiting:
+            self._ready.insert(index, sender)
+        else:
+            self._ready.pop(index)
 
     def assign_uid(self, packet: Packet) -> int:
         """Number an attempt once, even if a source tap sees it first."""
@@ -170,27 +181,26 @@ class _TransmitQueue:
         return min((row for row in self._waiting if self._open(row[-1])), default=None)
 
     def _choose(self) -> int | _Entry | None:
-        """Preview one sender's place or the first eligible queued packet."""
+        """Preview an index in the ready list or the first eligible queued packet."""
         head = self._head()
-        if not self._senders or (head is not None and head[0] == 0):
+        if not self._ready or (head is not None and head[0] == 0):
             return head
         # The shared queue takes the last place in the round (Days' card.rs).
-        count = len(self._senders)
+        start = bisect_left(self._ready, self._next, key=attrgetter("place"))
+        count = len(self._ready)
         for offset in range(count + 1):
-            place = (self._next + offset) % (count + 1)
-            if place == count:
+            index = (start + offset) % (count + 1)
+            if index == count:
                 if head is not None:
                     return head
-            else:
-                sender = self._senders[place]
-                if sender.waiting and sender.priority not in self.host._paused:
-                    return place
+            elif self._ready[index].priority not in self.host._paused:
+                return index
         return None
 
     def _size(self, choice: int | _Entry) -> float:
         if isinstance(choice, int):
-            return self._senders[choice].frame_bytes
-        return choice[-1].size
+            return self._ready[choice].frame_bytes
+        return choice[4].size
 
     def reconsider(self) -> None:
         """Keep one service event only if the winner has enough credit."""
@@ -218,8 +228,9 @@ class _TransmitQueue:
         # Convert frame bytes to link bits and round up for each transmission.
         self._free_ns = start + serialization_ns(self._size(choice), host.rate)
         if isinstance(choice, int):
-            self._next = choice + 1
-            packet = self._senders[choice].next_frame(self._free_ns)
+            sender = self._ready[choice]
+            self._next = sender.place + 1
+            packet = sender.next_frame(self._free_ns)
         else:
             if choice is self._waiting[0]:
                 heappop(self._waiting)
@@ -233,5 +244,5 @@ class _TransmitQueue:
             host.available_credits -= host.credit.units(packet.size)
         setattr(packet, "upstream", host)
         call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
-        if self._waiting or self._senders:
+        if self._waiting or self._ready:
             self.reconsider()

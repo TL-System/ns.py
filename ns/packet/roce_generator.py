@@ -75,7 +75,7 @@ class RoCEPacketGenerator:
         self._tick_pending = True
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
-        host.tx.register(self)
+        self.place = host.tx.register(self)
         host.senders[flow.fid] = self
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
@@ -87,25 +87,28 @@ class RoCEPacketGenerator:
         """The card can check credit before asking for a frame."""
         return min(self.mtu, self.size - self.next_psn)
 
-    def _decide(self, by_ns: int) -> None:
+    def _decide(self, by_ns: int, *, sent: bool = False) -> None:
         """Wait at the card if due by then, otherwise keep one pacing tick."""
         if self.next_psn == self.size or (
             self.window and self.next_psn - self.snd_una >= self.window
         ):
-            self.waiting = False
+            waiting = False
+        elif self._tick_pending or (self.waiting and not sent):
             return
-        if self.waiting or self._tick_pending:
-            return
-
-        turn = self._last_frame_ns
-        if self.bytes_emitted:
-            # Pace in whole MTUs, converting bytes to bits at the current rate.
-            turn += serialization_ns(self.mtu, self.rate)
-        if turn <= by_ns:
-            self.waiting = True
         else:
-            self._tick_pending = True
-            call_at(self.env, turn, self._tick, turn, TIMER, self.host.origin.draw())
+            turn = self._last_frame_ns
+            if self.bytes_emitted:
+                # Pace in whole MTUs, converting bytes to bits at the current rate.
+                turn += serialization_ns(self.mtu, self.rate)
+            waiting = turn <= by_ns
+            if not waiting:
+                self._tick_pending = True
+                call_at(self.env, turn, self._tick, turn, TIMER, self.host.origin.draw())
+
+        # At line rate the sender can keep its place across consecutive frames.
+        if waiting != self.waiting:
+            self.waiting = waiting
+            self.host.tx.set_waiting(self)
 
     def _tick(self, now: int) -> None:
         """Recheck the rate when the tick fires, after same-time arrivals."""
@@ -131,8 +134,7 @@ class RoCEPacketGenerator:
         else:
             self.bytes_emitted = self.next_psn
         self._last_frame_ns = to_ns(self.env.now)
-        self.waiting = False
-        self._decide(end_ns)
+        self._decide(end_ns, sent=True)
         if first_outstanding:
             self._restart()
         if self.on_frame is not None:

@@ -7,6 +7,7 @@ from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_sink import RoCESink
 from ns.scheduler.credit import Credit
 from ns.utils.schedule import TIMER, call_at, seconds, to_ns
 
@@ -19,6 +20,34 @@ class Link:
     def put(self, packet: Packet) -> None:
         assert isinstance(packet.flow_id, int)
         self.rows.append((to_ns(self.env.now), packet.flow_id, packet.packet_id))
+
+
+def test_card_does_not_poll_finished_or_future_senders() -> None:
+    reads = 0
+
+    class CountedSender(RoCEPacketGenerator):
+        def __getattribute__(self, name: str) -> object:
+            nonlocal reads
+            reads += 1
+            return super().__getattribute__(name)
+
+    env = simpy.Environment()
+    a, b = Host(env, 8e9), Host(env, 8e9)
+    a.out, b.out = b, a
+    for fid in range(64):
+        flow = Flow(fid, 0, 1, size=100, start_time=0 if fid < 32 else 1)
+        CountedSender(
+            env, flow, host=a, mtu=100, rto=0, sink=RoCESink(env, host=b, size=100),
+        )
+    env.run(until=seconds(4000))  # All 32 early senders have their final ACK.
+    reads = 0
+    active = RoCEPacketGenerator(
+        env, Flow(64, 0, 1, size=1000), host=a, mtu=100, rto=0,
+        sink=RoCESink(env, host=b, size=1000),
+    )
+    env.run(until=active.action)
+    assert active.snd_una == 1000
+    assert reads == 0
 
 
 def test_feedback_goes_first_in_time_flow_and_transmission_order() -> None:
