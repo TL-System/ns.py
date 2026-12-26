@@ -16,7 +16,7 @@ Ordinary pytest runs consume recorded CPU fixtures without Rust or Days.
 | --- | --- |
 | Simulation clocks, arrival distributions, RTT/RTO | Seconds; ordinary SimPy uses floating-point time. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
-| Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
+| Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
 | BBR delivery and pacing rate | Bytes/second; new-data pacing takes `segment_bytes / pacing_rate`. |
 | `StackDelayer.speed` | Bytes/second. |
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary; controller windows can retain fractional credit. |
@@ -45,16 +45,19 @@ retained packets until release and subtracts local service by default. Sampling
 intervals in seconds must round to at least one nanosecond. A drained port
 reports zero packets and bytes.
 
-Scheduler `size()`/`byte_size()` describe only work waiting for that scheduler's
-local service. `ServerMonitor` optionally adds its
-current packet by mapped class, and excludes downstream retention. A retained
-object is therefore physical ownership, not necessarily eligible local work.
+Scheduler `size()` and `byte_size()` describe only work waiting for local service.
+`ServerMonitor` samples after deliveries and service choices at each instant.
+A packet that replaces a finishing packet immediately counts only when the
+sample includes service. The monitor uses the class assigned at admission
+and excludes downstream retention. As with `PortMonitor`, the sampling
+interval must round to at least one nanosecond.
 `SimplePacketSwitch` and `FairPacketSwitch` use the same resident-capacity rule.
+Both return the selected output's admission result or `None` on a drop.
 
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
 can drain with `env.run()` if no monitor or source runs forever; otherwise use an
-explicit observation boundary and inspect outstanding work. Samples at an exact
-completion timestamp can reflect whichever event SimPy processes first.
+explicit observation boundary and inspect outstanding work. A user process
+that samples at a completion timestamp can run before the delivery.
 
 `Wire` tests loss on entry, then draws a delay in seconds for each survivor.
 It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
@@ -75,12 +78,11 @@ deliveries run in origin order, then in sequence within each origin. The
 decisions and complete departure rows for FIFO ports without marking, pauses
 or credits. Times must agree to the nanosecond.
 
-Days orders equal-time arrivals before completions/timeouts and service
-selection. SimPy orders by time, priority, then insertion. Local zero-time
-scheduler waits include already scheduled arrivals before selection, but cannot
-replicate global phases for arbitrary chains of user events. An ACK that arrives
-at the retransmission deadline cancels the timeout regardless of which event
-was scheduled first.
+At one instant, packet deliveries run in the arrival phase, followed by
+timers and then scheduler choices. A port's `origin` orders its events within
+a phase. Ordinary SimPy timeouts precede origin-ordered arrivals at the same
+time. An ACK that arrives at the retransmission deadline cancels the timeout
+regardless of which event was scheduled first.
 See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
 ## Scheduling choices
@@ -126,12 +128,20 @@ a SimPy process can yield immediately.
   monitoring feedback, synchronization and the paper's overflow policy.
 
 The [scalar replay](../tests/scheduler/test_days_scalar.py) checks SP, DRR,
-WRR and WFQ against the [Days fixtures](../tests/reference/days/README.md)
-at every switch port. Virtual Clock has no Days counterpart.
+WRR and WFQ at every switch port. The [full-network check](exact.md)
+compares all three packet CSVs against the
+[Days scalar fixtures](../tests/reference/days/README.md). These fixtures
+pin a newer revision than the older CPU traces. Virtual Clock has no Days
+counterpart.
 
 To share one buffer across stages, set `zero_downstream_buffer=True` on the
 owner and `zero_buffer=True` on its consumer. The owner retains each packet
 until the final consumer releases that exact object, even after reordering.
+A custom consumer calls [`remove_packet`](../ns/utils/retained_store.py)
+with `upstream_store` and `packet`, then calls `upstream_update(packet)`.
+A scheduler's `RetainedStore` returns the packet immediately. A SimPy store
+still returns a get event.
+
 [FairPacketSwitch](../ns/switch/fair.py) pairs a rate-zero port with one
 scheduler per egress this way. Its `buffer_size` limits resident packets,
 including service. The [composition tests](../tests/scheduler/test_composition.py)

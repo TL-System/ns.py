@@ -8,31 +8,64 @@ protocol transition files.
 
 ## Run the check
 
-From the repository root, the [recorded reference](../tests/reference/days/)
-needs only Python and the project dependencies.
+From the repository root, run one of the [recorded references](../tests/reference/days/)
+or check all five supported queues with pytest. Both commands work without
+a Days installation.
 
 ```sh
-uv run --locked python scripts/compare_days.py tests/reference/days/fifo
+uv run --locked python scripts/compare_days.py tests/reference/days/wfq
+uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
 
-The checker builds hosts, ports and wires from the scenario in the adjacent
-JSON. It computes routes with `ns.topos.routing.shortest_path` before reading
-the expected CSVs. Find the new files in `build/compare_days/fifo/` or set
+The [checker](../scripts/compare_days.py) builds hosts, switch ports and wires
+from the scenario in the adjacent JSON. It computes routes with
+`ns.topos.routing.shortest_path` before reading the expected CSVs.
+Find the new files in `build/compare_days/wfq/` or set
 `--output DIR`. A mismatch exits with status 1 and shows the first different
 row on each side, counting the header as row 1. Each packet row shows the
 packet ID. Arrival and departure rows also show the time and process.
 
-With a Days binary, compare a fresh TOML scenario or run 200 seeded incasts.
+With a Days binary, compare a fresh TOML scenario or run 200 seeded incasts
+per discipline.
 
 ```sh
-uv run --locked python scripts/compare_days.py scenario.toml --days /path/to/days
-uv run --locked python tests/exact/random_fifo.py --days /path/to/days
+DAYS=/path/to/days
+uv run --locked python scripts/compare_days.py scenario.toml --days "$DAYS"
+for kind in FIFO SP DRR WRR WFQ
+do
+    uv run --locked python tests/exact/random_fifo.py --days "$DAYS" \
+        --discipline "$kind" --seed 20261226 --cases 200
+done
 ```
 
-Days writes into a temporary directory. The incasts use fractional transmission
-times and arrange for packets from different senders to reach the same port in
-the same nanosecond. The lower sending port number wins the first waiting slot,
-even when its packet left later.
+Days writes into a temporary directory. The [incasts](../tests/exact/random_fifo.py)
+use fractional transmission times and arrange for packets from different
+senders to reach the same port in the same nanosecond. The lower sending
+port number wins the first waiting slot, even when its packet left later.
+Each scenario must have a tie where some packets enter and others drop.
+Omitting `--discipline` selects FIFO. The four scheduled runs use more
+flows than classes and include packets larger than DRR's base quantum.
+
+## Switch settings
+
+Each directed switch link has its own queue. The scenario's `[switch]`
+table supplies the discipline and `capacity`, the number of waiting packets
+across all classes. Zero means unlimited. Arrivals at a single instant see
+the queue before the next service choice. Number the flows in sorted order
+starting at zero. For a table of length `n`, flow `f` uses class `f % n`.
+
+| Reference | Discipline | Class table |
+| --- | --- | --- |
+| `fifo` | FIFO | One queue |
+| `sp` | Static priority | `priorities`, larger first. Missing or empty defaults to `[1]`. |
+| `drr` | Deficit round robin | `weights` set relative byte grants. |
+| `wrr` | Weighted round robin | `weights` count packets per visit. |
+| `wfq` | Weighted fair queueing | `weights` divide fluid service among backlogged classes. |
+
+See [scheduling choices](model_notes.md#scheduling-choices) for credit,
+virtual finish tags and tie breaking. The [port replay](../tests/scheduler/test_days_scalar.py)
+can isolate a scheduling decision using the recorded arrivals at one port.
+The full-network check generates those arrivals from the source traffic.
 
 ## Record a link without Days
 
@@ -65,7 +98,7 @@ rec.write("build/trace")
 
 ## Coverage
 
-The `fifo` reference covers constant `PacketDistribution` flows and FIFO
+The five references above cover constant `PacketDistribution` flows and
 TailDrop. Fresh runs support explicit flows on custom graphs with a unique
 shortest path, including per-edge delays and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
@@ -76,8 +109,7 @@ can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
-- Scheduling and link control include `sp`, `drr`, `wrr`, `wfq`, `ecn_step`,
-  `ecn_ramp`, `pfc` and `link_credits`.
+- Marking and link control include `ecn_step`, `ecn_ramp`, `pfc` and `link_credits`.
 - Transport and routing include `reno`, `cubic`, `dctcp`, `dcqcn`, `roce_go_back_n`,
   `roce_selective`, `hpcc`, `swift`, `ecmp_fat_tree`, `ecmp_rail`, `spray_random`
   and `spray_permute`.
