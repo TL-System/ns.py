@@ -79,7 +79,8 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
         mtu = rng.choice(sizes)
         size = mtu * rng.randint(4, 12) - rng.randrange(mtu)
         frame = serialization_ns(mtu, rate)
-        params = traffic(size, mtu, rng.choice([0, 0, 1, frame]), rng.choice([1, frame]))
+        start = rng.choice([0, 0, 1, frame])
+        params = traffic(size, mtu, start, rng.choice([1, frame]))
         if kind == "RoCE":
             rto = rng.choice([0, 10_000, 30_000, 100_000])
             cadence = rng.randint(1, 3)

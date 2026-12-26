@@ -13,8 +13,8 @@ from ns.utils.schedule import to_ns
 class RoCESink(PacketSink):
     """Receive one Go-back-N stream of ``size`` bytes, starting at byte zero.
 
-    Like Days' executor/src/roce.rs, this models InfiniBand reliable
-    connections with byte offsets in place of packet sequence numbers.
+    Days' executor/src/roce.rs uses byte offsets in place of the packet
+    sequence numbers in the InfiniBand Architecture Specification, Vol. 1.
     Only in-order data advances ``bytes_delivered``. PacketSink statistics
     include every arrival. ACKs and NACKs echo the triggering attempt's
     send time and CE bit and share the destination host's output link.

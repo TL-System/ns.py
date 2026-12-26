@@ -39,9 +39,9 @@ class Host:
     host the same process_count (hosts plus switch ports) to interleave their
     IDs as in Days' executor/src/event.rs.
 
-    A PFC receiver can pause the card by flow ID. Pass the same pfc option
-    here if it assigns a separate priority. With credit, the first packet
-    must fit in the available units before any packet can leave.
+    A PFC receiver can pause the card by flow ID. For a custom priority,
+    pass the same pfc option here and give each RoCE sender its data priority.
+    With credits, the chosen frame must fit before any packet can leave.
     """
 
     def __init__(
@@ -196,8 +196,9 @@ class _TransmitQueue:
         """Keep one service event only if the winner has enough credit."""
         host = self.host
         choice = self._choose()
+        credit = host.credit
         if choice is None or (
-            host.credit and host.credit.units(self._size(choice)) > host.available_credits
+            credit and credit.units(self._size(choice)) > host.available_credits
         ):
             if self._choice is not None:
                 self._choice.cancel()
@@ -226,7 +227,7 @@ class _TransmitQueue:
                 self._waiting.remove(choice)
                 heapify(self._waiting)
             packet = choice[-1]
-            if not packet.is_roce_control:
+            if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)

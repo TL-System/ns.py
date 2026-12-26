@@ -339,7 +339,8 @@ def simulate(scenario: Table, output: Path) -> Counts:
         if flow.transport != Transport.CONSTANT:
             reverse = connect(fid, path[::-1], feedback=True)
             stream = Stream(
-                fid, flow.source, flow.target, size=limit, start_time=seconds(flow.start_ns)
+                fid, flow.source, flow.target,
+                size=limit, start_time=seconds(flow.start_ns),
             )
             if flow.roce is not None:
                 pair = flow.roce

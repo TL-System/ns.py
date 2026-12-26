@@ -55,7 +55,7 @@ class Packet:
         payload: Any = None,
     ) -> None:
         self.time = time
-        # When this attempt left the sender. A TCP receiver echoes it on the ACK.
+        # TCP and RoCE receivers echo the send time of this attempt.
         self.sent_time: float | None = None
         self.size = size
         self.packet_id = packet_id
@@ -66,7 +66,7 @@ class Packet:
         self.payload = payload
         self.color = None  # String color used by two-rate shaping and TrTCM.
         self.prio = {}  # used by the Static Priority scheduler
-        self.ack = None  # cumulative byte frontier for TCP and RoCE
+        self.ack: int | None = None  # Cumulative byte frontier for TCP and RoCE.
         # Number of this transmission within a run, which a Host sets if it is None.
         self.uid: int | None = None
         # ECN: the sender supports it, a queue marked the packet, the receiver echoes a mark.

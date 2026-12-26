@@ -15,8 +15,9 @@ from ns.utils.timer import Timer
 class RoCEPacketGenerator:
     """Send one finite RoCE flow through a shared host card.
 
-    This models InfiniBand reliable connections as in Days' scalar/qp.rs.
-    PSNs count bytes. Every attempt at a given offset has the same size,
+    This models reliable connections from the InfiniBand Architecture
+    Specification, Vol. 1 and Annex A17. As in Days' scalar/qp.rs, PSNs
+    count bytes instead of packets. Each offset determines the frame size,
     so recovery needs just three offsets and no record of sent packets.
     The fixed rate defaults to the card's bits/s. A zero byte window is
     unlimited. Set rto to zero seconds for NACK-only recovery.
@@ -53,9 +54,10 @@ class RoCEPacketGenerator:
                 raise ValueError("Both ends must agree on the flow size.")
             if rto and not sink.duplicate_ack:
                 raise ValueError("A nonzero rto requires duplicate_ack.")
-            # A packet may cross the window. The last one always earns an ACK.
-            first_ack = min(flow.size, sink.ack_every_packets * mtu)
-            if not rto and window and (window - 1) // mtu < (first_ack - 1) // mtu:
+            # Only the first byte of the frame earning the ACK has to fit.
+            last = (flow.size - 1) // mtu
+            first_ack_psn = min(last, sink.ack_every_packets - 1) * mtu
+            if not rto and window and window <= first_ack_psn:
                 raise ValueError("The window must reach an ACK when rto is zero.")
 
         self.env, self.flow, self.host = env, flow, host
@@ -70,7 +72,7 @@ class RoCEPacketGenerator:
         self.retransmissions = self.timeouts = 0
         self.timer: Timer | None = None
         self.waiting = False
-        self._armed = True
+        self._tick_pending = True
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
         host.tx.register(self)
@@ -91,20 +93,23 @@ class RoCEPacketGenerator:
             self.window and self.next_psn - self.snd_una >= self.window
         ):
             self.waiting = False
-        elif not self.waiting and not self._armed:
-            turn = self._last_frame_ns
-            if self.bytes_emitted:
-                # Pace in whole MTUs, converting bytes to bits at the current rate.
-                turn += serialization_ns(self.mtu, self.rate)
-            if turn <= by_ns:
-                self.waiting = True
-            else:
-                self._armed = True
-                call_at(self.env, turn, self._tick, turn, TIMER, self.host.origin.draw())
+            return
+        if self.waiting or self._tick_pending:
+            return
+
+        turn = self._last_frame_ns
+        if self.bytes_emitted:
+            # Pace in whole MTUs, converting bytes to bits at the current rate.
+            turn += serialization_ns(self.mtu, self.rate)
+        if turn <= by_ns:
+            self.waiting = True
+        else:
+            self._tick_pending = True
+            call_at(self.env, turn, self._tick, turn, TIMER, self.host.origin.draw())
 
     def _tick(self, now: int) -> None:
         """Recheck the rate when the tick fires, after same-time arrivals."""
-        self._armed = False
+        self._tick_pending = False
         self._decide(now)
         self.host.tx.reconsider()
 
@@ -119,7 +124,7 @@ class RoCEPacketGenerator:
         packet.uid = self.host.next_packet_id()
         packet.sent_time = self.env.now
         packet.ect = True
-        idle = self.snd_una == self.bytes_emitted
+        first_outstanding = self.snd_una == self.bytes_emitted
         self.next_psn += size
         if psn < self.bytes_emitted:
             self.retransmissions += 1
@@ -128,7 +133,7 @@ class RoCEPacketGenerator:
         self._last_frame_ns = to_ns(self.env.now)
         self.waiting = False
         self._decide(end_ns)
-        if idle:
+        if first_outstanding:
             self._restart()
         if self.on_frame is not None:
             self.on_frame(packet)
