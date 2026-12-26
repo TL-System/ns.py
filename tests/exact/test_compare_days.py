@@ -1,16 +1,21 @@
 """End-to-end comparisons from scenario inputs, without a Days installation."""
 
-from pathlib import Path
+import json
 import tomllib
+from pathlib import Path
 
 import pytest
+import simpy
 
+from ns.packet.packet import Packet
+from ns.port.port import Port
 from ns.utils.schedule import seconds
+from scripts import compare_days
 from scripts.compare_days import compare, first_difference, main, simulate
 from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, traffic
 
 
-@pytest.mark.parametrize("name", ["fifo", "sp", "drr", "wrr", "wfq"])
+@pytest.mark.parametrize("name", ["fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic"])
 def test_days_bytes(
     name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -22,6 +27,45 @@ def test_days_bytes(
     assert "may differ" not in message
     for file in PACKET_FILES:
         assert (tmp_path / file).read_bytes() == (reference / file).read_bytes()
+
+
+def test_dctcp_bytes_with_a_test_only_step_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reference = FIXTURES / "dctcp"
+    scenario = json.loads(reference.with_suffix(".json").read_text())["scenario"]
+    step = scenario["switch"].pop("ecn")
+    threshold = step["kmin_bytes"]
+    assert threshold == step["kmax_bytes"] and step["pmax"] == 1
+
+    class StepPort(Port):
+        """This case has a single input to each port and no drops."""
+
+        def put(self, packet: Packet) -> simpy.Event | None:
+            waiting = self.byte_size - self.busy_packet_size + packet.size
+            if packet.ect and waiting >= threshold:
+                packet.ce = True
+            return super().put(packet)
+
+    monkeypatch.setattr(compare_days, "Port", StepPort)
+    simulate(scenario, tmp_path)
+    assert first_difference(reference, tmp_path) is None
+
+
+def test_tcp_flow_ids_use_zero_interval_then_reno_before_cubic(tmp_path: Path) -> None:
+    topology = network("edges = [[0, 1]]\nhosts = [0, 1]")
+    sources = flow("PacketDistribution", traffic(1, 100, interval_ns=1))
+    for cc, interval in [("TCPCubic", 2), ("TCPReno", 3)]:
+        params = traffic(300, 100, interval_ns=interval)
+        sources += flow("TCP", params + f'[flow.traffic.tcp]\ncc_algorithm = "{cc}"')
+    scenario = tomllib.loads(topology + sources)
+    scenario["duration"] = seconds(1)
+    simulate(scenario, tmp_path)
+    # Three reservations on host 0 of 6. Only Reno opens with a second MSS.
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
+        "0,0,tcp_data,100,0;3;4,0,0", "6,1,tcp_data,100,0;3;4,0,0",
+        "12,2,data,100,0;3;4,0,0", "18,0,tcp_data,100,0;3;4,0,0",
+    ]
 
 
 def test_warns_for_a_flow_with_several_shortest_paths(
