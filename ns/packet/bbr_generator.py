@@ -10,7 +10,8 @@ import simpy
 from ns.flow.flow import AppType, Flow
 from ns.packet.packet import Packet
 from ns.packet.rate_sample import Connection, RateSample
-from ns.packet.tcp_generator import SegmentState as TCPSegment, _Sender
+from ns.packet.tcp_generator import SegmentState as TCPSegment
+from ns.packet.tcp_generator import _Sender
 from ns.utils.schedule import NS_PER_SECOND, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
@@ -86,12 +87,10 @@ class BBRPacketGenerator(_Sender):
         return self.last_ack if self.packet_in_flight else 0
 
     @staticmethod
-    def _byte_count(
-        value: float, allow_zero: bool = False, round_down: bool = False
-    ) -> int:
+    def _byte_count(value: float, allow_zero: bool = False) -> int:
         """TCP byte positions are integral, unlike generic queue packet sizes."""
         if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not math.isfinite(value) or (not round_down and int(value) != value)
+                or not math.isfinite(value) or int(value) != value
                 or value < (0 if allow_zero else 1)):
             raise ValueError("TCP byte counts must be integral and positive")
         return int(value)
@@ -197,12 +196,7 @@ class BBRPacketGenerator(_Sender):
             while (self._write_ns <= now
                    and (self._finish_ns is None or self._write_ns < self._finish_ns)
                    and (self.flow.size is None or self.send_buffer < self.flow.size)):
-                # Continuous size distributions are quantized once per write;
-                # segmentation afterward never creates fractional TCP bytes.
-                size = self._byte_count(
-                    self.flow.size_dist() if self.flow.size_dist else self.mss,
-                    round_down=True,
-                )
+                size = self._write_size()
                 if self.flow.size is not None:
                     size = min(size, int(self.flow.size) - self.send_buffer)
                 self.send_buffer += size

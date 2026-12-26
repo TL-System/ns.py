@@ -1,5 +1,6 @@
 """One sender turn per ACK, including feedback returned inside out.put()."""
 
+import numpy as np
 import pytest
 import simpy
 
@@ -10,7 +11,6 @@ from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.wire import Wire
 from tests.packet.test_bbr_generator import DummyCC
-
 
 type Sender = TCPPacketGenerator | BBRPacketGenerator
 
@@ -118,6 +118,20 @@ def test_future_write_keeps_its_time_when_an_ack_intervenes(sender_type: type[Se
     env.run()
     assert sink.packet_times[1] == [0.1, 0.3]
     assert sender.last_ack == 1024
+
+
+def test_numpy_write_uses_python_integer_bytes(sender_type: type[Sender]) -> None:
+    env = simpy.Environment()
+    # Neither a float round-trip nor fixed-width multiplication preserves this.
+    sizes = np.array([2**53 + 1], dtype=np.int64)
+    flow = Flow(1, "a", "b", typ=AppType.VIDEO, arrival_dist=lambda: 0.1,
+                size_dist=lambda: sizes[0])
+    sender = sender_type(env, flow, DummyCC(cwnd=512), debug=False)
+    sender.out = Wire(env, lambda: 1.0)
+    env.run(until=0.15)
+    assert sender.next_seq == 512
+    assert type(sender.send_buffer) is int
+    assert sender.send_buffer * 1_000_000_000 == (2**53 + 1) * 1_000_000_000
 
 
 def test_pacing_shares_one_wakeup_across_ack_arrivals() -> None:

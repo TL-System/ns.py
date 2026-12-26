@@ -44,6 +44,8 @@ class SegmentState:
 class _Sender(ABC):
     """The ACK-driven send loop and oldest-byte timer shared by TCP and BBR."""
 
+    mss: int
+
     def __init__(
         self, env: simpy.Environment, flow: Flow, cc: Any,
         element_id: Hashable | None, debug: bool,
@@ -122,6 +124,18 @@ class _Sender(ABC):
     def _wake(self, _: None) -> None:
         self._waiting = False
         self._send()
+
+    def _write_size(self) -> int:
+        """Round down once per write, before byte or window arithmetic."""
+        draw = self.flow.size_dist
+        if draw is None:
+            return self.mss
+        size = draw()
+        if isinstance(size, bool) or not math.isfinite(size) or size < 1:
+            raise ValueError("TCP application bursts must contain a byte.")
+        # Convert even integral draws so NumPy's fixed-width integers cannot
+        # overflow in sequence numbers or the scaled CUBIC window.
+        return int(size)
 
     def _send(self, *, retry: bool = False, fill: bool = True) -> None:
         """Finish each put before acting on any ACK it returned inline."""
@@ -307,11 +321,7 @@ class TCPPacketGenerator(_Sender):
                         self._schedule(self._write_ns)
                         return
                     self._last_arrival_ns, self._write_ns = self._write_ns, None
-                size = self.mss if flow.size_dist is None else flow.size_dist()
-                if not math.isfinite(size) or size < 1:
-                    raise ValueError("TCP application bursts must contain a byte.")
-                # Round each continuous application draw down once to whole bytes.
-                self.send_buffer += int(size)
+                self.send_buffer += self._write_size()
                 if flow.size is not None:
                     self.send_buffer = min(self.send_buffer, int(flow.size))
 
