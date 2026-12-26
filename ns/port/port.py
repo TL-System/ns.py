@@ -6,6 +6,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.scheduler.credit import refuse_loss
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
 from ns.utils.schedule import Origin, call_at, processed, serialization_ns, to_ns
@@ -32,7 +33,8 @@ class PortStats(Occupancy):
     ) -> None:
         super().__init__()
         self.env = env
-        self.out = out
+        self.out = self._scheduler = out
+        self._retained: RetainedStore | None = RetainedStore()
         self.qlimit = qlimit
         self.limit_bytes = False
         self.waiting_limit = self._waiting = 0
@@ -47,10 +49,24 @@ class PortStats(Occupancy):
         return self.packets_received - self.packets_dropped - self.packet_count
 
     def put(self, packet: Packet) -> simpy.Event | None:
-        """A tap can forward a packet without returning its admission event."""
-        before = self._packets
-        event = self.out.put(packet)
-        return self._accepted if event is None and self._packets > before else event
+        """Admit to a scheduled output, whose scheduler normally counts for us.
+
+        A stage placed before the scheduler shares this buffer: each packet
+        keeps its place here until the last stage releases it.
+        """
+        if self.out is self._scheduler:
+            return self.out.put(packet)
+        self._scheduler.resident = None
+        if not self.accepts(packet, to_ns(self.env.now)):
+            refuse_loss(packet)
+            return None
+        self.admit(packet.size)
+        assert self._retained is not None
+        self._retained.put(packet)
+        self.out.put(
+            packet, upstream_update=self.update, upstream_store=self._retained,
+        )
+        return self._accepted
 
     def update(self, packet: Packet) -> None:
         """Account for a packet removed from the retained store downstream."""

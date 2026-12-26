@@ -382,8 +382,10 @@ class Scheduler:
         self.current_class = None
         setattr(packet, "upstream", self)
         if self.zero_downstream_buffer:
+            # The later stage frees the packet's place, here or further upstream.
+            here = self.resident is not None and packet not in self.upstream_stores
             self.out.put(
-                packet, upstream_update=self.update,
+                packet, upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
