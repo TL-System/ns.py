@@ -28,6 +28,7 @@ which is also cheaper than running a process.
 """
 
 from collections.abc import Callable
+from functools import lru_cache
 from heapq import heapify, heappush
 from itertools import count
 from math import ceil
@@ -57,6 +58,9 @@ def seconds(ns: int) -> float:
     return ns / NS_PER_SECOND
 
 
+# A packet often crosses several links at the same bit rate. Keep a bounded
+# set of recent size/rate pairs so random packet sizes cannot grow it forever.
+@lru_cache(maxsize=2048)
 def serialization_ns(size: float, rate: float) -> int:
     """Round each link transmission up as in Days' executor/src/time.rs.
 

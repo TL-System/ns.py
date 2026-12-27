@@ -20,23 +20,14 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.port.wire import Transmissions, Wire
 from ns.scheduler.credit import refuse_loss
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
-from ns.utils.schedule import Origin, call_at, processed, seconds, serialization_ns, to_ns
+from ns.utils.schedule import Origin, call_at, processed, serialization_ns, to_ns
 
-
-class Transmissions(deque[tuple[int, Packet]]):
-    """FIFO of (delivery nanosecond, packet) pairs for ports and wires.
-
-    The number is when the owner is done with the packet: a port stores the end
-    of serialization, a wire the arrival at the far end.
-    """
-
-    @property
-    def items(self) -> list[Packet]:
-        # The same view that a SimPy store offers, without the times.
-        return [packet for _, packet in self]
+# An entry with this destination already has its arrival booked on a wire.
+_BOOKED = object()
 
 
 class PortStats(Occupancy):
@@ -197,9 +188,8 @@ class Port(PortStats):
     rate is read on admission, and each transmission is rounded up to a whole
     nanosecond. Rate zero skips service, so switch to it only while idle.
 
-    Set delay in seconds before the first packet. The port reads `out` at
-    arrival, one delay after departure. A tap between port and link needs a
-    Wire.
+    The port reads `out` at admission. Connect it to a Wire for propagation.
+    With a fixed delay one event can cover both steps (see `ns.port.wire`).
 
     qlimit bounds resident packets (bytes if limit_bytes), including service,
     downstream retention and departures at this instant. None is unlimited.
@@ -239,8 +229,6 @@ class Port(PortStats):
     waiting_limit: int or None
         limit in packets on those not yet in service. Defaults to None, which,
         like zero, is unlimited.
-    delay: float
-        propagation delay of the link in seconds. Defaults to 0.
     """
 
     def __init__(
@@ -254,13 +242,11 @@ class Port(PortStats):
         debug: bool = False,
         origin: Origin | None = None,
         waiting_limit: int | None = None,
-        delay: float = 0,
     ) -> None:
         super().__init__(env, qlimit, element_id, debug, origin)
 
-        # The link: bits per second, and seconds of propagation.
+        # The link rate is in bits per second.
         self.rate = rate
-        self.delay = delay
 
         # Reuse the bound callback for every arrival.
         self._delivery = self._deliver
@@ -274,9 +260,9 @@ class Port(PortStats):
         # The nanosecond at which `_waiting` was last recounted.
         self._instant: int | None = None
 
-        # Packets in line or in service, each with the nanosecond at which its
-        # serialization ends.
-        self._queue = Transmissions()
+        # End of service (ns), packet and destination, fixed at admission.
+        # A change of `out` applies only to packets that join the queue later.
+        self._queue: deque[tuple[int, Packet, Any]] = deque()
 
         # Whether a later stage, rather than this port, frees each place.
         self.zero_downstream_buffer = zero_downstream_buffer
@@ -298,17 +284,19 @@ class Port(PortStats):
 
         self._retained = RetainedStore() if shared else None
 
-    # With a delay, no event marks the end of a transmission. The properties
-    # below therefore call `_advance` first, to bring the books up to date.
+    # When the wire has booked the arrival, no event marks the end of service.
+    # The properties below bring the books up to date before reading them.
 
     @property
     def store(self) -> RetainedStore | Transmissions:
-        """The packets held here. Its `items` lists them, oldest first."""
+        """Read `store.items` each time for the packets held here, oldest first."""
         self._advance(to_ns(self.env.now))
 
         # A shared buffer also holds packets that have been sent but not yet
         # released. Otherwise the transmission queue is all there is.
-        return self._retained if self._retained is not None else self._queue
+        if self._retained is not None:
+            return self._retained
+        return Transmissions((end, packet) for end, packet, _ in self._queue)
 
     @property
     def packet_count(self) -> int:
@@ -334,29 +322,16 @@ class Port(PortStats):
         return self._queue[0][1].size if self.busy else 0
 
     def _advance(self, now: int) -> None:
-        """Bring the port's books up to the nanosecond `now`.
-
-        With propagation, service ends without a separate event. The port's one
-        event per packet fires later, when the packet reaches the far end. So
-        finished transmissions are removed here, whenever somebody is about to
-        look at the counts. A transmission ending exactly at `now` has ended.
-
-        With a waiting limit, this also recounts the waiting packets, once per
-        nanosecond.
-        """
+        """Retire finished bookings and count waiting packets at nanosecond `now`."""
         queue = self._queue
 
-        # Retire the transmissions that are over, noting how many ended just now.
-        # Without a delay this loop does nothing: `_deliver` retires them.
+        # Stop at an ordinary transmission. Its own event frees its place,
+        # even if that event and this read fall in the same nanosecond.
         tied = 0
-        while self.delay and queue and queue[0][0] <= now:
-            end, packet = queue.popleft()
+        while queue and queue[0][0] <= now and queue[0][2] is _BOOKED:
+            end, packet, _ = queue.popleft()
             tied += end == now
-
-            # Date the departure at `end`, which may be earlier than `now`. A
-            # shared buffer keeps the place until a later stage releases it.
-            if self._retained is None:
-                self.depart(packet.size, end)
+            self.depart(packet.size, end)
 
         # Count the waiting packets at the first look in a new nanosecond. Later
         # arrivals in the same nanosecond just add to the count (see `put`), so
@@ -372,11 +347,10 @@ class Port(PortStats):
     def put(self, packet: Packet) -> simpy.Event | None:
         """Admit and schedule one delivery, or return None on a drop."""
         now = to_ns(self.env.now)
-        delay = self.delay
+        queue = self._queue
 
         # The admission test reads the counts directly, so update them first.
-        # Without a delay or a waiting limit they are already current.
-        if self.waiting_limit or delay:
+        if self.waiting_limit or (queue and queue[0][2] is _BOOKED):
             self._advance(now)
 
         if not self.accepts(packet, now):
@@ -392,60 +366,51 @@ class Port(PortStats):
         if self.waiting_limit:
             self._waiting += 1
 
+        out = self.out
         rate = self.rate
-        if rate or delay:
-            queue = self._queue
+        if not rate:
+            # No serialization. Hand over the packet before returning.
+            self._deliver((now, packet, out), never_queued=True)
+            return self._accepted
 
-            # Service starts when both the packet and the link are ready: now,
-            # or when the packet ahead has been sent.
-            start = queue[-1][0] if queue else now
+        # Start when both packet and link are ready. Convert bytes to bits
+        # at the link rate, rounding each transmission up to whole ns.
+        start = queue[-1][0] if queue else now
+        end = start + serialization_ns(packet.size, rate)
 
-            # Convert packet bytes to link bits and round each service up to ns,
-            # as Days does. With rate zero, sending takes no time.
-            end = start + serialization_ns(packet.size, rate) if rate else now
-            item = end, packet
-            queue.append(item)
-
-            # The one event covers both sending and propagation. Its key is
-            # drawn now, which fixes its place among events of the same instant.
-            arrival = end + max(0, to_ns(delay)) if delay else end
-            call_at(self.env, arrival, self._delivery, item, key=self.origin.draw())
+        # Only a dedicated fixed wire can book ahead (see ns.port.wire).
+        # A downstream stage sharing this buffer needs the release callback.
+        # Packets that will enter the wire with their own event must go first.
+        if (
+            self._retained is None
+            and (not queue or queue[-1][2] is _BOOKED)
+            and type(out) is Wire
+            and out.origin is self.origin
+            and out.fixed_ns
+        ):
+            queue.append((end, packet, _BOOKED))
+            out.carry(packet, end)
         else:
-            # Nothing to wait for: hand the packet over before returning.
-            self._deliver((now, packet), never_queued=True)
+            item = end, packet, out
+            queue.append(item)
+            call_at(self.env, end, self._delivery, item, key=self.origin.draw())
 
         return self._accepted
 
-    def _deliver(self, transmission: tuple[int, Packet], never_queued: bool = False) -> None:
-        """Hand a packet to `out`, at the end of its transmission and delay.
+    def _deliver(self, item: tuple[int, Packet, Any], never_queued: bool = False) -> None:
+        """End ordinary service, then hand the packet to its chosen output."""
+        end, packet, out = item
+        if not never_queued:
+            # Retire any earlier bookings and count waiting packets while this
+            # one is still at the head, as the waiting count assumes.
+            if self.waiting_limit or self._queue[0] is not item:
+                self._advance(end)
+            self._queue.popleft()
 
-        `never_queued` marks a packet that `put` hands over at once, without
-        putting it into the transmission queue first.
-        """
-        end, packet = transmission
-        retained = self._retained
-
-        if self.delay:
-            # `_advance` does the bookkeeping. Note when the packet left the
-            # port and entered the link, as a Wire would.
-            packet.current_time = seconds(end)
+        # Free the place before a possible synchronous reply. A shared buffer
+        # instead gives the next stage the means to release it later.
+        if self._retained is None:
+            self.depart(packet.size, end)
+            out.put(packet)
         else:
-            # Without a delay, this event is also the end of the transmission.
-            if not never_queued:
-                # Recount the waiting packets while this one is still at the
-                # head of the queue, which is what the count assumes.
-                if self.waiting_limit:
-                    self._advance(end)
-                self._queue.popleft()
-
-            # Free the place before `out.put`, which may send a packet back here.
-            if retained is None:
-                self.depart(packet.size, end)
-
-        # Sharing can be enabled while an earlier packet is still in flight. Such
-        # a packet is not in the store, and has already given up its place.
-        if retained is None or (self.delay and packet not in retained.items):
-            self.out.put(packet)
-        else:
-            # The next stage releases the place when it is done with the packet.
-            self.out.put(packet, upstream_update=self.update, upstream_store=retained)
+            out.put(packet, upstream_update=self.update, upstream_store=self._retained)

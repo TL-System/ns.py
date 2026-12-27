@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 import simpy
 
 from ns.packet.packet import Packet
+from ns.port.wire import Wire
 from ns.scheduler.credit import Credit
 from ns.scheduler.pfc import PFC
 from ns.utils.schedule import (
@@ -50,7 +51,6 @@ from ns.utils.schedule import (
     ScheduledEvent,
     call_at,
     processed,
-    seconds,
     serialization_ns,
     to_ns,
 )
@@ -65,8 +65,9 @@ class Host:
     Register each endpoint by flow ID in ``senders`` or ``receivers``. Connect
     their outputs, including a receiver's replies, to ``host.tx``. A RoCE
     sender registers for turns instead and builds a frame only when chosen.
-    Connect ``host.out`` to the next element, with the propagation ``delay`` of
-    the link, or to a Wire. Incoming packets go to ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
+    Connect ``host.out`` to a Wire for propagation or directly to the next
+    element. Incoming packets go to ``host.put``. Flow IDs must be sortable to
+    break ties in the transmit queue.
 
     Each transmission gets a unique ``uid`` without changing the sender's
     ``packet_id``. IDs start at zero locally. With numbered origins, give every
@@ -92,9 +93,6 @@ class Host:
         priority flow control of the link. Defaults to None.
     credit: Credit or None
         credit flow control of the link. Defaults to None. Not with `pfc`.
-    delay: float
-        propagation delay of the link in seconds. Defaults to 0. `out` gets each
-        packet this long after its last bit has left.
     """
 
     def __init__(
@@ -106,19 +104,15 @@ class Host:
         process_count: int | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
-        delay: float = 0,
     ) -> None:
         if rate <= 0:
             raise ValueError("Host rate must be positive.")
-        if delay < 0:
-            raise ValueError("Host delay must be nonnegative.")
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
 
-        # The clock, and the speed (bits/s) and propagation delay (s) of the link.
+        # The clock and the link speed in bits/s.
         self.env = env
         self.rate = rate
-        self.delay = delay
 
         # PFC: for each paused priority, how many receivers hold it. A priority
         # that nobody holds has no entry.
@@ -438,15 +432,14 @@ class _TransmitQueue:
         # The next switch uses `upstream` to pause this card or return credits.
         setattr(packet, "upstream", host)
 
-        # The next element gets the packet once its last bit has left and has
-        # crossed the link. Nothing can stop a frame that is being sent, so its
-        # arrival is known now, and one event covers both steps.
+        # The chosen frame will finish even if the card is paused. A fixed
+        # wire can book the far end now (see ns.port.wire).
         host.packets_sent += 1
-        arrival = self._free_ns
-        if host.delay:
-            packet.current_time = seconds(arrival)  # When it enters the link.
-            arrival += to_ns(host.delay)
-        call_at(host.env, arrival, host.out.put, packet, key=host.origin.draw())
+        out = host.out
+        if type(out) is Wire and out.origin is host.origin and out.fixed_ns:
+            out.carry(packet, self._free_ns)
+        else:
+            call_at(host.env, self._free_ns, out.put, packet, key=host.origin.draw())
 
         # The card plans its next decision for the time when the last bit has left.
         if self._waiting or self._ready:
