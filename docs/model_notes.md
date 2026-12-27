@@ -162,8 +162,9 @@ print(net.switches[9].demux.packets_received, net.switches[8].demux.packets_rece
 ```
 
 This prints `2 6`. Spine 9 carries the first two data packets. Spine 8 carries
-the next two and all four ACKs. ACKs, NACKs, ECN echoes and congestion
-notifications (CNPs) all follow the reply path with the data flow's ID.
+the next two and all four ACKs. ACKs and NACKs, with any ECN echo they carry,
+and congestion notifications (CNPs) follow the reply path with the data flow's
+ID.
 
 [Priority flow control](#priority-flow-control) and [credit returns](#link-credits)
 travel one link back to the transmitter that sent the packet, on either path.

@@ -102,8 +102,7 @@ def scenario(seed: int) -> str:
     segments = rng.randint(1, 3)
     per_server = rng.randint(1, 4)
     nics = rng.randint(2 if segments == 1 else 1, 4)
-    servers = segments * nics
-    gpus = servers * per_server
+    gpus = segments * nics * per_server
 
     # Days uses separate rates in bits/s but one propagation delay for both tiers.
     gbps = rng.choice([8, 11, 16, 25, 40, 100])
@@ -157,12 +156,11 @@ ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5
         port_rate=None,
     )
 
-    # Only inter-server messages. Two each way exercise independent source
-    # ports for (a, b) and (b, a). Extra senders contend for the NIC at b.
-    left, right = rng.sample(range(servers), 2)
-    a = left * per_server + rng.randrange(per_server)
-    b = right * per_server + rng.randrange(per_server)
-    others = [gpu for gpu in range(gpus) if gpu // per_server != right]
+    # Two messages each way exercise independent source ports for (a, b) and
+    # (b, a). Extra senders contend for the NIC at b. All traffic uses the
+    # network, also between two GPUs of one server.
+    a, b = rng.sample(range(gpus), 2)
+    others = [gpu for gpu in range(gpus) if gpu != b]
     pairs = [(a, b), (b, a), (a, b), (b, a)]
     pairs.extend((rng.choice(others), b) for _ in kinds[4:])
     rng.shuffle(kinds)

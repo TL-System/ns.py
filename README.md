@@ -94,6 +94,7 @@ The network components that have already been implemented include:
 * `FlowDemux`: a demultiplexing element that splits packet streams by flow ID.
 
 * `FIBDemux`: a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
+
 * [Rail ECMP](docs/model_notes.md#rail-ecmp) lets data and replies use different spines.
 
 * `TokenBucketShaper`: a token bucket shaper.

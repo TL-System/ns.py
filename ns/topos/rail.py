@@ -167,8 +167,8 @@ class ECMP:
 
         Call once per routed message in flow order for data and feedback. Both
         paths are lists of node IDs that start at their sender: the first runs
-        from `src` to `dst`, the second from `dst` back to `src`. Feedback includes
-        ACKs, NACKs, ECN echoes and congestion notifications.
+        from `src` to `dst`, the second from `dst` back to `src`. Feedback means
+        ACKs, NACKs and congestion notifications.
 
         The two paths may cross different spines, because the receiver's rail
         switch hashes the feedback header on its own. Give a `Network` both

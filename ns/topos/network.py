@@ -481,13 +481,15 @@ class Network:
         receiving host back to the sender and may cross different switches.
         For rail ECMP, use `net.route(flow_id, *router.routes(src, dst))`.
 
-        ACKs, NACKs, ECN echoes and congestion notifications (CNPs) all use the
-        reply path with the same flow ID. Priority flow control and link credits
-        go back just one link to the previous transmitter on either path.
-        HPCC replies carry the data path's stamps without adding any of their own.
+        A reply is a packet with an acknowledgment number (TCP or RoCE ACKs and
+        NACKs) or a RoCE control packet, such as a congestion notification (CNP).
+        It carries the same flow ID as the data. PAUSE frames and link credits are
+        not replies: on either path they go back one link, to the previous
+        transmitter. HPCC ACKs return the data path's stamps and collect no new ones.
 
-        Route each flow once, before creating an HPCC sender so it can reserve
-        space for the stamps. The script attaches the source and sink to the hosts.
+        This only fills forwarding tables. Attaching the source and the sink to
+        the two hosts is up to the script. A flow can be routed once. Call this
+        before creating an HPCC sender, which needs the number of switches.
         """
 
         # Check both paths before changing either table. On an undirected graph
