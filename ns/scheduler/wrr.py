@@ -46,6 +46,7 @@ class WRRServer(Scheduler):
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
         super().__init__(
             env,
@@ -59,6 +60,7 @@ class WRRServer(Scheduler):
             ecn,
             pfc,
             credit,
+            telemetry,
         )
         self.weights = class_values(weights, "weights")
         if any(not weight.is_integer() for weight in self.weights.values()):

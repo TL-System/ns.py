@@ -41,6 +41,7 @@ class WFQServer(Scheduler):
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
         super().__init__(
             env,
@@ -54,6 +55,7 @@ class WFQServer(Scheduler):
             ecn,
             pfc,
             credit,
+            telemetry,
         )
         # Through str, 0.1 means 1/10 and a numpy integer cannot overflow.
         self.weights = {

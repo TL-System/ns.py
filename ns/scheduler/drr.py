@@ -54,6 +54,7 @@ class DRRServer(Scheduler):
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
         super().__init__(
             env,
@@ -67,6 +68,7 @@ class DRRServer(Scheduler):
             ecn,
             pfc,
             credit,
+            telemetry,
         )
         if not isfinite(mtu_bytes) or mtu_bytes <= 0:
             raise ValueError("mtu_bytes must be finite and positive.")

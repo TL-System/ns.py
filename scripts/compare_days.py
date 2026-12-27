@@ -21,6 +21,7 @@ from ns.flow.cubic import TCPCubic
 from ns.flow.dcqcn import DCQCN
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow as Stream
+from ns.flow.hpcc import HPCC
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
@@ -70,9 +71,33 @@ class DCQCNKey:
     cc: DCQCN = field(compare=False)
 
 
+class HPCCKey(NamedTuple):
+    """Sort absent rates as zero. Resolve them only after assigning flow IDs."""
+
+    base_rtt_ns: int
+    ai_bytes: int
+    min_rate_bps: int = 0
+    max_rate_bps: int = 0
+    int_bytes_per_hop: int = 0
+    target_ppm: int = 950_000
+    max_stage: int = 5
+
+    def controller(self, host_rate: float) -> HPCC:
+        return HPCC(
+            self.base_rtt_ns,
+            self.max_rate_bps or host_rate,
+            min_rate=self.min_rate_bps or None,
+            ai_bytes=self.ai_bytes,
+            int_bytes_per_hop=self.int_bytes_per_hop,
+            target_ppm=self.target_ppm,
+            max_stage=self.max_stage,
+        )
+
+
 class RoCE(NamedTuple):
     """Days' RoceTrafficKey order. A zero reorder window sorts Go-back-N first."""
 
+    hpcc: HPCCKey | tuple[()]  # Empty sorts line rate before HPCC.
     feedback_priority: int
     retransmit_timeout_ns: int
     ack_every_packets: int = 1
@@ -175,19 +200,39 @@ def dcqcn_key(
     return DCQCNKey(key, cnp, pacing, feedback, cc)
 
 
-def roce_key(traffic: Table, priority: int) -> RoCE:
+def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
     """DCQCN is the default. A controller-free pair uses the host line rate."""
     options = traffic.get("roce", {}).copy()
     if "retransmit_timeout_ns" not in options:
         raise ValueError("RoCE needs retransmit_timeout_ns, or 0 for no timer.")
     control = options.pop("congestion_control", "dcqcn")
-    if control not in ("dcqcn", "none"):
-        raise ValueError('RoCE supports congestion_control = "dcqcn" or "none".')
+    if control not in ("dcqcn", "none", "hpcc"):
+        raise ValueError('Choose RoCE congestion_control = "dcqcn", "none" or "hpcc".')
     if control == "dcqcn" and "dcqcn" not in traffic:
         raise ValueError("DCQCN requires a [flow.traffic.dcqcn] table.")
     if control == "none" and "dcqcn" in traffic:
         raise ValueError("Fixed-rate RoCE takes no DCQCN table.")
     recovery = options.pop("recovery", "go_back_n")
+    hpcc: HPCCKey | tuple[()] = ()
+    if control == "hpcc":
+        if "dcqcn" in traffic:
+            raise ValueError("HPCC takes no [flow.traffic.dcqcn] table.")
+        if {"window_bytes", "variable_window"} & options.keys():
+            raise ValueError("HPCC sets its own window.")
+        if recovery != "go_back_n":
+            raise ValueError("HPCC requires Go-back-N recovery.")
+        config = traffic.get("hpcc", {}).copy()
+        if "base_rtt_ns" not in config:
+            raise ValueError("HPCC needs base_rtt_ns in [flow.traffic.hpcc].")
+        if unknown := config.keys() - HPCCKey._fields:
+            raise ValueError(f"Unknown HPCC option {min(unknown)!r}.")
+        for name in ("min_rate_bps", "max_rate_bps"):
+            if config.get(name, 1) <= 0:
+                raise ValueError(f"HPCC {name} must be positive.")
+        config.setdefault("ai_bytes", mtu)
+        hpcc = HPCCKey(**config)
+    elif "hpcc" in traffic:
+        raise ValueError('The hpcc table requires congestion_control = "hpcc".')
     if recovery == "selective":
         for name in ("retransmit_timeout_ns", "reorder_packets", "retry_limit"):
             if type(options.get(name)) is not int or options[name] <= 0:
@@ -206,9 +251,9 @@ def roce_key(traffic: Table, priority: int) -> RoCE:
     feedback = options.pop("feedback_priority", priority)
     if not 0 <= feedback <= 7:
         raise ValueError("feedback_priority must be between 0 and 7.")
-    if unknown := options.keys() - RoCE._fields:
+    if unknown := options.keys() - RoCE._fields[2:]:
         raise ValueError(f"Unknown RoCE option {min(unknown)!r}.")
-    return RoCE(feedback, **options)
+    return RoCE(hpcc, feedback, **options)
 
 
 def flow_key(flow: Table) -> Flow:
@@ -222,6 +267,8 @@ def flow_key(flow: Table) -> Flow:
         raise ValueError(f"{kind} requires a positive byte size.")
     if "dcqcn" in traffic and kind not in ("RoCE", "DCQCN"):
         raise ValueError("DCQCN options require a DCQCN or RoCE flow.")
+    if "hpcc" in traffic and kind != "RoCE":
+        raise ValueError("HPCC options require a RoCE flow.")
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
@@ -229,10 +276,10 @@ def flow_key(flow: Table) -> Flow:
     if kind in ("RoCE", "DCQCN"):
         if not 0 <= priority <= 7:
             raise ValueError(f"{kind} priority must be between 0 and 7.")
-        if {"tcp", "swift", "hpcc"} & traffic.keys():
+        if {"tcp", "swift"} & traffic.keys():
             raise ValueError(f"Unsupported controller table on {kind} traffic.")
         if kind == "RoCE":
-            roce = roce_key(traffic, priority)
+            roce = roce_key(traffic, priority, packet_size)
         elif "roce" in traffic:
             raise ValueError("DCQCN flows take no RoCE options.")
         if kind == "DCQCN" or "dcqcn" in traffic:
@@ -333,12 +380,13 @@ def switch_port(
     pfc: PFC | None = None,
     credit: Credit | None = None,
     credited_inputs: bool = False,
+    telemetry: bool = False,
 ) -> Port | Scheduler:
     """Build one egress using the scenario's waiting capacity and class table."""
     kind = switch["discipline"]
     capacity = switch["capacity"]
     if kind == "FIFO":
-        if ecn is None and pfc is None and credit is None and not credited_inputs:
+        if not (ecn or pfc or credit or credited_inputs or telemetry):
             return Port(env, rate, origin=origin, waiting_limit=capacity)
         return FIFOServer(
             env,
@@ -348,6 +396,7 @@ def switch_port(
             ecn=ecn,
             pfc=pfc,
             credit=credit,
+            telemetry=telemetry,
         )
     if kind == "SP":
         # Days defaults to one priority when the list is absent or empty.
@@ -374,6 +423,7 @@ def switch_port(
         ecn=ecn,
         pfc=pfc,
         credit=credit,
+        telemetry=telemetry,
     )
 
 
@@ -393,6 +443,9 @@ def simulate(scenario: Table, output: Path) -> Counts:
     if {"flow_set", "collective", "collective_set", "compute"} & scenario.keys():
         raise ValueError("Only explicit flows are supported.")
     flows = sorted(map(flow_key, scenario.get("flow", [])))
+    telemetry = any(f.roce and f.roce.hpcc for f in flows)
+    if telemetry and any(f.roce and f.roce.reorder_packets for f in flows):
+        raise ValueError("Days cannot combine HPCC with selective RoCE.")
 
     env = simpy.Environment()
     rec = Recorder(env)
@@ -440,6 +493,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 pfc=pfc,
                 credit=credit,
                 credited_inputs=mode == "Credit",
+                telemetry=telemetry,
             )
         wire = Wire(env, lambda ns=delay: seconds(ns), wire_id=i, origin=origin)
         device.out = FIBDemux(ends=departures[i])
@@ -535,6 +589,10 @@ def simulate(scenario: Table, output: Path) -> Counts:
                         rec_arrivals=False,
                         rec_waits=False,
                     )
+                    controller = control.cc if control else None
+                    if pair.hpcc:
+                        stream.path = path
+                        controller = pair.hpcc.controller(sender.rate)
                     roce = RoCEPacketGenerator(
                         env,
                         stream,
@@ -545,7 +603,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
                         window=pair.window_bytes,
                         priority=flow.priority,
                         variable_window=pair.variable_window,
-                        cc=control.cc if control else None,
+                        cc=controller,
                     )
                 roce.on_frame = rec.source(route=route).put
                 receiver.out = rec.source(destination.tx, route=reverse)

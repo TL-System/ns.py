@@ -22,7 +22,7 @@ class SimplePacketSwitch:
     service. None allows unlimited residency and zero admits nothing.
     Connect ports[i].out and read resident counts on egress_ports[i].
 
-    With ECN, PFC or credits, a FIFOServer chooses when to start service.
+    With ECN, PFC, credits or telemetry, a FIFOServer chooses when to start service.
     Give a credit list with None for host-facing outputs.
     """
 
@@ -38,10 +38,11 @@ class SimplePacketSwitch:
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: PortCredits = None,
+        telemetry: bool = False,
         flow_classes: Classifier = by_flow,
     ) -> None:
         self.env = env
-        if ecn is None and pfc is None and credit is None:
+        if ecn is None and pfc is None and credit is None and not telemetry:
             self.ports = self.egress_ports = [
                 Port(
                     env, port_rate, qlimit=buffer_size, element_id=f"{element_id}_{i}", debug=debug
@@ -61,6 +62,7 @@ class SimplePacketSwitch:
                     ecn=ecn,
                     pfc=pfc,
                     credit=pool,
+                    telemetry=telemetry,
                 )
                 self.ports.append(output)
                 name = f"{element_id}_{i}"

@@ -42,6 +42,7 @@ class SPServer(Scheduler):
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
         super().__init__(
             env,
@@ -55,6 +56,7 @@ class SPServer(Scheduler):
             ecn,
             pfc,
             credit,
+            telemetry,
         )
         self.element_id = uuid.uuid1()
         self.prio = class_values(priorities, "priorities", positive=False)
