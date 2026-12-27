@@ -201,19 +201,20 @@ class _TransmitQueue:
     def reconsider(self) -> None:
         """Keep one service event only if the winner has enough credit."""
         host = self.host
-        if self._ready or host._paused:
+        if host.credit or host._paused:
             choice = self._choose()
+            eligible = choice is not None
+            if host.credit and choice is not None:
+                if isinstance(choice, tuple):
+                    size = choice[4].size
+                else:
+                    size = self._ready[choice].frame_bytes
+                # Each whole credit covers unit_bytes of this frame.
+                eligible = size <= host.available_credits * host.credit.unit_bytes
         else:
-            choice = self._waiting[0] if self._waiting else None
-        if host.credit and choice is not None:
-            if isinstance(choice, tuple):
-                size = choice[4].size
-            else:
-                size = self._ready[choice].frame_bytes
-            # Each whole credit covers unit_bytes of this frame.
-            if size > host.available_credits * host.credit.unit_bytes:
-                choice = None
-        if choice is None:
+            # Everyone can send. Choose just once, after all arrivals and timers.
+            eligible = bool(self._ready or self._waiting)
+        if not eligible:
             if self._choice is not None:
                 self._choice.cancel()
                 self._choice = None
