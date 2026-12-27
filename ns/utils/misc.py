@@ -79,8 +79,11 @@ class TrTCM:
         self.committed_bucket = cbs
         self.last_time = env.now
 
-    def put(self, packet: Packet) -> None:
-        """Refill and color immediately; this element introduces no SimPy wait."""
+    def put(self, packet: Packet) -> Any:
+        """Refill and color immediately; this element introduces no SimPy wait.
+
+        Returns what the next element returns, which is None if it drops the packet.
+        """
         # The buckets are refilled only when a packet needs them, with all the
         # credit earned since the previous one.
         elapsed = self.env.now - self.last_time
@@ -105,4 +108,4 @@ class TrTCM:
             self.peak_bucket -= packet.size
             self.committed_bucket -= packet.size
 
-        self.out.put(packet)
+        return self.out.put(packet)

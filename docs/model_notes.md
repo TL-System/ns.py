@@ -96,9 +96,10 @@ With a shared random generator, a seeded run with random loss or delay can now d
 
 For packet admission, `put(packet)` returns `None` on a drop and any other
 value on acceptance. A demux passes through the selected output's result
-and drops packets with no route. Ports, wires, schedulers and packet sinks
-return an already processed event on acceptance, so a yielding sender can
-continue immediately.
+and drops packets with no route. A `TrTCM` passes through its output's result.
+A splitter passes through that of its first output, which gets the original
+packet. Ports, wires, schedulers and packet sinks return an already processed
+event on acceptance, so a yielding sender can continue immediately.
 
 Pass `origin=port.origin` to the wire following a port. Simultaneous FIFO
 deliveries run in origin order, then in sequence within each origin. The

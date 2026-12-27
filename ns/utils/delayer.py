@@ -63,10 +63,13 @@ class Delayer:
 
             self.out.put(packet)
 
-    def put(self, packet: Packet) -> None:
-        """Queue the original packet with its independently sampled deadline."""
+    def put(self, packet: Packet) -> simpy.Event:
+        """Queue the original packet with its independently sampled deadline.
+
+        Returns an event of the internal store. Every packet is accepted.
+        """
         delay_time = uniform(0, self.max_delay)
-        self.queue.put((packet, self.env.now + delay_time))
+        return self.queue.put((packet, self.env.now + delay_time))
 
 
 class StackDelayer:
@@ -110,6 +113,9 @@ class StackDelayer:
 
             self.out.put(packet)
 
-    def put(self, packet: Packet) -> None:
-        """Queue the original packet for sequential processing."""
-        self.queue.put(packet)
+    def put(self, packet: Packet) -> simpy.Event:
+        """Queue the original packet for sequential processing.
+
+        Returns an event of the internal store. Every packet is accepted.
+        """
+        return self.queue.put(packet)
