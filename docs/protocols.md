@@ -43,15 +43,16 @@ says how to check that yourself.
 
 | Protocol | In ns.py | Read more |
 | --- | --- | --- |
-| Shortest paths | `routing.shortest_path` | [Coverage](exact.md#coverage) |
-| ECMP on fat trees | `routing.fat_tree_ecmp` | [Spraying and ECMP](model_notes.md#per-packet-spraying) |
+| Shortest paths | `routing.shortest_path` | [Topologies and routes](model_notes.md#topologies-and-routes) |
+| ECMP on fat trees | `routing.fat_tree_ecmp` | [Topologies and routes](model_notes.md#topologies-and-routes) |
 | ECMP on rail fabrics | `rail.ECMP` | [Rail ECMP](model_notes.md#rail-ecmp) |
 | Per-packet spraying | `Network.spray`, random or permuted | [Spraying](model_notes.md#per-packet-spraying) |
 
 ## Collectives
 
 Each function returns the messages of one collective. `Collective` runs them
-over TCP or RoCE.
+over TCP or RoCE, and times the messages inside a server with NVLink if you give it
+one. Without NVLink, `reduce=` of `nvls_all_reduce` is ignored.
 
 | Protocol | In ns.py | Read more |
 | --- | --- | --- |
@@ -71,7 +72,8 @@ over TCP or RoCE.
 ## Only in ns.py
 
 These have no counterpart in Days, so their results cannot be compared with it:
-`VirtualClockServer`, `REDPort`, `TokenBucketShaper`, `TwoRateTokenBucketShaper`,
-`TrTCM` and the [socket proxies](proxies.md). So is
-[sharing one buffer among several stages](model_notes.md#scheduling-choices) with
-`zero_downstream_buffer`, which builds a complex element from simple ones.
+`VirtualClockServer`, `REDPort`, `TokenBucketShaper`,
+`TwoRateTokenBucketShaper`, `TrTCM`, round-robin spraying with `routing.spray`,
+flow hashing with `routing.ecmp` and the [socket proxies](proxies.md). So is
+[sharing one buffer among several stages](model_notes.md#scheduling-choices)
+with `zero_downstream_buffer`, which builds a complex element from simple ones.

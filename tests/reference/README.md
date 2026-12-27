@@ -1,4 +1,4 @@
-# Current Days CPU reference fixtures
+# Days CPU reference fixtures
 
 Ordinary Python tests read `days_fifo.json`; Rust and a Days checkout are only
 needed to regenerate it. This is one hand-built FIFO case, not a simulator
@@ -24,8 +24,9 @@ the recorded fixture.
 Packets arrive directly at switch node 1, in the listed order; route link 0 is
 metadata for the already completed source hop. Link 1 serializes at 8 Gbit/s and
 propagates for 100 ns to terminal host 2. Queue capacity 0 in Days and `qlimit=None`
-in ns.py both permit this unbounded case. Finite capacities are deliberately not
-compared here: Days counts waiting packets, while ns.py counts service as well.
+in ns.py both permit this unbounded case. Finite capacities are not compared here.
+Days counts waiting packets, like `waiting_limit` in ns.py, while `qlimit` counts
+the packet in service too.
 The packets cover simultaneous arrivals, arrival during service, arrival at a
 service completion, and restart after an idle period. Sizes make every
 serialization interval an integral number of nanoseconds.
@@ -42,17 +43,18 @@ command, compiler version, helper source and dependency-lock hashes, explicit
 input, and actual CPU output. The [FIFO tests](../port/test_days_fifo.py)
 check the results against hand calculations and the simulated port and wire.
 
-## Current Days CPU scheduler fixtures
+## Days CPU scheduler fixtures
 
 The same wrapper regenerates the recorded SP, DRR, and WFQ cases with
 `--case schedulers`. Run `uv run --locked pytest -q tests/scheduler/test_days_schedulers.py` to consume them without Rust.
 The [scheduler fixture](days_schedulers.json) records the inputs and CPU
 departures. The [comparison tests](../scheduler/test_days_schedulers.py)
-check four matching cases and one DRR counterexample. In the counterexample,
-class 1 activates before class 0. ns.py follows activation order, while Days
-serves class 0 first.
+check four matching cases and one WFQ counterexample. In the counterexample,
+this older CPU revision drops a class's weight as soon as its last packet has
+left. Later Days and ns.py keep counting it while its fluid work lasts, so
+they send packet 12 before packet 9.
 
-## Current Days CPU TCP fixtures
+## Days CPU TCP fixtures
 
 The TCP cases use Days `fa99eb32e57762c635f57904a269093d93f4fcbf`.
 [`days_tcp.rs`](days_tcp.rs) sets the initial controller state directly so
