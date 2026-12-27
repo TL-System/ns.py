@@ -29,6 +29,11 @@ Flow control can hold the card back, so that the switch at the other end of the 
 to drop packets. With PFC (priority flow control) the switch pauses one priority, a class of
 traffic, and the card skips it. With credits, the card may send only as many bytes as the switch
 has reserved room for.
+
+Once a packet is chosen, the card knows when its last bit will leave. Ordinarily an event at that
+time hands the packet to `host.out`. If `host.out` is the card's own `Wire` with a fixed delay, the
+card instead books the arrival at the far end at once, and saves that event (see
+`ns.port.wire`).
 """
 
 from bisect import bisect_left
@@ -198,6 +203,8 @@ class Host:
                 "Pass sink= to the source or register the sink in host.receivers."
             )
 
+        # A reply that reports congestion puts a hold on the entropy value
+        # that its data packet used (see `ns.topos.routing.SprayFeedback`).
         # Apply the echo before the sender can send in response to it.
         # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
         if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
@@ -293,6 +300,8 @@ class _TransmitQueue:
             raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(host.env.now)
 
+        # For a flow that avoids congested paths, the path is chosen here, with
+        # the marks that have arrived by now.
         if host.spray_feedback:
             self._spray(packet, now)
 
@@ -448,6 +457,8 @@ class _TransmitQueue:
             self._next = sender.place + 1
             self._free_ns = start + serialization_ns(sender.frame_bytes, host.rate)
             packet = sender.next_frame(self._free_ns)
+
+            # A RoCE frame never waits in the queue, so its path is chosen now.
             if host.spray_feedback:
                 self._spray(packet, start)
 
@@ -458,13 +469,27 @@ class _TransmitQueue:
         # The next switch uses `upstream` to pause this card or return credits.
         setattr(packet, "upstream", host)
 
-        # The chosen frame will finish even if the card is paused. A fixed
-        # wire can book the far end now (see ns.port.wire).
+        # The chosen packet will finish even if the card is paused, so it is
+        # certain to leave at `_free_ns`.
         host.packets_sent += 1
         out = host.out
-        if type(out) is Wire and out.origin is host.origin and out.fixed_ns:
+
+        # Choose how it gets to `out`. The short way books the arrival at the
+        # far end of the wire now, and needs every one of the following.
+        if (
+            # The next component is a plain wire, not a tap or another element,
+            # which would expect the packet at `_free_ns`.
+            type(out) is Wire
+            # The wire is this card's own link: it was given the host's origin,
+            # so no other sender feeds it.
+            and out.origin is host.origin
+            # Its delay is a positive number, with no loss and no debug output.
+            and out.fixed_ns
+        ):
             out.carry(packet, self._free_ns)
         else:
+            # Ordinary way: an event hands the packet over when its last bit
+            # has left.
             call_at(host.env, self._free_ns, out.put, packet, key=host.origin.draw())
 
         # The card plans its next decision for the time when the last bit has left.

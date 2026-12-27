@@ -469,6 +469,18 @@ class Network:
         if not paths:
             raise ValueError("Give at least one path for spraying.")
 
+        # The four modes differ in who picks the path of a data packet:
+        #
+        #   "permute", "random"  the first switch takes the next path index from
+        #                        a sequence over the paths.
+        #   "ecmp"               the same, but the sequence runs over entropy
+        #                        values, each turned into the path it takes.
+        #   "feedback"           the sending host picks an entropy value when it
+        #                        queues the packet, skipping values on hold.
+        #
+        # In every mode the packet then carries its path index, `spray_index`,
+        # and each switch reads its output from its `SprayPorts`.
+
         # A bad path must leave every switch untouched, so collect the outputs
         # locally first. A switch may be on just a few of the paths.
         first = paths[0]
@@ -486,7 +498,8 @@ class Network:
         if mode != "feedback" and (hold is not None or saturated_pct is not None):
             raise ValueError("Only feedback spraying uses hold and saturated_pct.")
 
-        # Both entropy modes walk the values instead of the paths.
+        # Both entropy modes walk the values instead of the paths. `path_of`
+        # says which path the switches' hashes give to each value.
         if mode in ("ecmp", "feedback"):
             if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
                 raise ValueError("Give an integer entropy_count from 1 to 65536.")
@@ -499,6 +512,10 @@ class Network:
                 if type(saturated_pct) is not int or not 1 <= saturated_pct <= 100:
                     raise ValueError("Give an integer saturated_pct from 1 to 100.")
 
+                # "feedback": no switch gets a sequence of choices. The host
+                # holds the state of the flow and writes both the value and the
+                # path index into each packet.
+
                 # A mark may return while the packet waits at the host. Only
                 # the marks known at enqueue time can affect its path.
                 self._install(flow_id, outputs, first, reply_path)
@@ -508,11 +525,16 @@ class Network:
                 )
                 return
 
+            # "ecmp": visit every value once per round, in the order that
+            # "permute" uses for paths, and look up the path of each.
             values = spray_indices(entropy_count, key, "permute", seed)
             choices = (path_of(value) for value in values)
         else:
             if entropy_count is not None:
                 raise ValueError("Only ecmp and feedback spraying use entropy_count.")
+
+            # "permute" visits each path once per round, "random" draws a path
+            # for every send. Any other mode name is refused here.
             choices = spray_indices(len(paths), key, mode, seed)
 
         # Days counts sends when the host queues them. Its single link keeps
