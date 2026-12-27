@@ -11,14 +11,16 @@ everything after the gap, and the sender sends it all again. "Selective"
 recovery keeps what arrived, and the sender repeats only the missing frames.
 """
 
+from collections import deque
 from typing import Any
 
 import simpy
 
+from ns.flow.swift import Q16
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
-from ns.utils.schedule import to_ns
+from ns.utils.schedule import serialization_ns, to_ns
 
 
 class RoCESink(PacketSink):
@@ -126,8 +128,12 @@ class RoCESink(PacketSink):
         super().put(packet)
 
         # Decide between silence, an ACK and a NACK.
-        kind = "roce_ack"
-        if psn == self.bytes_delivered:
+        swift = isinstance(self, SwiftSink)
+        kind = "ack"
+        if swift and not self._reserve(packet):
+            # A full card refuses even duplicates. It always reports this.
+            kind = "resource_nack"
+        elif psn == self.bytes_delivered:
             # In order. Stay silent until enough frames have gathered, but
             # always answer the frame that completes the flow.
             self.bytes_delivered += int(size)
@@ -148,7 +154,7 @@ class RoCESink(PacketSink):
             if last is not None and now - last < self.nack_interval_ns:
                 return self._accepted
             self._last_nack_ns = now
-            kind = "roce_nack"
+            kind = "nack"
 
         # A reply travels back, naming the frame that caused it.
         self._since_ack = 0
@@ -163,19 +169,135 @@ class RoCESink(PacketSink):
 
         # HPCC's sender needs the stamps that the data collected.
         if packet.kind == "hpcc_data":
-            reply.kind = "hpcc_ack" if kind == "roce_ack" else "hpcc_nack"
+            reply.kind = "hpcc_ack" if kind == "ack" else "hpcc_nack"
             reply.hops = packet.hops
             reply.int_bytes = packet.int_bytes
             reply.size += packet.int_bytes
+        elif swift:
+            # Take the level at arrival (T2), even if the reply must wait.
+            reply.kind = "swift_" + kind
+            reply.rx_level = self.rx_level
         else:
-            reply.kind = kind
+            reply.kind = "roce_ack" if kind == "ack" else "roce_nack"
 
         # The cumulative ACK, and the echoes of send time and congestion mark.
         reply.ack = self.bytes_delivered
         reply.sent_time = packet.sent_time
-        reply.ece = packet.ce
+        reply.ece = packet.ce and not swift
         self.out.put(reply)
         return self._accepted
+
+
+class SwiftSink(RoCESink):
+    """Receive one Swift flow, draining the card at rx_service_rate bits/s.
+
+    The buffer holds at most rx_packets frames and rx_bytes payload bytes
+    (default rx_packets times the sender's MTU). Even a duplicate or a
+    frame beyond a gap must fit before the card can look at its offset.
+    The other settings are those of RoCESink.
+    """
+
+    def __init__(
+        self,
+        env: simpy.Environment,
+        *,
+        host: Host,
+        size: int,
+        rx_service_rate: float = 100e9,
+        rx_packets: int = 64,
+        rx_bytes: int | None = None,
+        ack_every_packets: int = 1,
+        nack_interval: float = 500e-6,
+        duplicate_ack: bool = True,
+        ack_size: int = 64,
+        rec_arrivals: bool = True,
+        rec_waits: bool = True,
+    ) -> None:
+        super().__init__(
+            env,
+            host=host,
+            size=size,
+            ack_every_packets=ack_every_packets,
+            nack_interval=nack_interval,
+            duplicate_ack=duplicate_ack,
+            ack_size=ack_size,
+            rec_arrivals=rec_arrivals,
+            rec_waits=rec_waits,
+        )
+        if host.env is not env:
+            raise ValueError("The sink and its host must share an environment.")
+        if not rx_service_rate.is_integer() or rx_service_rate <= 0:
+            raise ValueError(f"rx_service_rate needs positive whole bits/s, got {rx_service_rate}.")
+        if type(rx_packets) is not int or not 1 <= rx_packets <= 4096:
+            raise ValueError(f"rx_packets must be an integer from 1 to 4096, got {rx_packets}.")
+        if rx_bytes is not None and (type(rx_bytes) is not int or rx_bytes <= 0):
+            raise ValueError(f"rx_bytes must be a positive integer, got {rx_bytes}.")
+
+        # The sender supplies the default byte limit and its smoothing gain.
+        self.rx_service_rate = int(rx_service_rate)  # bits/s
+        self.rx_packets = rx_packets
+        self.rx_bytes = rx_bytes or 0
+        self._weight = 0
+
+        # Each reservation records when the application finishes reading it.
+        self._queue: deque[tuple[int, int]] = deque()  # (finish ns, bytes)
+        self._bytes = 0
+        self._packets_q16 = 0  # Smoothed packets in use.
+        self._bytes_q16 = 0  # Smoothed bytes in use.
+
+    def _sample(self) -> None:
+        """Sample both pools after every admission and every release."""
+        # The new sample is a whole count. Multiplying by the Q16 gain
+        # already gives a Q16 value, so only the old term needs division.
+        keep = Q16 - self._weight
+        self._packets_q16 = keep * self._packets_q16 // Q16 + self._weight * len(self._queue)
+        self._bytes_q16 = keep * self._bytes_q16 // Q16 + self._weight * self._bytes
+
+    def _drain(self, now: int) -> None:
+        """Catch up without events. Arrivals precede drains at the same ns."""
+        while self._queue and self._queue[0][0] < now:
+            _, size = self._queue.popleft()
+            self._bytes -= size
+            self._sample()
+
+    @property
+    def used_packets(self) -> int:
+        """Slots occupied at arrival time, including a tied drain."""
+        self._drain(to_ns(self.env.now))
+        return len(self._queue)
+
+    @property
+    def used_bytes(self) -> int:
+        """Bytes occupied at arrival time, including a tied drain."""
+        self._drain(to_ns(self.env.now))
+        return self._bytes
+
+    @property
+    def rx_level(self) -> int:
+        """Report the fuller pool on Falcon's 32-level scale."""
+        self._drain(to_ns(self.env.now))
+        packets = self._packets_q16 * 32 // (self.rx_packets * Q16)
+        size = self._bytes_q16 * 32 // (self.rx_bytes * Q16) if self.rx_bytes else 0
+        return min(31, max(packets, size))
+
+    def _reserve(self, packet: Packet) -> bool:
+        """An arrival needs room in both pools before Go-back-N inspects it."""
+        if packet.kind != "swift_data" or packet.sent_time is None or not self._weight:
+            raise ValueError("Connect a SwiftRoCE sender to this SwiftSink with sink=.")
+        now = to_ns(self.env.now)
+        self._drain(now)
+        size = int(packet.size)
+        if len(self._queue) == self.rx_packets or self._bytes + size > self.rx_bytes:
+            return False
+
+        # The application reads one packet at a time. Convert bytes to
+        # bits and round the service time up separately for each packet.
+        start = self._queue[-1][0] if self._queue else now
+        finish = start + serialization_ns(size, self.rx_service_rate)
+        self._queue.append((finish, size))
+        self._bytes += size
+        self._sample()
+        return True
 
 
 class SelectiveAck(Packet):

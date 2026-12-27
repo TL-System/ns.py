@@ -194,6 +194,7 @@ class Host:
 # the smallest tuple first. Rank 0 is a RoCE control packet, rank 1 anything else. The last three
 # keys break ties, and no two packets share a transmission ID.
 type _Entry = tuple[int, int, Hashable, int, Packet]
+_by_place = attrgetter("place")
 
 
 class _TransmitQueue:
@@ -242,7 +243,7 @@ class _TransmitQueue:
         """
 
         # `_ready` stays sorted by place, so a binary search finds the spot.
-        index = bisect_left(self._ready, sender.place, key=attrgetter("place"))
+        index = bisect_left(self._ready, sender.place, key=_by_place)
         if sender.waiting:
             self._ready.insert(index, sender)
         else:
@@ -276,7 +277,7 @@ class _TransmitQueue:
         # With credits the new packet may become the winner, and whether the
         # winner fits decides if the card can send at all: look again.
         if credit:
-            self.reconsider()
+            self.reconsider(now)
         elif self._choice is None and (not host._paused or self._open(packet)):
             # This packet alone guarantees there is work for the card.
             self._schedule(now)
@@ -313,8 +314,14 @@ class _TransmitQueue:
         # The shared queue takes the last place in the round (Days' card.rs).
         # Go once around, from the first place at or after `_next`. The index
         # `count`, one past the senders, stands for the queue.
-        start = bisect_left(self._ready, self._next, key=attrgetter("place"))
+        start = bisect_left(self._ready, self._next, key=_by_place)
         count = len(self._ready)
+        if not self.host._paused:
+            # No priorities to skip. After the queue, wrap to the first sender.
+            if start < count:
+                return start
+            return head if head is not None else 0
+
         for offset in range(count + 1):
             index = (start + offset) % (count + 1)
             if index == count:
@@ -324,11 +331,12 @@ class _TransmitQueue:
                 return index
         return None
 
-    def reconsider(self) -> None:
+    def reconsider(self, now: int | None = None) -> None:
         """Keep one service event only if the winner has enough credit.
 
         Call this after anything that can change whether the card has something
         to send: a sender joining or leaving, a PAUSE or RESUME, new credits.
+        Reuse the current time in ns when the caller already has it.
         """
         host = self.host
 
@@ -356,7 +364,7 @@ class _TransmitQueue:
                 self._choice.cancel()
                 self._choice = None
         elif self._choice is None:
-            self._schedule(to_ns(host.env.now))
+            self._schedule(to_ns(host.env.now) if now is None else now)
 
     def _schedule(self, now: int) -> None:
         """The card can start once the current frame clears the link.
@@ -398,6 +406,10 @@ class _TransmitQueue:
             # The queue had the last place, so the round starts over.
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
+            elif packet.kind in {"swift_ack", "swift_nack", "swift_resource_nack"}:
+                # Swift excludes this wait from fabric delay. The reply's own
+                # serialization still counts, so stamp the start of service.
+                packet.turnaround_ns = start - to_ns(packet.time)
         else:
             # A sender's turn: move the round past it, then let it build the
             # frame. It learns when the card is free again, and may leave the
@@ -418,4 +430,4 @@ class _TransmitQueue:
         # plans its next decision for that same time.
         call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
         if self._waiting or self._ready:
-            self.reconsider()
+            self.reconsider(start)

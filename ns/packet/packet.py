@@ -60,6 +60,11 @@ class Packet:
     # The bytes of `size` reserved for those stamps, on top of the payload.
     int_bytes: int = 0
 
+    # Swift replies report the buffer fill at data arrival. The card adds
+    # the time spent waiting for a turn once it chooses the reply.
+    rx_level: int = 0  # Smoothed fill, from 0 to 31.
+    turnaround_ns: int | None = None
+
     @property
     def is_roce_control(self) -> bool:
         """RoCE replies and CNPs go ahead of the shared data and TCP queue.
@@ -74,6 +79,9 @@ class Packet:
             "dcqcn_cnp",
             "hpcc_ack",
             "hpcc_nack",
+            "swift_ack",
+            "swift_nack",
+            "swift_resource_nack",
         }
 
     def __init__(
