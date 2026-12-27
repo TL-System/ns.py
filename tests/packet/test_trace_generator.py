@@ -52,9 +52,7 @@ def test_trace_does_not_send_at_or_after_exclusive_finish(tmp_path, arrival):
 def test_fixed_flow_format_and_empty_trace(tmp_path):
     env, source, sink = replay(tmp_path, "12 0.5 100\n", flow_id="video")
     env.run()
-    assert [(p.time, p.flow_id, p.packet_id) for p in sink.packets] == [
-        (0.5, "video", 12)
-    ]
+    assert [(p.time, p.flow_id, p.packet_id) for p in sink.packets] == [(0.5, "video", 12)]
     env, source, sink = replay(tmp_path, "")
     env.run()
     assert source.packets_sent == 0
@@ -136,16 +134,11 @@ def test_sources_replay_actual_days_cpu_fifo_input(tmp_path, source_kind):
     # Drain the finite tape; numeric run(until=t) excludes ordinary events at t.
     env.run()
     expected = fixture["output"]["departures"]
-    assert [identity for identity, _ in departures] == [
-        row["packet_id"] for row in expected
-    ]
+    assert [identity for identity, _ in departures] == [row["packet_id"] for row in expected]
     assert [time for _, time in departures] == pytest.approx(
         [r["time_ns"] for r in expected],
         rel=0,
         abs=1e-6,
     )
     assert source.packets_sent == len(rows)
-    assert (
-        sum(p.size for p in sink.packets)
-        == (fixture["output"]["summary"]["departed_bytes"])
-    )
+    assert sum(p.size for p in sink.packets) == (fixture["output"]["summary"]["departed_bytes"])

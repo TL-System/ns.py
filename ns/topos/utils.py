@@ -87,9 +87,7 @@ def generate_fib(
             # ACKs retrace the data path through each destination's local port.
             if tcp:
                 assert isinstance(flow.fid, int)  # Validated above for ACK IDs.
-                G.nodes[z]["flow_to_port"][flow.fid + 10000] = G.nodes[z][
-                    "nexthop_to_port"
-                ][a]
+                G.nodes[z]["flow_to_port"][flow.fid + 10000] = G.nodes[z]["nexthop_to_port"][a]
                 G.nodes[z]["flow_to_nexthop"][flow.fid + 10000] = a
 
     return G

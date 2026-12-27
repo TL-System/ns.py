@@ -23,9 +23,7 @@ from ns.collectives import (
 )
 
 
-def execute(
-    messages: list[Message], ranks: int, size: int, seed: int
-) -> list[list[set[int]]]:
+def execute(messages: list[Message], ranks: int, size: int, seed: int) -> list[list[set[int]]]:
     """Complete one randomly chosen ready message at a time, without barriers."""
     data = [[{rank} for _ in range(size)] for rank in range(ranks)]
     for i, m in enumerate(messages):

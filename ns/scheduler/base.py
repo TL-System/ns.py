@@ -47,9 +47,7 @@ def class_values(
         raise ValueError(f"Provide a nonempty list or dictionary of {name}.")
     pairs = enumerate(values) if isinstance(values, list) else values.items()
     classes: dict[Hashable, float] = {key: value for key, value in pairs}
-    if positive and any(
-        not isfinite(value) or value <= 0 for value in classes.values()
-    ):
+    if positive and any(not isfinite(value) or value <= 0 for value in classes.values()):
         raise ValueError(f"All {name} must be positive and finite.")
     return classes
 
@@ -120,14 +118,10 @@ class Scheduler:
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
         if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
-            raise ValueError(
-                "Give PFC priority= so that the sender pauses the same packets."
-            )
+            raise ValueError("Give PFC priority= so that the sender pauses the same packets.")
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
-        if waiting_limit is not None and (
-            not isinstance(waiting_limit, int) or waiting_limit < 0
-        ):
+        if waiting_limit is not None and (not isinstance(waiting_limit, int) or waiting_limit < 0):
             raise ValueError("waiting_limit must be a nonnegative packet count.")
         self.env = env
         self.rate = rate
@@ -170,9 +164,7 @@ class Scheduler:
 
     @delay.setter
     def delay(self, _: float) -> None:
-        raise ValueError(
-            "A scheduled output has no delay of its own. Connect its out to a Wire."
-        )
+        raise ValueError("A scheduled output has no delay of its own. Connect its out to a Wire.")
 
     def set_buffer(self, limit: int | None, name: str) -> PortStats:
         """Attach a switch's resident counters before the first arrival."""
@@ -359,9 +351,7 @@ class Scheduler:
             self._returns[upstream].waiting += incoming.units(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
-        if self.current_packet is None and (
-            not self._paused or self._open(class_id, packet)
-        ):
+        if self.current_packet is None and (not self._paused or self._open(class_id, packet)):
             self._schedule_choice(now)
         return self._admitted
 
@@ -380,9 +370,7 @@ class Scheduler:
                     self._choice = None
                 return
         if self._choice is None:
-            self._choice = call_at(
-                self.env, now, self._choose, now, SERVICE, self.origin.draw()
-            )
+            self._choice = call_at(self.env, now, self._choose, now, SERVICE, self.origin.draw())
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
@@ -417,10 +405,7 @@ class Scheduler:
         if self._has_policy or self._returns:
             self._start(packet, now)
         if self.debug:
-            print(
-                f"At {self.env.now} started packet {packet.packet_id} "
-                f"in class {class_id}"
-            )
+            print(f"At {self.env.now} started packet {packet.packet_id} in class {class_id}")
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
         call_at(self.env, end, self._deliver, end, key=self.origin.draw())

@@ -113,12 +113,8 @@ def test_cutoff_keeps_queued_packets_and_excludes_pending_departures(
     host.out = recorder.departure(PacketSink(env), link=3, source=0, target=1)
     env.run(until=seconds(10))
     recorder.write(tmp_path)
-    assert (tmp_path / "arrivals.csv").read_bytes() == (
-        b"payload,time_ns,disposition,node,link\n"
-    )
-    assert (tmp_path / "departures.csv").read_bytes() == (
-        b"payload,time_ns,link,source,target\n"
-    )
+    assert (tmp_path / "arrivals.csv").read_bytes() == (b"payload,time_ns,disposition,node,link\n")
+    assert (tmp_path / "departures.csv").read_bytes() == (b"payload,time_ns,link,source,target\n")
     assert (tmp_path / "packets.csv").read_bytes() == (
         b"payload,flow,kind,size_bytes,route,hop,ecn_marked\n"
         b"0,0,data,10,3,0,0\n1,0,data,10,3,0,0\n2,0,data,10,3,0,0\n"
@@ -216,9 +212,7 @@ def test_shared_id_explains_how_to_number_several_flows() -> None:
         tap.put(Packet(1, 64, 0, flow_id=1))
 
 
-def test_recording_example_in_exact_docs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_recording_example_in_exact_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     doc = Path(__file__).resolve().parents[2] / "docs/exact.md"
     code = doc.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
     monkeypatch.chdir(tmp_path)

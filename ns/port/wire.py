@@ -56,9 +56,7 @@ class Wire:
         ):
             refuse_loss(packet)
             if self.debug:
-                print(
-                    f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}"
-                )
+                print(f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}")
             return None
 
         start = to_ns(self.env.now)

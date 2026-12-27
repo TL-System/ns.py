@@ -63,9 +63,7 @@ class Recorder:
             self.packets[payload] = _Record(packet.flow_id, size, packet.kind)
         record = self.packets[payload]
         if record.flow != packet.flow_id:
-            raise ValueError(
-                f"Packet ID {payload} is shared by multiple flows. {_ID_HINT}"
-            )
+            raise ValueError(f"Packet ID {payload} is shared by multiple flows. {_ID_HINT}")
         if link is not None and len(record.route) == record.hop:
             record.route.append(link)
         # Days keeps the RoCE echo in its ACK header, separate from the CE bit.
@@ -102,9 +100,7 @@ class Recorder:
 
         def put(packet: Packet, **kwargs: Any) -> Any:
             self._observe(packet, link)
-            self.departures.append(
-                (_payload(packet), to_ns(self.env.now), link, source, target)
-            )
+            self.departures.append((_payload(packet), to_ns(self.env.now), link, source, target))
             return out.put(packet, **kwargs)
 
         return Tap(put)
@@ -156,9 +152,7 @@ class Recorder:
             "payload time_ns link source target",
             sorted(self.departures, key=itemgetter(1, 3)),
         )
-        write_csv(
-            "arrivals.csv", "payload time_ns disposition node link", self.arrivals
-        )
+        write_csv("arrivals.csv", "payload time_ns disposition node link", self.arrivals)
         write_csv(
             "packets.csv",
             "payload flow kind size_bytes route hop ecn_marked",

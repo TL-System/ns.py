@@ -93,36 +93,26 @@ def assert_drained(env, sender, receiver, data, expected):
 def test_reorder_duplicate_and_custom_mss_short_tail():
     env, sender, receiver = connection(size=701)
     delays = {0: (0.02,), 300: (0.01, 0.012), 600: (0.03,)}
-    data = ExplicitPath(
-        env, receiver, lambda packet, _: delays.get(packet.packet_id, (0.03,))
-    )
+    data = ExplicitPath(env, receiver, lambda packet, _: delays.get(packet.packet_id, (0.03,)))
     feedback = ExplicitPath(env, sender, lambda *_: (0.005,))
     sender.out = data
     receiver.out = feedback
     env.run(until=0.1)
 
-    assert [(p.packet_id, p.size) for _, p in data.attempts] == [
-        (0, 300),
-        (300, 300),
-        (600, 101),
-    ]
+    assert [(p.packet_id, p.size) for _, p in data.attempts] == [(0, 300), (300, 300), (600, 101)]
     assert [p.packet_id for _, p in data.arrivals] == [300, 300, 0, 600]
     assert [p.ack for _, p in feedback.attempts] == [0, 0, 600, 701]
     assert receiver.packets_received[7] == 4
     assert receiver.bytes_received[7] == 1001
     assert receiver.waits[7] == pytest.approx([0.01, 0.012, 0.02, 0.03])
-    assert not any(
-        event in sender.congestion_control.events for event in ("timeout", "fast")
-    )
+    assert not any(event in sender.congestion_control.events for event in ("timeout", "fast"))
     assert_drained(env, sender, receiver, data, 701)
 
 
 def test_data_loss_retransmits_gap_after_new_data_deadline():
     env, sender, receiver = connection(size=601)
     # Drop the first attempt for [300,600); the short tail arrives beyond a gap.
-    data = ExplicitPath(
-        env, receiver, lambda packet, index: () if index == 1 else (0.01,)
-    )
+    data = ExplicitPath(env, receiver, lambda packet, index: () if index == 1 else (0.01,))
     feedback = ExplicitPath(env, sender, lambda *_: (0.01,))
     sender.out = data
     receiver.out = feedback
@@ -149,9 +139,7 @@ def test_data_loss_retransmits_gap_after_new_data_deadline():
 def test_ack_loss_repeats_physical_delivery_but_not_application_bytes():
     env, sender, receiver = connection(size=123)
     data = ExplicitPath(env, receiver, lambda *_: (0.01,))
-    feedback = ExplicitPath(
-        env, sender, lambda packet, index: () if index == 0 else (0.01,)
-    )
+    feedback = ExplicitPath(env, sender, lambda packet, index: () if index == 0 else (0.01,))
     sender.out = data
     receiver.out = feedback
     env.run(until=1.1)
@@ -179,11 +167,7 @@ def test_synchronous_receiver_ack_cancels_registered_new_send_timer():
     sender.out = ImmediateReceiver()
     receiver.out = sender
     env.run(until=0.1)
-    assert [(p.packet_id, p.size) for _, p in data.attempts] == [
-        (0, 300),
-        (300, 300),
-        (600, 101),
-    ]
+    assert [(p.packet_id, p.size) for _, p in data.attempts] == [(0, 300), (300, 300), (600, 101)]
     assert receiver.bytes_received[7] == 701
     assert sender.congestion_control.events == ["ack", "ack", "ack"]
     assert_drained(env, sender, receiver, data, 701)
@@ -218,9 +202,7 @@ def test_receiver_ack_at_deadline_cancels_timeout_in_either_scheduling_order(ack
 
 def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data():
     env, sender, receiver = connection(size=601, cwnd=300, finish=0.5)
-    data = ExplicitPath(
-        env, receiver, lambda packet, index: () if index == 0 else (0.01,)
-    )
+    data = ExplicitPath(env, receiver, lambda packet, index: () if index == 0 else (0.01,))
     feedback = ExplicitPath(env, sender, lambda *_: (0.01,))
     sender.out = data
     receiver.out = feedback
@@ -229,10 +211,7 @@ def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data():
     assert sender.next_seq == 300
     assert receiver.bytes_delivered == 0
     env.run(until=1.1)
-    assert [(time, p.packet_id, p.size) for time, p in data.attempts] == [
-        (0, 0, 300),
-        (1, 0, 300),
-    ]
+    assert [(time, p.packet_id, p.size) for time, p in data.attempts] == [(0, 0, 300), (1, 0, 300)]
     assert_drained(env, sender, receiver, data, 300)
 
 

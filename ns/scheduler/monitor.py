@@ -77,11 +77,7 @@ class ServerMonitor:
                 )
             yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, AFTER_SERVICE)
 
-            current = (
-                self.server.packet_in_service()
-                if self.pkt_in_service_included
-                else None
-            )
+            current = self.server.packet_in_service() if self.pkt_in_service_included else None
             if current is not None:
                 if hasattr(self.server, "current_class"):
                     service_class = self.server.current_class

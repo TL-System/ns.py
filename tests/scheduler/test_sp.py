@@ -43,11 +43,7 @@ def test_larger_priority_wins_and_equal_priorities_keep_arrival_order(priorities
     env.run()
 
     # Equal-priority flows share a FIFO; priority numbers need not be class IDs.
-    assert [item for _, item in server.out.received] == [
-        packets[1],
-        packets[2],
-        packets[0],
-    ]
+    assert [item for _, item in server.out.received] == [packets[1], packets[2], packets[0]]
     assert [time for time, _ in server.out.received] == pytest.approx([0.2, 0.5, 0.9])
 
 
@@ -177,9 +173,7 @@ def test_zero_buffer_standalone_input_does_not_require_upstream_hooks():
 
 def test_downstream_release_propagates_only_when_the_packet_is_pulled():
     env = simpy.Environment()
-    server = server_with_sink(
-        env, [1, 9], zero_buffer=True, zero_downstream_buffer=True
-    )
+    server = server_with_sink(env, [1, 9], zero_buffer=True, zero_downstream_buffer=True)
     upstream = simpy.Store(env)
     low, high = packet(0), packet(1, 1)
     released = []

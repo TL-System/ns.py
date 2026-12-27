@@ -73,11 +73,7 @@ def test_controller_mss_and_short_tail_are_respected():
     env = simpy.Environment()
     sender, output = sender_for(env, 257, cc=TransportCC(mss=100))
     env.run(until=0.01)
-    assert [(p.packet_id, p.size) for _, p in output.records] == [
-        (0, 100),
-        (100, 100),
-        (200, 57),
-    ]
+    assert [(p.packet_id, p.size) for _, p in output.records] == [(0, 100), (100, 100), (200, 57)]
     assert sender.next_seq == 257
 
 
@@ -135,12 +131,7 @@ def test_invalid_ack_does_not_change_transport_or_controller(sequence, flow_id):
     env.run(until=0.01)
     before = (sender.last_ack, sender.dupack, set(sender.segment_state), sender.rto)
     sender.put(ack(sequence, flow_id))
-    assert (
-        sender.last_ack,
-        sender.dupack,
-        set(sender.segment_state),
-        sender.rto,
-    ) == before
+    assert (sender.last_ack, sender.dupack, set(sender.segment_state), sender.rto) == before
     assert sender.congestion_control.events == []
     assert len(output.records) == 2
 
@@ -165,15 +156,7 @@ def test_fast_retransmit_once_then_duplicate_ack_clocks_new_data():
     for _ in range(5):
         sender.put(ack(0))
         env.run(until=env.now + 0.01)
-    assert [p.packet_id for _, p in output.records] == [
-        0,
-        512,
-        1024,
-        1536,
-        0,
-        2048,
-        2560,
-    ]
+    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0, 2048, 2560]
     assert sender.congestion_control.events == [("fast",), ("extra",), ("extra",)]
 
 
@@ -187,20 +170,8 @@ def test_partial_recovery_ack_retransmits_next_hole_without_exiting():
     env.run(until=0.011)
     sender.put(ack(1024))
     env.run(until=0.012)
-    assert [p.packet_id for _, p in output.records] == [
-        0,
-        512,
-        1024,
-        1536,
-        0,
-        512,
-        1024,
-    ]
-    assert [e[0] for e in sender.congestion_control.events] == [
-        "fast",
-        "partial",
-        "partial",
-    ]
+    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0, 512, 1024]
+    assert [e[0] for e in sender.congestion_control.events] == ["fast", "partial", "partial"]
     sender.put(ack(2048))
     assert [e[0] for e in sender.congestion_control.events] == [
         "fast",
@@ -332,22 +303,9 @@ def test_duplicate_ack_after_partial_recovery_grants_credit_without_reloss():
         sender.put(ack(0))
     sender.put(ack(512))
     sender.put(ack(512))
-    assert sender.congestion_control.events == [
-        ("fast",),
-        ("partial", 512, 0.01),
-        ("extra",),
-    ]
+    assert sender.congestion_control.events == [("fast",), ("partial", 512, 0.01), ("extra",)]
     env.run(until=0.02)
-    assert [p.packet_id for _, p in output.records] == [
-        0,
-        512,
-        1024,
-        1536,
-        0,
-        512,
-        2048,
-        2560,
-    ]
+    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536, 0, 512, 2048, 2560]
 
 
 def test_only_actual_recovery_exit_deflates_controller():
@@ -417,9 +375,7 @@ def test_repeated_loss_caps_timeout_at_sixty_seconds():
 
 def test_stable_long_rtt_retains_one_millisecond_estimator_granularity():
     env = simpy.Environment()
-    sender, output = sender_for(
-        env, 3500, cc=TransportCC(mss=100, cwnd=100), finish_time=100
-    )
+    sender, output = sender_for(env, 3500, cc=TransportCC(mss=100, cwnd=100), finish_time=100)
     # A configured initial RTO above the known two-second RTT avoids startup
     # ambiguity. Repeated equal samples make variation smaller than G/4.
     sender.rto = 3
@@ -454,9 +410,7 @@ def test_learned_rto_also_obeys_sixty_second_ceiling():
 
 def test_synchronous_ack_chain_recovers_large_loss_burst_without_recursion():
     env = simpy.Environment()
-    sender, output = sender_for(
-        env, 65536, cc=TCPReno(mss=128, cwnd=65536), finish_time=2
-    )
+    sender, output = sender_for(env, 65536, cc=TCPReno(mss=128, cwnd=65536), finish_time=2)
     receiver = TCPSink(env)
     receiver.out = sender
     attempts = {}

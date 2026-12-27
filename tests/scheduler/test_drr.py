@@ -86,9 +86,7 @@ def test_deficit_carries_only_while_class_remains_backlogged():
 
     # Each first visit leaves 500 bytes. The second has 2000, enough for two.
     assert_departures(
-        server,
-        [a[0], b[0], a[1], a[2], b[1], b[2]],
-        [2 / 3, 4 / 3, 2, 8 / 3, 10 / 3, 4],
+        server, [a[0], b[0], a[1], a[2], b[1], b[2]], [2 / 3, 4 / 3, 2, 8 / 3, 10 / 3, 4]
     )
     assert server.deficit == {0: 0, 1: 0}
 
@@ -107,9 +105,7 @@ def test_empty_at_selection_resets_credit_before_arrival_during_service():
     # Selecting first empties A: its unused 500 bytes cannot reach later arrivals.
     # A's fresh 1500-byte visit sends only one 900-byte packet before B's turn.
     assert_departures(
-        server,
-        [first, b[0], later[0], b[1], later[1]],
-        [2 / 3, 5 / 3, 34 / 15, 49 / 15, 58 / 15],
+        server, [first, b[0], later[0], b[1], later[1]], [2 / 3, 5 / 3, 34 / 15, 49 / 15, 58 / 15]
     )
 
 
@@ -264,9 +260,7 @@ def test_explicit_mtu_sets_quantum_once_instead_of_observing_packet_sizes():
 
 def test_zero_buffer_handoff_preserves_identity_and_releases_upstream_once():
     env = simpy.Environment()
-    server = make_server(
-        env, weights=(1,), zero_buffer=True, zero_downstream_buffer=True
-    )
+    server = make_server(env, weights=(1,), zero_buffer=True, zero_downstream_buffer=True)
     server.out = RetainingSink(env)
     upstream = simpy.Store(env)
     released = []
@@ -360,9 +354,7 @@ def test_none_class_keeps_normal_deficit_visits_while_backlogged():
     env.run()
 
     # None is a class key, so its 500-byte residual carries to a 2000-byte visit.
-    assert_departures(
-        server, [a[0], b[0], a[1], a[2], b[1]], [2 / 3, 5 / 3, 7 / 3, 3, 4]
-    )
+    assert_departures(server, [a[0], b[0], a[1], a[2], b[1]], [2 / 3, 5 / 3, 7 / 3, 3, 4])
 
 
 def test_last_waiting_packet_clears_credit_before_the_next_burst() -> None:

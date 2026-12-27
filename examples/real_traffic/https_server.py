@@ -6,9 +6,7 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "listen_port", help="The port this process will listen on.", type=int
-    )
+    parser.add_argument("listen_port", help="The port this process will listen on.", type=int)
     parser.add_argument("cert_file", help="The server certificate file.", type=str)
 
     args = parser.parse_args()

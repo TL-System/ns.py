@@ -306,9 +306,7 @@ def test_cubic_saves_credit_for_a_whole_segment_or_tail(
 
 def test_cubic_sends_small_writes_at_once_when_the_window_is_open() -> None:
     env = simpy.Environment()
-    flow = Flow(
-        1, "a", "b", finish_time=0.35, arrival_dist=lambda: 0.1, size_dist=lambda: 400
-    )
+    flow = Flow(1, "a", "b", finish_time=0.35, arrival_dist=lambda: 0.1, size_dist=lambda: 400)
     sender = TCPPacketGenerator(env, flow, TCPCubic(mss=1000, cwnd=1500))
     attempts = CaptureSink(env)
     sender.out = attempts

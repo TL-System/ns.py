@@ -80,9 +80,7 @@ def test_days_recursive_and_hierarchical_exchanges() -> None:
         (hierarchical_all_reduce(4, 2000, gpus_per_server=2), 131074),
     ):
         assert {m.channel for m in messages} == {channel}
-        assert [
-            (m.id, m.dst, m.offset, m.size, m.after) for m in messages if m.src == 1
-        ] == [
+        assert [(m.id, m.dst, m.offset, m.size, m.after) for m in messages if m.src == 1] == [
             (2, 0, 0, 1000, ()),
             (3, 3, 1500, 500, (2, 0)),
             (10, 3, 1000, 500, (3, 7)),

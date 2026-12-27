@@ -31,9 +31,7 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
         "roce_selective",
     ],
 )
-def test_days_bytes(
-    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_days_bytes(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     reference = FIXTURES / name
     assert main([str(reference), "--output", str(tmp_path)]) == 0
     message = capsys.readouterr().out
@@ -146,9 +144,7 @@ edge_attributes = [
  { propagation_ns = 1, rate_bps = 2000000000 }
 ]""",
     )
-    sources = "".join(
-        flow("PacketDistribution", traffic(1, 1), src, 2) for src in (1, 0)
-    )
+    sources = "".join(flow("PacketDistribution", traffic(1, 1), src, 2) for src in (1, 0))
     simulate(tomllib.loads(topology + sources), tmp_path)
     assert (tmp_path / "arrivals.csv").read_text().splitlines()[1:] == [
         "0,3,admitted,4,0",
@@ -238,8 +234,7 @@ def test_arrival_difference_uses_the_receiving_process(tmp_path: Path) -> None:
         folder.mkdir()
         (folder / "departures.csv").write_bytes(b"payload,time_ns,link,source,target\n")
         (folder / "arrivals.csv").write_bytes(
-            b"payload,time_ns,disposition,node,link\n"
-            + f"3,8,dropped,{node},5\n".encode()
+            b"payload,time_ns,disposition,node,link\n" + f"3,8,dropped,{node},5\n".encode()
         )
     message = first_difference(expected, actual)
     assert message is not None and "arrivals.csv row 2" in message

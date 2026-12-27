@@ -150,9 +150,7 @@ class RoCEPacketGenerator:
             self.rate = cc.rate
 
         window = self._window_at(self.rate)
-        if self.next_psn == self.size or (
-            window and self.next_psn - self.snd_una >= window
-        ):
+        if self.next_psn == self.size or (window and self.next_psn - self.snd_una >= window):
             waiting = False
         elif self._pacer is not None or (
             self.waiting and (end_ns is None or self.rate >= self.host.rate)

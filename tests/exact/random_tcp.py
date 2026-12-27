@@ -110,10 +110,7 @@ def main() -> None:
         f"{events} SimPy events, {packets} packets, {delivered} delivered, "
         f"{feedback} feedback, {dropped} dropped"
     )
-    print(
-        f"{ties} ties with admissions and drops, "
-        f"{after_timeout} cases with traffic after 1 s"
-    )
+    print(f"{ties} ties with admissions and drops, {after_timeout} cases with traffic after 1 s")
 
 
 if __name__ == "__main__":

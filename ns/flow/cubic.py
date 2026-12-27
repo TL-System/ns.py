@@ -191,9 +191,7 @@ class TCPCubic(LossBasedCongestionControl):
         assert self.epoch_start_ns is not None
         elapsed = max(0, now - self.epoch_start_ns)
         cwnd = self.cwnd_scaled
-        acked = self._scaled(
-            self.mss if acknowledged_bytes is None else acknowledged_bytes
-        )
+        acked = self._scaled(self.mss if acknowledged_bytes is None else acknowledged_bytes)
         # Alpha is 9/17 for beta=0.7 until W_est reaches the pre-loss window.
         if self.w_est_scaled < self.w_last_max_scaled:
             num, den = self._beta
@@ -237,9 +235,7 @@ class TCPCubic(LossBasedCongestionControl):
             self.cwnd_scaled = min(self._limit, self.cwnd_scaled + self.scale)
         self.flight_size = None
 
-    def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float
-    ) -> None:
+    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
         debit = self._scaled(acknowledged_bytes)
         if debit >= self.scale:
             debit -= self.scale

@@ -10,9 +10,7 @@ def test_pareto_inverse_cdf_and_scale(monkeypatch):
 
 def test_on_duration_is_seconds_and_off_wait_includes_unsent_tail(monkeypatch):
     durations = iter([2.5, 4, 0.25, 3])
-    monkeypatch.setattr(
-        pareto, "paretovariate_generator", lambda *args: next(durations)
-    )
+    monkeypatch.setattr(pareto, "paretovariate_generator", lambda *args: next(durations))
     process = pareto.pareto_onoff_generator(on_rate=8000, pktsize=1000)
     # On [4, 6.5): emit at 4, 5, 6. Next on starts at 9.5.
     assert [next(process) for _ in range(4)] == [4, 1, 1, 3.5]

@@ -60,9 +60,7 @@ def test_host_origin_orders_simultaneous_starts_and_timeouts() -> None:
 
     for fid in (1, 0):
         host = Host(env, 8e9, origin=Origin(fid), process_count=2)
-        sender = TCPPacketGenerator(
-            env, Flow(fid, "a", "b", size=1), TCPReno(), host=host
-        )
+        sender = TCPPacketGenerator(env, Flow(fid, "a", "b", size=1), TCPReno(), host=host)
         sender.out = Lost()
     env.run(until=1.1)
     assert sends == [(0, 0), (0, 1), (1_000_000_000, 0), (1_000_000_000, 1)]

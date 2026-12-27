@@ -41,13 +41,7 @@ class REDPort(Port):
         if (
             not all(
                 math.isfinite(value)
-                for value in (
-                    rate,
-                    min_threshold,
-                    max_threshold,
-                    max_probability,
-                    weight_factor,
-                )
+                for value in (rate, min_threshold, max_threshold, max_probability, weight_factor)
             )
             or rate < 0
             or not 0 <= min_threshold < max_threshold
@@ -56,9 +50,7 @@ class REDPort(Port):
             or qlimit is not None
             and (not math.isfinite(qlimit) or qlimit < 0)
         ):
-            raise ValueError(
-                "Invalid RED rate, thresholds, probability, weight or capacity"
-            )
+            raise ValueError("Invalid RED rate, thresholds, probability, weight or capacity")
         super().__init__(
             env,
             rate,

@@ -32,9 +32,7 @@ def controller(case: Row) -> TCPReno | TCPCubic:
     initial = inputs["initial_control"]
     cls = TCPReno if inputs["controller"] == "reno" else TCPCubic
     return cls(
-        mss=inputs["mss_bytes"],
-        cwnd=initial["cwnd_bytes"],
-        ssthresh=initial["ssthresh_bytes"],
+        mss=inputs["mss_bytes"], cwnd=initial["cwnd_bytes"], ssthresh=initial["ssthresh_bytes"]
     )
 
 
@@ -108,10 +106,7 @@ def test_cpu_provenance_and_real_loss_coverage() -> None:
         ("days_tcp.rs", "helper_source_sha256"),
         ("days_tcp.Cargo.lock", "helper_lock_sha256"),
     ]:
-        assert (
-            hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest()
-            == (reference[key])
-        )
+        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (reference[key])
     for case in CASES.values():
         output = case["output"]
         assert output["pending_events"] == output["resident_packets"] == 0
@@ -126,17 +121,12 @@ def test_cpu_provenance_and_real_loss_coverage() -> None:
     )
     for name in ("reno_bottleneck_loss", "cubic_bottleneck_loss"):
         transitions = CASES[name]["output"]["transitions"]
+        assert any(t["before"]["phase"] == 0 and t["after"]["phase"] == 2 for t in transitions)
         assert any(
-            t["before"]["phase"] == 0 and t["after"]["phase"] == 2 for t in transitions
-        )
-        assert any(
-            t["input"]["kind"] == "new_ack"
-            and t["before"]["phase"] == t["after"]["phase"] == 2
+            t["input"]["kind"] == "new_ack" and t["before"]["phase"] == t["after"]["phase"] == 2
             for t in transitions
         )  # a real partial recovery ACK
-        assert any(
-            t["before"]["phase"] == 2 and t["after"]["phase"] == 1 for t in transitions
-        )
+        assert any(t["before"]["phase"] == 2 and t["after"]["phase"] == 1 for t in transitions)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -149,9 +139,7 @@ def test_timeout_fixture_records_its_one_packet_waiting_room() -> None:
     assert case["input"]["waiting_capacity_packets"] == 1
     assert case["input"]["total_bytes"] == 6 * case["input"]["mss_bytes"] + 123
     assert case["output"]["dropped_packets"] == 2
-    assert (
-        sum(t["input"]["kind"] == "timeout" for t in case["output"]["transitions"]) == 1
-    )
+    assert sum(t["input"]["kind"] == "timeout" for t in case["output"]["transitions"]) == 1
 
 
 class Recorder:
@@ -207,9 +195,7 @@ def test_aligned_end_to_end_packet_departures_and_acks(name: str) -> None:
     reverse.out = Recorder(env, feedback, ack_departures)
     feedback.out = Recorder(env, sender, ack_arrivals)
     if inputs["bottleneck_loss"]:
-        port = Port(
-            env, inputs["rate_bps"], waiting_limit=inputs["waiting_capacity_packets"]
-        )
+        port = Port(env, inputs["rate_bps"], waiting_limit=inputs["waiting_capacity_packets"])
         data.out = port
         data = Wire(env, delay)
         port.out = Recorder(env, data, data_departures)

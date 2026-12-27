@@ -83,9 +83,7 @@ class DRRServer(Scheduler):
         shares = {key: Fraction(str(weight)) for key, weight in classes.items()}
         minimum = min(shares.values())
         # Days multiplies first and rounds the grant down to whole bytes.
-        self.quantum = {
-            key: self.base_quantum * share // minimum for key, share in shares.items()
-        }
+        self.quantum = {key: self.base_quantum * share // minimum for key, share in shares.items()}
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
         if class_id not in self._rank:

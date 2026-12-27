@@ -55,7 +55,7 @@ Repository = "https://github.com/TL-System/ns.py"
 packages = ["ns"]
 
 [tool.ruff]
-line-length = 88
+line-length = 100
 
 [tool.ty.analysis]
 strict-equality-semantics = true

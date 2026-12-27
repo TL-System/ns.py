@@ -18,9 +18,7 @@ class _ProxyIO:
     _packet_id: int
     poll_interval = 0.01  # Seconds: bounds socket polling and delayed-send resolution.
     udp_receive_size = 65535  # Bytes: receive a whole IPv4 datagram, never truncate.
-    socket_timeout = (
-        1.0  # Seconds: bounds socket connect/send after address resolution.
-    )
+    socket_timeout = 1.0  # Seconds: bounds socket connect/send after address resolution.
 
     def _inputs(self) -> list[socket.socket]:
         raise NotImplementedError
@@ -90,9 +88,7 @@ class _ProxyIO:
             self.flow_ids.pop(sock, None)
             sock.close()
         # Cancel queued sends belonging to the disconnected flow.
-        self._pending = [
-            entry for entry in self._pending if entry[2].flow_id != flow_id
-        ]
+        self._pending = [entry for entry in self._pending if entry[2].flow_id != flow_id]
         heapq.heapify(self._pending)
         self._last_deadline.pop(flow_id, None)
 

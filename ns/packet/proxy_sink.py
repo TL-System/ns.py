@@ -65,9 +65,7 @@ class ProxySink(_ProxyIO, PacketSink):
 
     def _receive(self, sock: socket.socket) -> None:
         try:
-            limit = (
-                self.packet_size if self.protocol == "tcp" else self.udp_receive_size
-            )
+            limit = self.packet_size if self.protocol == "tcp" else self.udp_receive_size
             data = sock.recv(limit)
         except OSError:
             self._disconnect(sock)

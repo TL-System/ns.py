@@ -45,11 +45,7 @@ def test_switch_override_forwards_to_the_current_demux(kind: str) -> None:
             return None if packet.packet_id % 2 else super().put(packet)
 
     env = simpy.Environment()
-    switch = (
-        EvenFIFO(env, 1, 8e9, 2)
-        if kind == "FIFO"
-        else EvenDRR(env, 1, 8e9, 2, [1], "DRR")
-    )
+    switch = EvenFIFO(env, 1, 8e9, 2) if kind == "FIFO" else EvenDRR(env, 1, 8e9, 2, [1], "DRR")
     sink = PacketSink(env)
     switch.demux = FIBDemux(ends={0: sink})
     assert switch.put(Packet(0, 10, 0)) is not None

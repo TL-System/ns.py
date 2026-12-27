@@ -91,13 +91,7 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     def release(item):
         original_update(item)
         releases.append(
-            (
-                item,
-                env.now,
-                list(buffer.store.items),
-                retained(upstream),
-                buffer.byte_size,
-            )
+            (item, env.now, list(buffer.store.items), retained(upstream), buffer.byte_size)
         )
         # Hooks must disappear before a callback can synchronously revisit them.
         assert item not in upstream.upstream_stores
@@ -288,9 +282,7 @@ def test_fair_switch_rejects_unknown_scheduler():
 def test_switch_returns_egress_admission_or_drop(fair: bool) -> None:
     env = simpy.Environment()
     switch = (
-        FairPacketSwitch(env, 1, 800, 1, [1], "WRR")
-        if fair
-        else SimplePacketSwitch(env, 1, 800, 1)
+        FairPacketSwitch(env, 1, 800, 1, [1], "WRR") if fair else SimplePacketSwitch(env, 1, 800, 1)
     )
     switch.demux.fib = {0: 0}
     switch.ports[0].out = sink = CaptureSink(env)

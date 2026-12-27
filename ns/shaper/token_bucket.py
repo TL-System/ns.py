@@ -67,9 +67,7 @@ class TokenBucketShaper:
             or peak is not None
             and (not math.isfinite(peak) or peak <= 0)
         ):
-            raise ValueError(
-                "Require positive finite rate, bucket size and optional peak"
-            )
+            raise ValueError("Require positive finite rate, bucket size and optional peak")
         self.store = simpy.Store(env)
         self.env = env
         self.rate = rate
@@ -131,9 +129,7 @@ class TokenBucketShaper:
             # Wait for the deficit even if size exceeds capacity: oversized
             # packets may borrow credit, but depart with an empty bucket.
             if packet.size > self.current_bucket:
-                yield self.env.timeout(
-                    (packet.size - self.current_bucket) * 8.0 / self.rate
-                )
+                yield self.env.timeout((packet.size - self.current_bucket) * 8.0 / self.rate)
                 self.current_bucket = 0.0
             else:
                 self.current_bucket -= packet.size
@@ -144,9 +140,7 @@ class TokenBucketShaper:
                 yield self.env.timeout(packet.size * 8.0 / self.peak)
             self.busy = 0
             if self.zero_downstream_buffer:
-                self.out.put(
-                    packet, upstream_update=self.update, upstream_store=self.store
-                )
+                self.out.put(packet, upstream_update=self.update, upstream_store=self.store)
             else:
                 self.update(packet)
                 self.out.put(packet)
@@ -163,11 +157,7 @@ class TokenBucketShaper:
     ) -> simpy.Event:
         """Sends a packet to this element."""
         self.packets_received += 1
-        if (
-            self.zero_buffer
-            and upstream_update is not None
-            and upstream_store is not None
-        ):
+        if self.zero_buffer and upstream_update is not None and upstream_store is not None:
             self.upstream_stores[packet] = upstream_store
             self.upstream_updates[packet] = upstream_update
 

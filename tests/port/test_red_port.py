@@ -21,9 +21,7 @@ class Sink:
 
 
 def port(env, **kwargs):
-    settings: dict[str, Any] = dict(
-        max_threshold=100, min_threshold=50, max_probability=0.5
-    )
+    settings: dict[str, Any] = dict(max_threshold=100, min_threshold=50, max_probability=0.5)
     settings.update(kwargs)
     result = REDPort(env, settings.pop("rate", 800), **settings)
     result.out = Sink(env)
@@ -65,9 +63,7 @@ def test_capacity_counts_service_and_simultaneous_arrivals(
     assert first.perhop_time == second.perhop_time == {"red": 0.1}
 
 
-def test_explicit_draws_and_forced_max_threshold(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_explicit_draws_and_forced_max_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     env = simpy.Environment()
     red = port(env, min_threshold=1, max_threshold=3, weight_factor=0)
     draws = iter([0.24, 0.25])
@@ -85,9 +81,7 @@ def test_explicit_draws_and_forced_max_threshold(
 
 def test_minimum_and_zero_probability_do_not_drop_a_zero_draw(monkeypatch):
     env = simpy.Environment()
-    red = port(
-        env, min_threshold=0, max_threshold=3, max_probability=0, weight_factor=0
-    )
+    red = port(env, min_threshold=0, max_threshold=3, max_probability=0, weight_factor=0)
     monkeypatch.setattr("ns.port.red_port.random.uniform", lambda *_: 0)
     for i in range(4):
         red.put(Packet(0, 100, i))

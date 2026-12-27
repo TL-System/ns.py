@@ -75,15 +75,11 @@ class CongestionControl:
 
     def consecutive_dupacks_received(self, packet: object | None = None) -> None:
         """Actions to be taken when three consecutive dupacks are received."""
-        raise NotImplementedError(
-            "consecutive_dupacks_received must be implemented by subclasses."
-        )
+        raise NotImplementedError("consecutive_dupacks_received must be implemented by subclasses.")
 
     def more_dupacks_received(self, packet: object | None = None) -> None:
         """Actions to be taken when more than three consecutive dupacks are received."""
-        raise NotImplementedError(
-            "more_dupacks_received must be implemented by subclasses."
-        )
+        raise NotImplementedError("more_dupacks_received must be implemented by subclasses.")
 
     def cwnd_in_segments(self) -> float:
         """Return the congestion window expressed in number of MSS-sized segments."""
@@ -93,15 +89,11 @@ class CongestionControl:
         """The RFC 5681-compliant minimum slow-start threshold (2 MSS)."""
         return 2 * self.mss
 
-    def set_before_control(
-        self, current_time: float, packet_in_flight: float = 0
-    ) -> None:
+    def set_before_control(self, current_time: float, packet_in_flight: float = 0) -> None:
         """Optional hook for controllers that need context before feedback."""
         _ = (current_time, packet_in_flight)
 
-    def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float
-    ) -> None:
+    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
         """Notify a partial recovery ACK without exiting or normal ACK growth.
 
         The transport retransmits the next missing range and retains its recovery
@@ -135,13 +127,9 @@ class LossBasedCongestionControl(CongestionControl):
         # a direct controller call without flight information; zero is real.
         self.flight_size: float | None = None
         self.current_time: float = 0
-        self.ca_credit: float = (
-            0  # acknowledged bytes toward Reno's next window increase
-        )
+        self.ca_credit: float = 0  # acknowledged bytes toward Reno's next window increase
 
-    def set_before_control(
-        self, current_time: float, packet_in_flight: float = 0
-    ) -> None:
+    def set_before_control(self, current_time: float, packet_in_flight: float = 0) -> None:
         """Record time in seconds and outstanding bytes before applying feedback."""
         self.current_time = current_time
         self.flight_size = packet_in_flight
@@ -184,9 +172,7 @@ class LossBasedCongestionControl(CongestionControl):
         self.ca_credit = 0
         self._after_fast_recovery_exit()
 
-    def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float
-    ) -> None:
+    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
         """Keep one segment of NewReno headroom for the next missing range."""
         self.flight_size = None
         self.cwnd = self.ssthresh + self.mss

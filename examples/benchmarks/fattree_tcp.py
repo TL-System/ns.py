@@ -43,9 +43,7 @@ all_flows = generate_flows(
 )
 
 for fid in all_flows:
-    pg = TCPPacketGenerator(
-        env, all_flows[fid], cc=TCPCubic(), element_id=fid, debug=False
-    )
+    pg = TCPPacketGenerator(env, all_flows[fid], cc=TCPCubic(), element_id=fid, debug=False)
     ps = TCPSink(env)
 
     all_flows[fid].pkt_gen = pg
@@ -68,9 +66,7 @@ for node_id in ft.nodes():
     # node["device"] = FairPacketSwitch(
     #     env, k, pir, buffer_size, weights, "DRR", flow_classes, element_id=f"{node_id}"
     # ）
-    node["device"] = SimplePacketSwitch(
-        env, k, pir, buffer_size, element_id=f"{node_id}"
-    )
+    node["device"] = SimplePacketSwitch(env, k, pir, buffer_size, element_id=f"{node_id}")
     node["device"].demux.fib = node["flow_to_port"]
 
 for n in ft.nodes():

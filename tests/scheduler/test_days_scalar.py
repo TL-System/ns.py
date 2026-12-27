@@ -60,9 +60,7 @@ def test_switch_port_matches_days(name: str, node: int) -> None:
             route = packets[packet.packet_id]["route"]
             hop = route.index(link) + 1
             target = (
-                links[route[hop]]["source_lp"]
-                if hop < len(route)
-                else links[link]["target_lp"]
+                links[route[hop]]["source_lp"] if hop < len(route) else links[link]["target_lp"]
             )
             departures.append((packet.packet_id, to_ns(env.now), link, node, target))
 

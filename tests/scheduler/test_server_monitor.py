@@ -25,9 +25,7 @@ def test_invalid_sampling_interval_fails_without_livelock(interval: float) -> No
             env.step()
 
 
-@pytest.mark.parametrize(
-    "kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer]
-)
+@pytest.mark.parametrize("kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer])
 def test_continuous_service_without_waiting(
     kind: type[SPServer | DRRServer | WRRServer | WFQServer | VirtualClockServer],
 ) -> None:
@@ -66,9 +64,7 @@ def test_repeated_samples_follow_delivery_and_the_next_choice() -> None:
     assert total.byte_sizes[0] == [80, 80, 50, 50, 50, 50, 50, 0, 0]
 
 
-@pytest.mark.parametrize(
-    "kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer]
-)
+@pytest.mark.parametrize("kind", [SPServer, DRRServer, WRRServer, WFQServer, VirtualClockServer])
 def test_class_mapping_and_downstream_retention_are_counted_once(kind):
     env = simpy.Environment()
     port = Port(env, 0, qlimit=2, zero_downstream_buffer=True)
@@ -80,9 +76,7 @@ def test_class_mapping_and_downstream_retention_are_counted_once(kind):
         zero_buffer=True,
         zero_downstream_buffer=True,
     )
-    downstream = SPServer(
-        env, 800, {"other": 1}, flow_classes=lambda p: "other", zero_buffer=True
-    )
+    downstream = SPServer(env, 800, {"other": 1}, flow_classes=lambda p: "other", zero_buffer=True)
     downstream.out = PacketSink(env)
     scheduler.out = downstream
     port.out = scheduler

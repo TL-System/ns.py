@@ -9,14 +9,7 @@ from ns.packet.packet import Packet
 from ns.scheduler.credit import refuse_loss
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
-from ns.utils.schedule import (
-    Origin,
-    call_at,
-    processed,
-    seconds,
-    serialization_ns,
-    to_ns,
-)
+from ns.utils.schedule import Origin, call_at, processed, seconds, serialization_ns, to_ns
 
 
 class Transmissions(deque[tuple[int, Packet]]):

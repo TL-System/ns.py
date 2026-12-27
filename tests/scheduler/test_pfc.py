@@ -234,9 +234,7 @@ def test_mapped_classes_need_a_priority_that_the_sender_can_apply() -> None:
         return packet.packet_id % 2
 
     with pytest.raises(ValueError, match="priority="):
-        SERVERS["DRR"](
-            env, 8e9, [1, 1], flow_classes=by_parity, pfc=PFC(3000, 1000, 9000)
-        )
+        SERVERS["DRR"](env, 8e9, [1, 1], flow_classes=by_parity, pfc=PFC(3000, 1000, 9000))
     SERVERS["DRR"](
         env,
         8e9,

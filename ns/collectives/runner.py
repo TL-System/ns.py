@@ -72,8 +72,7 @@ class Collective:
             """Release a message at the instant its last prerequisite completes."""
             src, dst = net.hosts[flow.src], net.hosts[flow.dst]
             waits = [
-                self.acked[p] if messages[p].src == m.src else self.received[p]
-                for p in m.after
+                self.acked[p] if messages[p].src == m.src else self.received[p] for p in m.after
             ]
             ready = env.all_of(waits) if waits else starts.get(src)
             if roce is not None:
@@ -92,9 +91,7 @@ class Collective:
                 with turns[m.src].request() as turn:
                     yield turn
                     sender, sink = tcp(flow, src, dst)
-                    yield ScheduledEvent(
-                        env, to_ns(env.now), ARRIVAL, src.origin.draw()
-                    )
+                    yield ScheduledEvent(env, to_ns(env.now), ARRIVAL, src.origin.draw())
             else:
                 sender, sink = tcp(flow, src, dst)
             received, acked = self.received[m.id], self.acked[m.id]

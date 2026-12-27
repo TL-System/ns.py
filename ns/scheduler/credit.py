@@ -72,13 +72,9 @@ class CreditReturn:
         units = self.credit.units(size)
         self.waiting -= units
         self.pending += units
-        if self.pending and (
-            self.pending >= self.credit.coalesce_units or self.waiting == 0
-        ):
+        if self.pending and (self.pending >= self.credit.coalesce_units or self.waiting == 0):
             # A return is 64 bytes at the link's bit rate, outside its queue.
-            delay = self.credit.reverse_delay_ns + serialization_ns(
-                64, self.upstream.rate
-            )
+            delay = self.credit.reverse_delay_ns + serialization_ns(64, self.upstream.rate)
             call_at(
                 self.upstream.env,
                 now + delay,

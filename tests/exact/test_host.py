@@ -60,9 +60,7 @@ def test_arriving_data_and_feedback_use_the_same_host_link_and_ids() -> None:
             self.size = size
 
         def put(self, packet: Packet) -> None:
-            reply = Packet(
-                env.now, self.size, host.next_packet_id(), flow_id=packet.flow_id
-            )
+            reply = Packet(env.now, self.size, host.next_packet_id(), flow_id=packet.flow_id)
             reply.uid = reply.packet_id
             host.tx.put(reply)
 

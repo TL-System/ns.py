@@ -65,10 +65,7 @@ class RoCESink(PacketSink):
             self.bytes_delivered += int(packet.size)
             self._last_nack_ns = None  # A new gap may be reported immediately.
             self._since_ack += 1
-            if (
-                self._since_ack < self.ack_every_packets
-                and self.bytes_delivered < self.size
-            ):
+            if self._since_ack < self.ack_every_packets and self.bytes_delivered < self.size:
                 return self._accepted
         elif psn < self.bytes_delivered:
             if not self.duplicate_ack:
@@ -140,11 +137,7 @@ class SelectiveRoCESink(PacketSink):
     def put(self, packet: Packet) -> simpy.Event:
         """Advance over contiguous frames, then report up to 64 SACK positions."""
         psn, mtu = packet.packet_id, self.mtu
-        if (
-            not 0 <= psn < self.size
-            or psn % mtu
-            or packet.size != min(mtu, self.size - psn)
-        ):
+        if not 0 <= psn < self.size or psn % mtu or packet.size != min(mtu, self.size - psn):
             raise ValueError("Expected an MTU-aligned RoCE frame or the short tail.")
         super().put(packet)
         span = self.reorder_packets * mtu

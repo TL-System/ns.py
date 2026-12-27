@@ -37,9 +37,7 @@ def test_environment_path_overrides_cli_path(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("document", ["", "{}", "other: 5"])
-def test_empty_or_missing_params_defaults_to_empty_mapping(
-    document, tmp_path, monkeypatch
-):
+def test_empty_or_missing_params_defaults_to_empty_mapping(document, tmp_path, monkeypatch):
     path = tmp_path / "config.yml"
     path.write_text(document)
     monkeypatch.setattr(sys, "argv", ["scenario", "-c", str(path)])

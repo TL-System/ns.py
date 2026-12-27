@@ -105,9 +105,7 @@ def test_default_ack_stops_at_short_last_packet_and_preserves_the_gap() -> None:
     assert (cc.smoothed_delay_ns, cc.smoothed_rtt_ns) == (80000, 82500)
 
 
-@pytest.mark.parametrize(
-    "window, target", [(0.25, 40000), (1, 32000), (1.24, 32000), (4, 28000)]
-)
+@pytest.mark.parametrize("window, target", [(0.25, 40000), (1, 32000), (1.24, 32000), (4, 28000)])
 def test_hop_and_inverse_square_root_flow_scaling(window: float, target: int) -> None:
     cc = Swift(
         hops=3,

@@ -47,11 +47,7 @@ class SimplePacketSwitch:
         if ecn is None and pfc is None and credit is None:
             self.ports = self.egress_ports = [
                 Port(
-                    env,
-                    port_rate,
-                    qlimit=buffer_size,
-                    element_id=f"{element_id}_{i}",
-                    debug=debug,
+                    env, port_rate, qlimit=buffer_size, element_id=f"{element_id}_{i}", debug=debug
                 )
                 for i in range(nports)
             ]

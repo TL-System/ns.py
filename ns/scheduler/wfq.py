@@ -57,8 +57,7 @@ class WFQServer(Scheduler):
         )
         # Through str, 0.1 means 1/10 and a numpy integer cannot overflow.
         self.weights = {
-            key: Fraction(str(weight))
-            for key, weight in class_values(weights, "weights").items()
+            key: Fraction(str(weight)) for key, weight in class_values(weights, "weights").items()
         }
         self._queue: list[tuple[Fraction, int, QueuedPacket]] = []
         self._finish: dict[Hashable, Fraction] = {}

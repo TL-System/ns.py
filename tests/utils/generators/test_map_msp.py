@@ -77,11 +77,7 @@ def test_invalid_or_nonabsorbing_map_fails_without_sampling(matrices):
 @pytest.mark.parametrize("initial", [-1, 2, 0.5])
 def test_initial_state_must_index_a_phase(initial):
     with pytest.raises(ValueError, match="initial"):
-        next(
-            map_generator.BMAP_generator(
-                [np.array([[-1.0]]), np.array([[1.0]])], initial=initial
-            )
-        )
+        next(map_generator.BMAP_generator([np.array([[-1.0]]), np.array([[1.0]])], initial=initial))
 
 
 def test_zero_uniform_endpoint_still_gives_finite_holding_time(monkeypatch):

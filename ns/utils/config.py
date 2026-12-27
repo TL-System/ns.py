@@ -61,9 +61,7 @@ class Config:
     def namedtuple_from_dict(obj: Any) -> Any:
         """Expose valid mapping keys as attributes; retain other mappings as dicts."""
         if isinstance(obj, dict):
-            values = {
-                key: Config.namedtuple_from_dict(value) for key, value in obj.items()
-            }
+            values = {key: Config.namedtuple_from_dict(value) for key, value in obj.items()}
             # YAML allows numeric keys and names such as 'link-rate'. Preserve
             # those keys rather than renaming them or coercing them to strings.
             # namedtuple stringifies its field names, so even numeric infinity

@@ -110,9 +110,7 @@ def model(
             # heads from the cursor onward before any new round of grants.
             heads = {p.cls: p for p in reversed(waiting)}
             while True:
-                ready = [
-                    c for c, p in heads.items() if c >= cursor and p.size <= credit[c]
-                ]
+                ready = [c for c, p in heads.items() if c >= cursor and p.size <= credit[c]]
                 if ready:
                     cursor = min(ready)
                     break

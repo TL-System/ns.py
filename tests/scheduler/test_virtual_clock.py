@@ -79,11 +79,7 @@ def test_equal_tags_keep_admission_order_across_classes():
 
 def test_idle_arrival_floors_auxiliary_clock_without_resetting_monitoring_clock():
     env, server = make_server([1 / 8000])
-    first, second, later = (
-        packet(0, size=1000),
-        packet(1, size=500),
-        packet(2, size=250),
-    )
+    first, second, later = packet(0, size=1000), packet(1, size=500), packet(2, size=250)
 
     def arrivals():
         yield env.timeout(5)

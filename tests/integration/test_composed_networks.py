@@ -102,17 +102,11 @@ def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
     # SP is nonpreemptive: the blocker takes 1 s, then high takes .4 + .6 s,
     # then low takes 2 s. Tokens accrue at 50 bytes/s; low needs one extra s.
     assert [packet for _, packet in departures.items] == expected
-    assert [time for time, _ in departures.items] == pytest.approx(
-        [1.001, 1.401, 2.001, 5.001]
-    )
+    assert [time for time, _ in departures.items] == pytest.approx([1.001, 1.401, 2.001, 5.001])
     assert [packet for _, packet in sink.items] == expected
-    assert [time for time, _ in sink.items] == pytest.approx(
-        [1.101, 1.501, 2.101, 5.101]
-    )
+    assert [time for time, _ in sink.items] == pytest.approx([1.101, 1.501, 2.101, 5.101])
     assert [packet for _, packet, *_ in releases] == expected
-    assert [time for time, *_ in releases] == pytest.approx(
-        [1.001, 1.401, 2.001, 5.001]
-    )
+    assert [time for time, *_ in releases] == pytest.approx([1.001, 1.401, 2.001, 5.001])
     assert [remaining for _, _, remaining, _ in releases] == [
         [low, high, last_high],
         [low, last_high],
@@ -183,12 +177,8 @@ def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail()
         (600, 300),
         (900, 101),
     ]
-    assert [time for time, _ in attempts.items] == pytest.approx(
-        [0, 0, 0, 0, 1.22, 2.12]
-    )
-    assert [time for time, _ in shaped.items] == pytest.approx(
-        [0, 0, 0, 0, 2, tail_release]
-    )
+    assert [time for time, _ in attempts.items] == pytest.approx([0, 0, 0, 0, 1.22, 2.12])
+    assert [time for time, _ in shaped.items] == pytest.approx([0, 0, 0, 0, 2, tail_release])
     assert [time for time, _ in arrivals.items] == pytest.approx(
         [0.11, 0.21, 2.11, tail_release + 101 * 8 / 24000 + 0.01]
     )

@@ -21,14 +21,7 @@ def test_polling_retains_pending_arrival_and_includes_exact_boundary():
         size_dist=lambda: 100,
     )
     assert flow.init_send_buffer() == 0
-    assert [flow.next_send_buffer(t) for t in [0, 1, 2, 4, 5, 5]] == [
-        0,
-        0,
-        100,
-        0,
-        100,
-        0,
-    ]
+    assert [flow.next_send_buffer(t) for t in [0, 1, 2, 4, 5, 5]] == [0, 0, 100, 0, 100, 0]
 
 
 def test_flow_start_finish_and_byte_cap_apply_to_arrivals():

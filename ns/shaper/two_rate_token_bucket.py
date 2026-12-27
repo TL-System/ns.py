@@ -71,16 +71,9 @@ class TwoRateTokenBucketShaper:
             or (pir is None) != (pbs is None)
             or pir is not None
             and pbs is not None
-            and (
-                not math.isfinite(pir)
-                or pir < cir
-                or not math.isfinite(pbs)
-                or pbs <= 0
-            )
+            and (not math.isfinite(pir) or pir < cir or not math.isfinite(pbs) or pbs <= 0)
         ):
-            raise ValueError(
-                "Require finite CIR/CBS > 0 and optional PIR >= CIR, PBS > 0"
-            )
+            raise ValueError("Require finite CIR/CBS > 0 and optional PIR >= CIR, PBS > 0")
         self.store = simpy.Store(env)
         self.env = env
         self.out: Any = None
@@ -139,8 +132,7 @@ class TwoRateTokenBucketShaper:
                 assert self.pbs is not None and self.current_bucket_peak is not None
                 self.current_bucket_peak = min(
                     self.pbs,
-                    self.current_bucket_peak
-                    + self.pir * (now - self.update_time) / 8.0,
+                    self.current_bucket_peak + self.pir * (now - self.update_time) / 8.0,
                 )
             self.update_time = now
 
@@ -183,9 +175,7 @@ class TwoRateTokenBucketShaper:
             # A synchronous downstream callback should observe finished service.
             self.busy = 0
             if self.zero_downstream_buffer:
-                self.out.put(
-                    packet, upstream_update=self.update, upstream_store=self.store
-                )
+                self.out.put(packet, upstream_update=self.update, upstream_store=self.store)
             else:
                 self.update(packet)
                 self.out.put(packet)
@@ -205,11 +195,7 @@ class TwoRateTokenBucketShaper:
     ) -> simpy.Event:
         """Sends a packet to this element."""
         self.packets_received += 1
-        if (
-            self.zero_buffer
-            and upstream_update is not None
-            and upstream_store is not None
-        ):
+        if self.zero_buffer and upstream_update is not None and upstream_store is not None:
             self.upstream_stores[packet] = upstream_store
             self.upstream_updates[packet] = upstream_update
 

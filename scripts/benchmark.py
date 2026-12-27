@@ -41,9 +41,7 @@ def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]
     )
 
 
-def fattree(
-    env: simpy.Environment, kind: str, finish: float
-) -> Callable[[], tuple[int, int]]:
+def fattree(env: simpy.Environment, kind: str, finish: float) -> Callable[[], tuple[int, int]]:
     tree = build(4)
     hosts = {n for n in tree if tree.nodes[n]["type"] == "host"}
     tcp = kind == "tcp"
@@ -97,11 +95,7 @@ def fattree(
 
     def counts() -> tuple[int, int]:
         packets = sum(f.pkt_sink.packets_received[i] for i, f in flows.items())
-        hops = sum(
-            port.packets_received
-            for n in tree
-            for port in tree.nodes[n]["device"].ports
-        )
+        hops = sum(port.packets_received for n in tree for port in tree.nodes[n]["device"].ports)
         return packets, hops
 
     return counts

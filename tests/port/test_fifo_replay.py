@@ -61,21 +61,13 @@ def test_fifo_replay(name: str, source: int) -> None:
             # At a switch the next link's owner is the destination process.
             route = list(map(int, packets[packet.packet_id]["route"].split(";")))
             hop = route.index(link_id) + 1
-            target = (
-                links[route[hop]]["source_lp"]
-                if hop < len(route)
-                else link["target_lp"]
-            )
-            departures.append(
-                (packet.packet_id, to_ns(env.now), link_id, source, target)
-            )
+            target = links[route[hop]]["source_lp"] if hop < len(route) else link["target_lp"]
+            departures.append((packet.packet_id, to_ns(env.now), link_id, source, target))
 
     def arrive(row: dict[str, str]) -> None:
         payload = int(row["payload"])
         data = packets[payload]
-        packet = Packet(
-            env.now, int(data["size_bytes"]), payload, flow_id=int(data["flow"])
-        )
+        packet = Packet(env.now, int(data["size_bytes"]), payload, flow_id=int(data["flow"]))
         disposition = "dropped" if port.put(packet) is None else "admitted"
         assert disposition == row["disposition"], row
 

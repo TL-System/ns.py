@@ -66,9 +66,7 @@ class Flow:
             if self._next_arrival is None:
                 interval = self.arrival_dist()
                 if not math.isfinite(interval) or interval <= 0:
-                    raise ValueError(
-                        "application interval must be positive and finite."
-                    )
+                    raise ValueError("application interval must be positive and finite.")
                 anchor = max(self.last_arrival, self.start_time or 0)
                 self._next_arrival = anchor + interval
                 if self._next_arrival <= anchor:

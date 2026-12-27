@@ -218,9 +218,7 @@ def flow_key(flow: Table) -> Flow:
     kind = flow["flow_type"]
     packet_size = int(constant(traffic["pkt_size_dist"]))
     roce = dcqcn = None
-    if kind != "PacketDistribution" and (
-        "duration" in traffic or traffic.get("size", 0) <= 0
-    ):
+    if kind != "PacketDistribution" and ("duration" in traffic or traffic.get("size", 0) <= 0):
         raise ValueError(f"{kind} requires a positive byte size.")
     if "dcqcn" in traffic and kind not in ("RoCE", "DCQCN"):
         raise ValueError("DCQCN options require a DCQCN or RoCE flow.")
@@ -587,9 +585,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
             sink.out = rec.source(destination.tx, route=reverse, kind="tcp_ack")
             continue
 
-        destination.receivers[fid] = PacketSink(
-            env, rec_arrivals=False, rec_waits=False
-        )
+        destination.receivers[fid] = PacketSink(env, rec_arrivals=False, rec_waits=False)
         # Every nonempty flow reserves its first ID, even beyond the cutoff.
         finish = max(horizon, flow.start_ns + 1)
         if kind == "duration":
@@ -645,9 +641,7 @@ def first_difference(expected: Path, actual: Path) -> str | None:
     return None
 
 
-def compare(
-    source: Path, output: Path, days: Path | None = None
-) -> tuple[Counts, str | None]:
+def compare(source: Path, output: Path, days: Path | None = None) -> tuple[Counts, str | None]:
     """Keep the Python output. A fresh Days run lives only for this comparison."""
     folder = output.resolve()
     if folder.is_relative_to(FIXTURES) or folder == source.resolve():

@@ -161,11 +161,7 @@ def test_retained_shaper_releases_selected_identity_after_priority_reordering(tw
     env.run()
     first, low, high = packets
     assert [item for _, item, _ in sink.items] == [first, high, low]
-    assert releases == [
-        (first, [low, high], [low, high]),
-        (high, [low], [low]),
-        (low, [], []),
-    ]
+    assert releases == [(first, [low, high], [low, high]), (high, [low], [low]), (low, [], [])]
     assert buffer.byte_size == 0
     assert not shaper.upstream_stores
     assert not shaper.upstream_updates
@@ -200,9 +196,7 @@ def test_two_rate_peak_and_green_envelopes_with_yellow_preserving_credit():
 
     def arrivals():
         previous = 0
-        for i, (time, size) in enumerate(
-            [(0, 5), (0, 90), (0.5, 5), (0.5, 40), (1.5, 10)]
-        ):
+        for i, (time, size) in enumerate([(0, 5), (0, 90), (0.5, 5), (0.5, 40), (1.5, 10)]):
             yield env.timeout(time - previous)
             previous = time
             shaper.put(Packet(time, size, i))
@@ -210,21 +204,13 @@ def test_two_rate_peak_and_green_envelopes_with_yellow_preserving_credit():
     env.process(arrivals())
     env.run()
     assert [time for time, *_ in sink.items] == [0, 0, 0.5, 0.5, 1.5]
-    assert [color for *_, color in sink.items] == [
-        "green",
-        "yellow",
-        "green",
-        "yellow",
-        "green",
-    ]
+    assert [color for *_, color in sink.items] == ["green", "yellow", "green", "yellow", "green"]
     for start in range(len(sink.items)):
         for stop in range(start, len(sink.items)):
             window = sink.items[start : stop + 1]
             elapsed = window[-1][0] - window[0][0]
             assert sum(p.size for _, p, _ in window) <= 100 + 100 * elapsed
-            assert sum(p.size for _, p, color in window if color == "green") <= (
-                10 + 10 * elapsed
-            )
+            assert sum(p.size for _, p, color in window if color == "green") <= (10 + 10 * elapsed)
 
 
 def test_oversized_peak_packet_waits_and_empty_peak_defers_next_packet():

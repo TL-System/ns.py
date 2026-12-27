@@ -214,9 +214,7 @@ def test_unknown_host() -> None:
         Collective(network(simpy.Environment()), send_recv(2, 10), ["a", "missing"])
 
 
-@pytest.mark.parametrize(
-    "message", [Message(1, 0, 1, 10, ()), Message(0, 0, 1, 10, (-1,))]
-)
+@pytest.mark.parametrize("message", [Message(1, 0, 1, 10, ()), Message(0, 0, 1, 10, (-1,))])
 def test_message_ids_index_the_schedule(message: Message) -> None:
     with pytest.raises(ValueError, match="IDs"):
         Collective(network(simpy.Environment()), [message], ["a", "b"])

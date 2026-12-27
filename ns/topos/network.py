@@ -92,11 +92,7 @@ class Network:
         pfc: PFC | None = None,
         credit: Credit | None = None,
     ) -> None:
-        if (
-            graph.is_directed()
-            or graph.is_multigraph()
-            or any(nx.selfloop_edges(graph))
-        ):
+        if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
             raise ValueError("Use a simple undirected graph without self-loops.")
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")

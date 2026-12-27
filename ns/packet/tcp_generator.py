@@ -71,9 +71,7 @@ class TCPPacketGenerator:
         if isinstance(self.mss, bool) or not isinstance(self.mss, int) or self.mss <= 0:
             raise ValueError("TCP MSS must be a positive integer byte count.")
         if flow.size is not None and (
-            isinstance(flow.size, bool)
-            or not isinstance(flow.size, int)
-            or flow.size < 0
+            isinstance(flow.size, bool) or not isinstance(flow.size, int) or flow.size < 0
         ):
             raise ValueError("TCP flow size must be a nonnegative integer byte count.")
 
@@ -140,9 +138,7 @@ class TCPPacketGenerator:
             self._rtt_var_ns = (3 * self._rtt_var_ns + abs(srtt - sample)) // 4
             self._srtt_ns = (7 * srtt + sample) // 8
         margin = max(RTO_GRANULARITY_NS, 4 * self._rtt_var_ns)
-        self.rto_ns = min(
-            60 * NS_PER_SECOND, max(NS_PER_SECOND, self._srtt_ns + margin)
-        )
+        self.rto_ns = min(60 * NS_PER_SECOND, max(NS_PER_SECOND, self._srtt_ns + margin))
 
     @property
     def last_arrival(self) -> float:
@@ -152,17 +148,11 @@ class TCPPacketGenerator:
     def action(self) -> simpy.Event:
         """Wait for the last new byte or the exclusive new-data deadline."""
         # A blocked sender needs no finish wakeup unless someone waits for it.
-        if (
-            self._finish_ns is not None
-            and not self._action.triggered
-            and self._deadline is None
-        ):
+        if self._finish_ns is not None and not self._action.triggered and self._deadline is None:
             if to_ns(self.env.now) >= self._finish_ns:
                 self._action.succeed()
             else:
-                self._deadline = call_at(
-                    self.env, self._finish_ns, self._action.succeed, None
-                )
+                self._deadline = call_at(self.env, self._finish_ns, self._action.succeed, None)
         return self._action
 
     def _schedule(self, when: int) -> None:
@@ -221,10 +211,7 @@ class TCPPacketGenerator:
         if (
             self.last_ack == self.next_seq
             and self.timer is not None
-            and (
-                self._wake_ns is None
-                or seconds(self._wake_ns) >= self.timer.timer_expiry
-            )
+            and (self._wake_ns is None or seconds(self._wake_ns) >= self.timer.timer_expiry)
         ):
             self.timer.stop()
 
@@ -402,9 +389,7 @@ class TCPPacketGenerator:
             return
 
         if self._dctcp is not None:
-            retry = self._dctcp.on_ack(
-                to_ns(self.env.now), sequence, self.next_seq, ack.ece
-            )
+            retry = self._dctcp.on_ack(to_ns(self.env.now), sequence, self.next_seq, ack.ece)
             self._copy_recovery(self._dctcp)
         elif sequence == self.last_ack:
             retry = self._duplicate_ack()
@@ -473,9 +458,7 @@ class TCPPacketGenerator:
         if self.in_fast_recovery:
             if self._cubic:
                 # Update the attempt RTT during recovery without normal growth.
-                self.congestion_control.ack_received_bytes(
-                    advance, sample, self.env.now
-                )
+                self.congestion_control.ack_received_bytes(advance, sample, self.env.now)
             if retry:
                 # A NewReno partial ACK signals another hole: stay in recovery
                 # and retransmit it without repeating the fast-loss reduction.

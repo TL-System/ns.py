@@ -51,9 +51,7 @@ def test_only_a_served_sender_has_a_frame_at_the_cutoff(tmp_path: Path) -> None:
         "30,1,roce_data,100,0;3;4,0,0",
         "36,2,roce_data,100,0;3;4,0,0",
     ]
-    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == [
-        "30,100,0,0,3"
-    ]
+    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == ["30,100,0,0,3"]
 
 
 def test_marked_pair_uses_the_reverse_route_and_a_short_ack(tmp_path: Path) -> None:

@@ -25,10 +25,7 @@ def marker(env):
 def test_colorblind_exact_fit_oversize_and_unused_committed_tokens():
     env = simpy.Environment()
     element = marker(env)
-    packets = [
-        Packet(0, size, i, flow_id="flow")
-        for i, size in enumerate([25, 50, 25, 1, 101])
-    ]
+    packets = [Packet(0, size, i, flow_id="flow") for i, size in enumerate([25, 50, 25, 1, 101])]
     for item in packets:
         item.color = "red"  # Color-blind is the compatible default.
         element.put(item)

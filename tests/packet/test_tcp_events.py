@@ -77,13 +77,7 @@ def test_short_application_gaps_reuse_the_timer_wakeup() -> None:
 def test_next_flight_owns_its_full_timeout(gap: float) -> None:
     env = simpy.Environment()
     flow = Flow(
-        1,
-        "a",
-        "b",
-        size=1024,
-        typ=AppType.VIDEO,
-        arrival_dist=lambda: gap,
-        size_dist=lambda: 512,
+        1, "a", "b", size=1024, typ=AppType.VIDEO, arrival_dist=lambda: gap, size_dist=lambda: 512
     )
     sender = TCPPacketGenerator(env, flow, DummyCC(cwnd=512), debug=False)
     sink = TCPSink(env)
@@ -162,9 +156,7 @@ def test_ack_sends_due_writes_inline_without_redrawing() -> None:
         def put(self, packet: Packet) -> None:
             sent.append((env.now, packet.packet_id))
 
-    flow = Flow(
-        1, "a", "b", size=1536, typ=AppType.VIDEO, arrival_dist=interval, size_dist=size
-    )
+    flow = Flow(1, "a", "b", size=1536, typ=AppType.VIDEO, arrival_dist=interval, size_dist=size)
     sender = TCPPacketGenerator(env, flow, DummyCC(cwnd=512), debug=False)
     sender.out = Capture()
     env.run(until=0.4)
@@ -182,9 +174,7 @@ def test_ack_sends_due_writes_inline_without_redrawing() -> None:
 def test_future_write_keeps_its_time_when_an_ack_intervenes() -> None:
     env = simpy.Environment()
     intervals = iter([0.1, 0.2])
-    flow = Flow(
-        1, "a", "b", size=1024, typ=AppType.VIDEO, arrival_dist=lambda: next(intervals)
-    )
+    flow = Flow(1, "a", "b", size=1024, typ=AppType.VIDEO, arrival_dist=lambda: next(intervals))
     sender = TCPPacketGenerator(env, flow, DummyCC(cwnd=512), debug=False)
     sink = TCPSink(env)
     wire = Wire(env, lambda: 0.01)
@@ -199,12 +189,7 @@ def test_numpy_write_uses_python_integer_bytes() -> None:
     # Neither a float round-trip nor fixed-width multiplication preserves this.
     sizes = np.array([2**53 + 1], dtype=np.int64)
     flow = Flow(
-        1,
-        "a",
-        "b",
-        typ=AppType.VIDEO,
-        arrival_dist=lambda: 0.1,
-        size_dist=lambda: sizes[0],
+        1, "a", "b", typ=AppType.VIDEO, arrival_dist=lambda: 0.1, size_dist=lambda: sizes[0]
     )
     sender = TCPPacketGenerator(env, flow, DummyCC(cwnd=512), debug=False)
     sender.out = Wire(env, lambda: 1.0)
@@ -214,9 +199,7 @@ def test_numpy_write_uses_python_integer_bytes() -> None:
     assert sender.send_buffer * 1_000_000_000 == (2**53 + 1) * 1_000_000_000
 
 
-def retry_with_feedback(
-    sender: TCPPacketGenerator, partial: int, final: int | None
-) -> None:
+def retry_with_feedback(sender: TCPPacketGenerator, partial: int, final: int | None) -> None:
     """Send two notifications inside the first retry, before put returns."""
     output = sender.out
 

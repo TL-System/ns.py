@@ -95,9 +95,7 @@ def test_tick_beyond_stop_reserves_no_successor_id(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "name", ["cnp_interval_ns", "cnp_priority", "pacing_interval_ns"]
-)
+@pytest.mark.parametrize("name", ["cnp_interval_ns", "cnp_priority", "pacing_interval_ns"])
 def test_roce_refuses_plain_source_options(name: str, tmp_path: Path) -> None:
     source = flow("RoCE", traffic(1000) + PAIR + CONTROL + f"{name} = 1")
     with pytest.raises(ValueError, match=name):

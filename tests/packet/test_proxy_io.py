@@ -102,9 +102,7 @@ def test_udp_sink_keeps_flow_identity_including_empty_datagram():
         sink.out = collector
         try:
             for flow, payload in [(11, b"first"), (22, b"")]:
-                sink.put(
-                    Packet(env.now, len(payload), flow, flow_id=flow, payload=payload)
-                )
+                sink.put(Packet(env.now, len(payload), flow, flow_id=flow, payload=payload))
             requests = [server.recvfrom(100) for _ in range(2)]
             assert requests[0][1] != requests[1][1]
             for payload, address in reversed(requests):
@@ -124,9 +122,7 @@ def test_tcp_sink_closes_connection_on_close_marker_and_counts_bytes():
         server.bind(("127.0.0.1", 0))
         server.listen()
         server.settimeout(1)
-        sink = ProxySink(
-            env, "sink", server.getsockname(), rec_waits=True, rec_flow_ids=True
-        )
+        sink = ProxySink(env, "sink", server.getsockname(), rec_waits=True, rec_flow_ids=True)
         try:
             packet = Packet(0, 5, 1, flow_id=8, payload=b"hello")
             packet.perhop_time["wire"] = 0
@@ -222,12 +218,8 @@ def test_tcp_sink_returns_payloads_and_eof_for_each_connection():
                     )
                     == expected
                 )
-                assert sum(
-                    p.size for p in collector.packets if p.flow_id == flow
-                ) == len(expected)
-            assert len({p.packet_id for p in collector.packets}) == len(
-                collector.packets
-            )
+                assert sum(p.size for p in collector.packets if p.flow_id == flow) == len(expected)
+            assert len({p.packet_id for p in collector.packets}) == len(collector.packets)
             assert not sink.sockets
         finally:
             for connection in connections:
@@ -319,9 +311,7 @@ def test_udp_preserves_datagram_larger_than_tcp_receive_limit(proxy_type):
         proxy = (
             ProxyPacketGenerator(env, "source", 0, packet_size=3, protocol="udp")
             if proxy_type is ProxyPacketGenerator
-            else ProxySink(
-                env, "sink", peer.getsockname(), packet_size=3, protocol="udp"
-            )
+            else ProxySink(env, "sink", peer.getsockname(), packet_size=3, protocol="udp")
         )
         collector = Collector()
         proxy.out = collector
@@ -445,9 +435,7 @@ def test_tcp_retired_flow_does_not_open_a_second_server_connection(
                     assert connection.recv(100) == b""
             if close_path == "server_eof":
                 drive(env, lambda: any(p.payload is None for p in collector.packets))
-                assert [(p.flow_id, p.payload) for p in collector.packets] == [
-                    (7, None)
-                ]
+                assert [(p.flow_id, p.payload) for p in collector.packets] == [(7, None)]
             # A request already in the simulated path can arrive after real EOF.
             sink.put(Packet(env.now, 4, 3, flow_id=7, payload=b"late"))
             assert not select([server], [], [], 0.03)[0], "Closed TCP flow reopened"

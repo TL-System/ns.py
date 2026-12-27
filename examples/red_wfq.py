@@ -61,12 +61,8 @@ red_buffer_2 = REDPort(
 
 tail_drop_buffer_1 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
 tail_drop_buffer_2 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
-wfq_server_1 = WFQServer(
-    env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True
-)
-wfq_server_2 = WFQServer(
-    env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True
-)
+wfq_server_1 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
+wfq_server_2 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
 splitter_1 = Splitter()
 splitter_2 = Splitter()
 
@@ -112,12 +108,6 @@ print(f"Flow 1: {red_buffer_2.packets_dropped}")
 print("Statistics for packets passing through RED upstream buffers: ")
 for flow_id in red_sink.waits.keys():
     print(f"Packet delays in flow {flow_id}: {red_sink.waits[flow_id]}")
-    print(
-        f"The number of packets received in flow {flow_id}: {red_sink.packets_received[flow_id]}"
-    )
-    print(
-        f"The number of bytes received in flow {flow_id}: {red_sink.bytes_received[flow_id]}"
-    )
-    print(
-        f"The absolute packet arrival times in flow {flow_id}: {red_sink.arrivals[flow_id]}"
-    )
+    print(f"The number of packets received in flow {flow_id}: {red_sink.packets_received[flow_id]}")
+    print(f"The number of bytes received in flow {flow_id}: {red_sink.bytes_received[flow_id]}")
+    print(f"The absolute packet arrival times in flow {flow_id}: {red_sink.arrivals[flow_id]}")

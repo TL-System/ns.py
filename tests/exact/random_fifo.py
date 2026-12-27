@@ -131,10 +131,7 @@ def main() -> None:
             dropped += counts.dropped
             events += counts.events
     elapsed = perf_counter() - start
-    print(
-        f"{args.cases} {args.discipline} scenarios equal byte for byte "
-        f"in {elapsed:.3f} s"
-    )
+    print(f"{args.cases} {args.discipline} scenarios equal byte for byte in {elapsed:.3f} s")
     print(f"{packets} sourced, {delivered} delivered, {dropped} dropped")
     print(f"{ties} ties with both admissions and drops at the same port")
     print(

@@ -20,9 +20,7 @@ from ns.utils.schedule import Origin, call_at, seconds
 
 def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     env = simpy.Environment()
-    port = Port(
-        env, 8e9, qlimit=3, limit_bytes=True, element_id="port", delay=seconds(10)
-    )
+    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port", delay=seconds(10))
     arrivals: list[tuple[float, Packet, float]] = []
 
     class Sink:
@@ -46,10 +44,7 @@ def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     assert port.byte_size == port.packet_count == port.busy == 0
     assert not port.store.items and not arrivals
     env.run()
-    assert arrivals == [
-        (seconds(11), first, seconds(1)),
-        (seconds(13), second, seconds(3)),
-    ]
+    assert arrivals == [(seconds(11), first, seconds(1)), (seconds(13), second, seconds(3))]
     assert first.perhop_time == second.perhop_time == {"port": 0}
 
 
@@ -280,9 +275,7 @@ def network(
                 self.wire.put(packet)
             else:
                 self.stage.put(
-                    packet,
-                    upstream_update=self.port.update,
-                    upstream_store=self.port.store,
+                    packet, upstream_update=self.port.update, upstream_store=self.port.store
                 )
 
     inputs = [Probe()]
@@ -320,9 +313,7 @@ def network(
                 last = SPServer(env, 4e9, [1, 2], zero_buffer=True)
                 first.out = last
                 last.out = shared if seed % 3 == 1 else rng.choice(targets)
-                port.out = (
-                    first if fixed or not delay else RetainedLink(port, first, delay)
-                )
+                port.out = first if fixed or not delay else RetainedLink(port, first, delay)
             elif fixed:
                 port.out = shared
             else:
