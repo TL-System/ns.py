@@ -146,15 +146,18 @@ def test_replies_keep_one_spine_and_do_not_consume_turns(reply_index: int | None
         assert net.switches[path[2]].demux.packets_received == expected
 
 
-@pytest.mark.parametrize("mode, seed, values", [("permute", 0, None), ("ecmp", 3, 2)])
-def test_sprayed_output_shares_one_buffer_across_three_stages(
-    mode: str, seed: int, values: int | None
-) -> None:
+@pytest.mark.parametrize("mode", ["permute", "ecmp", "feedback"])
+def test_sprayed_output_shares_one_buffer_across_three_stages(mode: str) -> None:
     env = simpy.Environment()
     graph = rail.build(4, 2, 2, 2)
     net = Network(env, graph, rate=8e9, server="DRR", weights={7: 1}, buffer_size=2)
     paths = all_shortest_paths(graph, 1, 2)
-    net.spray(7, paths, mode=mode, seed=seed, entropy_count=values)
+    if mode == "feedback":
+        net.spray(7, paths, mode=mode, seed=3, entropy_count=2, hold=1e-6, saturated_pct=100)
+    elif mode == "ecmp":
+        net.spray(7, paths, mode=mode, seed=3, entropy_count=2)
+    else:
+        net.spray(7, paths)
     net.hosts[2].receivers[7] = sink = PacketSink(env)
 
     # Both seeds take path zero first and visit each spine once per round.

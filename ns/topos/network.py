@@ -35,8 +35,8 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
-from ns.topos.routing import entropy_paths, spray_indices
-from ns.utils.schedule import Origin
+from ns.topos.routing import SprayFeedback, entropy_paths, spray_indices
+from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
 type Link = tuple[Hashable, Hashable]
@@ -434,6 +434,8 @@ class Network:
         seed: int = 0,
         flow_key: int | None = None,
         entropy_count: int | None = None,
+        hold: float | None = None,
+        saturated_pct: int | None = None,
         reply_path: Sequence[Hashable] | None = None,
     ) -> None:
         """Choose a path for every data packet, including each retransmission.
@@ -444,6 +446,12 @@ class Network:
         every send. "ecmp" needs an `entropy_count` (1 to 65536) and visits
         each of that many values once per round. Each switch hashes the value
         to pick an output, so several values can take the same path.
+
+        "feedback" uses the same values, skipping each for `hold` seconds
+        after a congestion echo. Once at least `saturated_pct` percent
+        (1 to 100) are held, the sender ignores holds until that share falls.
+        Only DCTCP, selective RoCE and DCQCN sources hear of marks. Any other
+        flow sprays as with "ecmp".
 
         The seed (default 0) and a numeric flow key make the choices repeatable.
         The key defaults to an integer flow ID. For a Days replay pass its
@@ -475,17 +483,36 @@ class Network:
             for u, v in pairwise(path[1:]):
                 outputs[u].ports[index] = self.port_numbers[u, v]
 
-        # In ECMP mode the same permutation walks the entropy values instead
-        # of the paths. Look up which path each value takes through the switches.
-        if mode == "ecmp":
+        if mode != "feedback" and (hold is not None or saturated_pct is not None):
+            raise ValueError("Only feedback spraying uses hold and saturated_pct.")
+
+        # Both entropy modes walk the values instead of the paths.
+        if mode in ("ecmp", "feedback"):
             if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
                 raise ValueError("Give an integer entropy_count from 1 to 65536.")
             path_of = entropy_paths(paths, self.switches, key, seed)
+
+            if mode == "feedback":
+                hold_ns = to_ns(hold) if hold is not None and isfinite(hold) else 0
+                if hold_ns <= 0:
+                    raise ValueError("Give a hold of at least one nanosecond after rounding.")
+                if type(saturated_pct) is not int or not 1 <= saturated_pct <= 100:
+                    raise ValueError("Give an integer saturated_pct from 1 to 100.")
+
+                # A mark may return while the packet waits at the host. Only
+                # the marks known at enqueue time can affect its path.
+                self._install(flow_id, outputs, first, reply_path)
+                sender = self.hosts[first[0]]
+                sender.spray_feedback[flow_id] = SprayFeedback(
+                    path_of, entropy_count, key, seed, hold_ns, saturated_pct
+                )
+                return
+
             values = spray_indices(entropy_count, key, "permute", seed)
             choices = (path_of(value) for value in values)
         else:
             if entropy_count is not None:
-                raise ValueError("Only ecmp spraying uses entropy_count.")
+                raise ValueError("Only ecmp and feedback spraying use entropy_count.")
             choices = spray_indices(len(paths), key, mode, seed)
 
         # Days counts sends when the host queues them. Its single link keeps

@@ -57,6 +57,7 @@ from ns.utils.schedule import (
 
 if TYPE_CHECKING:
     from ns.packet.roce_generator import RoCEPacketGenerator
+    from ns.topos.routing import SprayFeedback
 
 
 class Host:
@@ -140,6 +141,9 @@ class Host:
         self.receivers: dict[Hashable, Any] = {}
         self.switch_hops: dict[Hashable, int] = {}
 
+        # Only flows that avoid marked entropy values need state on this host.
+        self.spray_feedback: dict[Hashable, SprayFeedback] = {}
+
         # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
         self.packets_sent = 0
@@ -182,15 +186,26 @@ class Host:
 
         # Data finds a receiver here. An ACK or CNP finds no receiver for its
         # flow on the sender's host, only the sender.
-        endpoint = self.receivers.get(flow)
-        if endpoint is None:
-            endpoint = self.senders.get(flow)
-        if endpoint is None:
+        receiver = self.receivers.get(flow)
+        if receiver is not None:
+            receiver.put(packet)
+            return
+
+        sender = self.senders.get(flow)
+        if sender is None:
             raise ValueError(
                 f"No receiver or sender registered for flow {flow!r}. "
                 "Pass sink= to the source or register the sink in host.receivers."
             )
-        endpoint.put(packet)
+
+        # Apply the echo before the sender can send in response to it.
+        # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
+        if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
+            spray = self.spray_feedback.get(flow)
+            if spray is not None and packet.spray_value is not None:
+                spray.penalize(packet.spray_value, to_ns(self.env.now))
+
+        sender.put(packet)
 
 
 # One queued packet: (rank, arrival time in ns, flow ID, transmission ID, packet). The heap pops
@@ -262,6 +277,12 @@ class _TransmitQueue:
             packet.uid = self.host.next_packet_id()
         return packet.uid
 
+    def _spray(self, packet: Packet, now: int) -> None:
+        """Commit this attempt's path when the packet becomes ready, in ns."""
+        spray = self.host.spray_feedback.get(packet.flow_id)
+        if spray is not None:
+            packet.spray_value, packet.spray_index = spray.choose(now)
+
     def put(self, packet: Packet) -> simpy.Event:
         """Join the queue at the current time, even if echoing an old timestamp."""
         host = self.host
@@ -271,6 +292,9 @@ class _TransmitQueue:
         if credit and credit.units(packet.size) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(host.env.now)
+
+        if host.spray_feedback:
+            self._spray(packet, now)
 
         # Only RoCE feedback goes before data and TCP ACKs (Days' scalar/source.rs).
         rank = 0 if packet.is_roce_control else 1
@@ -424,6 +448,8 @@ class _TransmitQueue:
             self._next = sender.place + 1
             self._free_ns = start + serialization_ns(sender.frame_bytes, host.rate)
             packet = sender.next_frame(self._free_ns)
+            if host.spray_feedback:
+                self._spray(packet, start)
 
         # Credits are spent when transmission starts.
         if host.credit:

@@ -222,12 +222,12 @@ eight packets from host 0 to host 6 on a four-port fat tree. These are
 nodes 20 and 32 in the [Python example](model_notes.md#per-packet-spraying).
 To replay these references, use `seed=7` and `flow_key=7044965913799401231`.
 
-Days draws a path when a host queues a data packet or builds a RoCE frame.
-The host has one link and sends each flow's data in order. Pauses, credits
-and other flows can delay a packet without changing that order. So
-`Network.spray` counts attempts at the first switch. The test also counts
-at the host and checks the path index on arrival, even on a drop. Replies
-use the first path from receiver to sender.
+Days makes its choice when a host queues a data packet or builds a RoCE
+frame. Pauses, credits and other flows can delay a packet without changing
+the order of a flow's sends. So `random`, `permute` and `ecmp` count at
+the first switch. The test also counts at the host and checks the path
+index on arrival, even on a drop. Replies use the first path from receiver
+to sender.
 
 In `ecmp` mode the permutation visits `entropy_count` values (1 to 65536).
 For each value, ns.py computes the path once. At each fork Days hashes
@@ -235,22 +235,34 @@ the seed, flow key, value, switch number and hop number. Both numbers
 start at zero. Use the order of `net.switches` for the switch numbers.
 For example, node 6 in the four-port tree is switch 0.
 
+`feedback` must choose at the host because a mark can return while a
+packet waits to leave. DCTCP ACKs and selective RoCE replies that echo
+congestion, and every DCQCN CNP, start or renew the echoed value's hold
+before the sender reacts. Reno and CUBIC never echo marks. A hold expires
+at its deadline. Each skip consumes one position, even if the search wraps
+within the current permutation. The next send starts at the resulting
+position in the appropriate round.
+
 ```sh
 uv run --locked pytest -q tests/topos/test_days_network.py -k spray
 uv run --locked python tests/exact/random_spray.py --days "$DAYS" \
     --mode ecmp --seed 891030000 --cases 500
+uv run --locked python tests/exact/random_spray.py --days "$DAYS" \
+    --mode feedback --seed 891033000 --cases 500
 ```
 
 The [seeded check](../tests/exact/random_spray.py) reads the flow keys in
-sorted flow order from Days' `state.txt`. It runs the network from the
-scenario and those keys before comparing any CSVs. Omit `--mode` to cycle
-through the modes. The check draws 1 to 64 entropy values for `ecmp`,
-sometimes fewer than the number of paths. It runs on fat trees and rail
-fabrics with all five queue disciplines. Traffic includes
-constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and
-without DCQCN, and plain DCQCN. Short queues cause drops and retries.
-Other runs enable PFC or link credits. To replay a mismatch, use the
-reported seed, mode and `--cases 1`. Inputs refused by Days are counted separately.
+sorted flow order from Days' `state.txt`. It runs the network from the scenario
+and those keys before comparing any CSVs. Omit `--mode` to cycle through the
+modes. `ecmp` runs draw 1 to 64 values, sometimes fewer than the number of
+paths. `feedback` runs draw 1 to 8 and longer flows, so that a flow returns to
+a value while it is held. They enable ECN, draw holds of 1 to 200 µs and
+saturation thresholds of 1 to 100 percent, and count holds and skips. The check
+runs on fat trees and rail fabrics with all five queue disciplines. Traffic
+includes constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and
+without DCQCN, and plain DCQCN. Short queues cause drops and retries. Other
+runs enable PFC or link credits. To replay a mismatch, use the reported seed,
+mode and `--cases 1`. Inputs refused by Days are counted separately.
 
 ## Switch settings
 

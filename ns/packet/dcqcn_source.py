@@ -98,6 +98,7 @@ class DCQCNSink(PacketSink):
 
             # This kind goes ahead of data in the host's transmit queue.
             cnp.kind = "dcqcn_cnp"
+            cnp.spray_value = packet.spray_value
             self.cnps_sent += 1
             self.out.put(cnp)
         return self._accepted
