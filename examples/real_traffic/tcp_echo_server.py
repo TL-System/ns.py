@@ -1,4 +1,11 @@
-"""A simple TCP echo server."""
+"""A simple TCP echo server.
+
+It listens on localhost, prints what it receives and sends the same bytes back,
+one connection at a time, with times in seconds since it started. Use it as the
+server behind proxy.py:
+
+    uv run python examples/real_traffic/tcp_echo_server.py 10000
+"""
 
 import argparse
 import socket
@@ -30,7 +37,8 @@ if __name__ == "__main__":
         try:
             print("connection from", client_address)
 
-            # Receive the data in small chunks and retransmit it
+            # Receive the data in small chunks and retransmit it. An empty chunk
+            # means that the client has closed the connection.
             while True:
                 data = connection.recv(64)
                 print(f'received "{data}" at time {(time.time() - init_time):.2f}.')

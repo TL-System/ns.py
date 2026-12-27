@@ -1,4 +1,10 @@
-"""A simple UDP echo server."""
+"""A simple UDP echo server.
+
+It listens on localhost, prints each datagram and sends it back to where it came
+from, without the white space at its ends. Use it as the server behind proxy.py:
+
+    uv run python examples/real_traffic/udp_echo_server.py 10000
+"""
 
 import argparse
 import socketserver
