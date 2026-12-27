@@ -523,19 +523,9 @@ def simulate(scenario: Table, output: Path) -> Counts:
 
     # Days includes events at duration. SimPy's stopping horizon is exclusive.
     horizon = to_ns(scenario.get("duration", 1500)) + 1
-    warned = False
     for fid, flow in enumerate(flows):
         path: list[Endpoint] = [("host", flow.source)]
         switches = shortest_path(graph, flow.source, flow.target)
-        if not warned and len(switches) > 2:
-            # A tied route must branch somewhere on the chosen path.
-            choices = nx.predecessor(graph, flow.target)
-            if any(len(choices[s]) > 1 for s in switches):
-                print(
-                    f"Flow {fid} has several shortest paths. "
-                    "Days and ns.py may differ in their choice of route."
-                )
-                warned = True
         path.extend(("switch", s) for s in switches)
         path.append(("host", flow.target))
         route = connect(fid, path)

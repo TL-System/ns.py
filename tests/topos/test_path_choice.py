@@ -1,5 +1,6 @@
 """Public host paths, independent of graph construction and flow order."""
 
+import json
 from collections import Counter
 from itertools import combinations, pairwise, permutations
 
@@ -10,6 +11,7 @@ from ns.flow.flow import Flow
 from ns.topos import dragonfly, fattree, leaf_spine, rail, torus
 from ns.topos.routing import all_shortest_paths, ecmp, shortest_path
 from ns.topos.utils import generate_fib
+from scripts.days_reference import FIXTURES
 
 
 def hosts(graph: nx.Graph) -> list[int]:
@@ -36,8 +38,28 @@ def test_host_routes_use_only_shortest_paths(graph: nx.Graph) -> None:
             assert (path[0], path[-1]) == (src, dst)
             assert nx.is_simple_path(graph, path)
             assert len(path) - 1 == hops
-        assert shortest_path(graph, src, dst) == min(paths)
+        assert shortest_path(graph, src, dst) in paths
         assert ecmp(paths, flow_id=37, seed=5) in paths
+
+
+def test_attached_hosts_do_not_change_the_path_between_switches() -> None:
+    """Days searches the switches alone."""
+    scenario = json.loads((FIXTURES / "shortest_path.json").read_text())["scenario"]
+    switches = nx.Graph(scenario["edges"])
+    graph = switches.copy()
+    for switch in switches:
+        # Hosts 16 to 47, two on each of the switches 0 to 15.
+        for host in (16 + 2 * switch, 17 + 2 * switch):
+            graph.add_node(host, type="host")
+            graph.add_edge(host, switch)
+
+    for src, dst in permutations(switches, 2):
+        between = shortest_path(switches, src, dst)
+        assert shortest_path(graph, 16 + 2 * src, 17 + 2 * dst) == [
+            16 + 2 * src,
+            *between,
+            17 + 2 * dst,
+        ]
 
 
 def test_fattree_search_matches_paths_through_each_switch_at_k4() -> None:

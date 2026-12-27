@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all sixteen cases with pytest. These commands work without a Days
+or check all seventeen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -234,13 +234,12 @@ rec.write("build/trace")
 
 ## Coverage
 
-The sixteen references cover constant `PacketDistribution` flows, Reno,
+The seventeen references cover constant `PacketDistribution` flows, Reno,
 CUBIC, DCTCP, DCQCN, HPCC, fixed-rate RoCE with Go-back-N or selective recovery,
 marking and link control with TailDrop. Fresh runs support explicit flows
-on custom graphs with a unique shortest path, including per-edge delays
-and rates. **Graphs with several
-equal shortest paths are uncovered even without ECMP.** The checker warns
-when a flow has a choice, then compares the actual routes. Each link rounds
+on custom graphs, including per-edge delays and rates. When a flow has
+several shortest paths, `shortest_path` picks the same one as Days, whose
+choice depends on the switch IDs. Each link rounds
 serialization up to whole nanoseconds. The run includes the final nanosecond
 of the scenario. A queued packet has a descriptor, and a packet in flight
 can have a departure without a matching arrival.
