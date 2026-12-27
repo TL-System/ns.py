@@ -75,6 +75,7 @@ class Host:
 
         self.senders: dict[Hashable, Any] = {}
         self.receivers: dict[Hashable, Any] = {}
+        self.switch_hops: dict[Hashable, int] = {}  # INT space on routed flows.
         self.tx = _TransmitQueue(self)
         self.out: Any = None
 

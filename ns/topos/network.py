@@ -119,6 +119,7 @@ class Network:
         self.ports: dict[Link, Host | Port | Scheduler] = {}
         self.port_numbers: dict[Link, int] = {}
         self.wires = _Wires()
+        self.telemetry = telemetry
         self._routed: set[Hashable] = set()
 
         process_count = 2 * graph.number_of_edges()
@@ -192,4 +193,6 @@ class Network:
             fib = cast(dict[Hashable, int], demux.fib)
             fib[flow_id] = self.port_numbers[u, v]
             demux.feedback[flow_id] = self.port_numbers[u, previous]
+        if self.telemetry:
+            self.hosts[path[0]].switch_hops[flow_id] = len(path) - 2
         self._routed.add(flow_id)

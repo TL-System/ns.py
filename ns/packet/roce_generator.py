@@ -8,6 +8,7 @@ import simpy
 
 from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
+from ns.flow.hpcc import HPCC
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import RoCESink, SelectiveAck, SelectiveRoCESink
@@ -27,6 +28,12 @@ class RoCEPacketGenerator:
     is unlimited. With ``variable_window``, the window scales with the
     controller's rate. Set rto to zero seconds for NACK-only recovery.
 
+    A fresh HPCC instead sets both window and rate from switch telemetry.
+    Reserve INT bytes before sending by calling net.route or setting flow.path.
+    Unlike the simulator of Li et al. (SIGCOMM 2019), Days paces a full MTU
+    plus INT, keeps a pending tick for at most one base RTT and never moves
+    it on feedback. The completing ACK leaves the window and rate unchanged.
+
     Pass the destination sink to check the pair and register both ends,
     or wire the receiver yourself. Yield ``action`` for the final ACK.
     """
@@ -35,7 +42,7 @@ class RoCEPacketGenerator:
         self, env: simpy.Environment, flow: Flow, *, host: Host, mtu: int,
         rto: float, rate: float | None = None, window: int = 0,
         priority: Hashable | None = None, sink: RoCESink | None = None,
-        cc: DCQCN | None = None, variable_window: bool = False,
+        cc: DCQCN | HPCC | None = None, variable_window: bool = False,
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("RoCE needs a positive integer flow size in bytes.")
@@ -45,7 +52,23 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE takes a byte size and has no finish_time.")
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
-        if cc is not None:
+        self._int_bytes = 0
+        self._hpcc = cc if isinstance(cc, HPCC) else None
+        self._dcqcn = None if isinstance(cc, HPCC) else cc
+        if isinstance(cc, HPCC):
+            if rate is not None or window or variable_window:
+                raise ValueError("HPCC sets its own rate and window.")
+            hops = host.switch_hops.get(flow.fid)
+            if hops is None and flow.path is not None:
+                hops = len(flow.path) - 2
+            if hops is None and cc.int_bytes_per_hop:
+                raise ValueError("Call net.route or set flow.path to size HPCC frames.")
+            if hops is not None and hops < 1:
+                raise ValueError("HPCC needs at least one switch on its path.")
+            self._hops = hops
+            self._int_bytes = (hops or 0) * cc.int_bytes_per_hop
+            rate, window = cc.pacing_rate, cc.cwnd
+        elif cc is not None:
             if rate is not None:
                 raise ValueError("Set the initial rate on the DCQCN controller.")
             rate = cc.rate
@@ -64,6 +87,7 @@ class RoCEPacketGenerator:
 
         self.env, self.flow, self.host = env, flow, host
         self.size, self.mtu, self.rate = flow.size, mtu, int(bps)
+        self._wire_mtu = mtu + self._int_bytes
         self.congestion_control = cc
         self.rto_ns = to_ns(rto)
         self.window, self.variable_window = window, variable_window
@@ -89,6 +113,8 @@ class RoCEPacketGenerator:
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
         self.place = host.tx.register(self)
+        if isinstance(cc, HPCC):
+            cc.bind(mtu, self.size)
         host.senders[flow.fid] = self
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
@@ -98,7 +124,10 @@ class RoCEPacketGenerator:
     @property
     def frame_bytes(self) -> int:
         """The card can check credit before asking for a frame."""
-        return min(self.mtu, self.size - self.next_psn)
+        remaining = self.size - self.next_psn
+        if remaining >= self.mtu:
+            return self._wire_mtu
+        return remaining + self._int_bytes if remaining else 0
 
     def _window_at(self, rate: int) -> int:
         if not self.variable_window:
@@ -110,12 +139,13 @@ class RoCEPacketGenerator:
         """Without a timeout, each group must fit even after a rate cut."""
         # Only the first byte of the frame earning the ACK has to fit.
         packets = (self.size + self.mtu - 1) // self.mtu
-        if self._window_at(self.rate) <= (min(packets, cadence) - 1) * self.mtu:
+        window = self._hpcc.min_window if self._hpcc else self._window_at(self.rate)
+        if window <= (min(packets, cadence) - 1) * self.mtu:
             raise ValueError("The window must reach an ACK when rto is zero.")
         if self.variable_window and packets > cadence:
-            assert self.congestion_control is not None
+            assert self._dcqcn is not None
             remaining = min(packets - cadence, cadence)
-            floor = self.congestion_control.rate_floor
+            floor = self._dcqcn.rate_floor
             if self._window_at(floor) <= (remaining - 1) * self.mtu:
                 raise ValueError("The window must reach an ACK at the rate floor.")
 
@@ -123,7 +153,7 @@ class RoCEPacketGenerator:
         self, now: int, *, end_ns: int | None = None, feedback: Packet | None = None,
     ) -> None:
         """Apply DCQCN on demand, then wait at the card or keep one tick."""
-        cc = self.congestion_control
+        cc = self._dcqcn
         if cc is not None:
             # Replies precede tied timers. Ticks, timeouts and service follow them.
             if feedback is None:
@@ -150,9 +180,11 @@ class RoCEPacketGenerator:
             turn = self._last_frame_ns
             if self.bytes_emitted:
                 # Pace in whole MTUs, converting bytes to bits at the current rate.
-                turn += serialization_ns(self.mtu, self.rate)
+                turn += serialization_ns(self._wire_mtu, self.rate)
             waiting = turn <= (now if end_ns is None else end_ns)
             if not waiting:
+                if self._hpcc is not None:
+                    turn = min(turn, now + self._hpcc.base_rtt_ns)
                 key = self.host.origin.draw()
                 self._pacer = call_at(self.env, turn, self._tick, turn, TIMER, key)
 
@@ -175,7 +207,12 @@ class RoCEPacketGenerator:
             self.env.now, size, psn,
             src=self.flow.src, dst=self.flow.dst, flow_id=self.flow.fid,
         )
-        packet.kind = "roce_data"
+        if self._hpcc is not None:
+            packet.kind = "hpcc_data"
+            packet.int_bytes = self._int_bytes
+            size -= self._int_bytes  # PSNs and windows count only payload bytes.
+        else:
+            packet.kind = "roce_data"
         packet.uid = self.host.next_packet_id()
         packet.sent_time = self.env.now
         packet.ect = True
@@ -203,7 +240,10 @@ class RoCEPacketGenerator:
             return
         if self.snd_una == self.bytes_emitted:
             if self.timer is not None:
-                self.timer.stop()
+                if self._hpcc is None:
+                    self.timer.stop()
+                else:
+                    self.timer.cancel()
         elif self.timer is None:
             self.timer = Timer(
                 self.env, self.flow.fid, self._timeout, seconds(self.rto_ns),
@@ -228,13 +268,24 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE feedback must acknowledge sent bytes.")
         if self.snd_una == self.size:
             return
-        nack = packet.kind == "roce_nack"
+        nack = packet.kind in ("roce_nack", "hpcc_nack")
         current = ack > self.snd_una or (nack and ack == self.snd_una)
         if current:
             self.snd_una = ack
             # An older copy may carry the ACK past a rewound cursor.
             self.next_psn = ack if nack else max(ack, self.next_psn)
         # Even a stale reply can echo congestion. It cannot restart the RTO.
+        cc = self._hpcc
+        if cc is not None:
+            if not packet.hops or (
+                self._hops is not None and len(packet.hops) != self._hops
+            ):
+                raise ValueError("Enable telemetry=True at every HPCC switch output.")
+            cc.on_ack(ack, self.next_psn, packet.hops, nack=nack)
+            self.rate, self.window = cc.pacing_rate, cc.cwnd
+            if ack == self.size and self._pacer is not None:
+                self._pacer.cancel()
+                self._pacer = None
         self._decide(to_ns(self.env.now), feedback=packet)
         if current:
             self._restart()
@@ -262,6 +313,8 @@ class SelectiveRoCE(RoCEPacketGenerator):
     ) -> None:
         if not isinstance(sink, SelectiveRoCESink):
             raise ValueError("Selective RoCE needs a SelectiveRoCESink.")
+        if isinstance(cc, HPCC):
+            raise ValueError("HPCC requires Go-back-N recovery.")
         if sink.size != flow.size:
             raise ValueError("Both ends must agree on the flow size.")
         if host is sink.host or host.env is not env or sink.host.env is not env:
@@ -328,7 +381,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         now = to_ns(self.env.now)
         self.next_psn = self._next_psn()
         if self.exhausted or self.snd_una == self.size:
-            cc = self.congestion_control
+            cc = self._dcqcn
             if cc is not None:
                 cc.advance(now, inclusive=feedback is None)
                 self.rate = cc.rate

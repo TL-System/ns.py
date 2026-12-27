@@ -41,12 +41,15 @@ class Packet:
     kind: str = "data"
     # Switches append to HPCC data. Its reply carries the same immutable stamps.
     hops: tuple[Hop, ...] = ()
+    int_bytes: int = 0
+    acknowledged_bytes: int | None = None
 
     @property
     def is_roce_control(self) -> bool:
         """RoCE replies and CNPs go ahead of the shared data and TCP queue."""
         return self.kind in {
             "roce_ack", "roce_nack", "roce_selective_ack", "dcqcn_cnp",
+            "hpcc_ack", "hpcc_nack",
         }
 
     def __init__(
