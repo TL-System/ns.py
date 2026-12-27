@@ -348,8 +348,6 @@ just before `until`. For a duration of `d` nanoseconds, run until
 Give the same time to sources that can still have packets to send then:
 `finish` for a `ConstantSource`, and `finish_time` of the `Flow` for a
 `DCQCNSource`. These sources reserve the ID of their next packet in advance.
-Days reserves none for a later packet after the stop, but every flow reserves the
-ID of its first packet, even if the flow starts after the stop. For a
-`ConstantSource` that starts after the stop, set `finish` one nanosecond after its
-start instead. Otherwise, later packets of the same host would have different IDs
-than in Days.
+As in Days, they then reserve none for a packet after the stop, except for the
+first packet of each flow. Without the stop time, later packets of the same host
+would have different IDs than in Days.
