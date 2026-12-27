@@ -136,22 +136,31 @@ def test_propagating_packet_keeps_its_place_until_downstream_release(
     rate: float,
 ) -> None:
     env = simpy.Environment()
-    port = Port(env, rate, qlimit=1, zero_downstream_buffer=True, delay=seconds(5))
+    switch = SimplePacketSwitch(env, 1, rate, 1)
+    switch.demux.fib = {0: 0}
+    port = switch.ports[0]
+    assert isinstance(port, Port)
+    port.delay = seconds(5)
+    port.zero_downstream_buffer = True
     port.out = stage = FIFOServer(env, 4e9, zero_buffer=True)
     stage.out = PacketSink(env)
     packet = Packet(0, 2, 1)
-    port.put(packet)
+    switch.put(packet)
     end = 2 if rate else 0
     env.run(until=seconds(end + 1))
     assert port.busy == 0 and port.store.items == [packet]
-    assert port.put(Packet(env.now, 1, 2)) is None
+    with pytest.raises(ValueError, match="while the port is empty"):
+        port.zero_downstream_buffer = False
+    assert switch.put(Packet(env.now, 1, 2)) is None
     env.run(until=seconds(end + 6))
     assert stage.packets_received == 1 and packet.current_time == seconds(end)
     assert port.byte_size == 2 and port.packet_count == 1
     env.run()
     assert stage.out.arrivals[0] == [seconds(end + 9)]
     assert not port.store.items and port.packet_count == port.byte_size == 0
-    assert port.put(Packet(env.now, 1, 3)) is None  # Tied with the release.
+    assert switch.put(Packet(env.now, 1, 3)) is None  # Tied with the release.
+    port.zero_downstream_buffer = False
+    assert not port.zero_downstream_buffer and not port.store.items
 
 
 @pytest.mark.parametrize("lossy", [False, True])
