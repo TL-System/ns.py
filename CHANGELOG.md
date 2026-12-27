@@ -1,25 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (December 27, 2026)
 
-- Every protocol has an example. The new ones are in `examples/` and
-  `examples/collectives/`, and the [list of protocols](docs/protocols.md) links them.
-- When simultaneous arrivals release TCP sends from two collectives on the
-  same host, each opening window now takes its packet IDs together, as in
-  Days. Previously the second sender could take an ID between two segments
-  of the first window.
+Repairs emulation mode. Scripts for 0.6.0 run unchanged, except those that forgot a
+`zero_buffer=True` (see below).
+
+- Emulation mode keeps simulated links at their rate again. Old, since 0.5.0: each
+  proxy read one chunk or datagram per 10 ms, so real traffic was held to that pace,
+  and with both proxies busy the simulated clock could run ahead of the real one.
 - In emulation mode, a real client or server may stop reading for as long as it likes.
   Old, since 0.5.0: after one second its connection was closed, and all other
   connections stood still during that second.
 - In emulation mode, a real server that cannot be reached costs only the client that
   asked for it its connection, with a warning. Old: the whole simulation ended with an
   exception. A TCP server that listens on an IPv6 address only is found too.
-- Emulation mode keeps simulated links at their rate again. Old, since 0.5.0: each
-  proxy read one chunk or datagram per 10 ms, so real traffic was held to that pace,
-  and with both proxies busy the simulated clock could run ahead of the real one.
+- When simultaneous arrivals release TCP sends from two collectives on the
+  same host, each opening window now takes its packet IDs together, as in
+  Days. Previously the second sender could take an ID between two segments
+  of the first window.
 - A scheduler or shaper behind a stage with `zero_downstream_buffer=True` raises a
   `ValueError` if it lacks `zero_buffer=True`. Old: it never released a packet's
   place, so the shared buffer filled up and dropped everything after that.
+- Every protocol has an example. The new ones are in `examples/` and
+  `examples/collectives/`, and the [list of protocols](docs/protocols.md) links them.
 
 ## 0.6.0 (December 27, 2026)
 
