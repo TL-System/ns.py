@@ -1,14 +1,14 @@
 [build-system]
-requires = ["hatchling>=1.32.4"]
+requires = ["hatchling>=1.32.4", "hatch-fancy-pypi-readme>=25.1.0"]
 build-backend = "hatchling.build"
 
 [project]
 name = "ns.py"
 version = "0.6.0"
 description = "ns.py: a pythonic discrete-event network simulator"
-readme = "README.md"
 # Match NetworkX's exclusion of the affected CPython 3.14.1 patch release.
 requires-python = ">=3.14,!=3.14.1"
+dynamic = ["readme"]
 license = { file = "LICENSE" }
 authors = [
   { name = "TL-System" }
@@ -53,6 +53,16 @@ Repository = "https://github.com/TL-System/ns.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ns"]
+
+# PyPI shows the README without the repository around it. Turn its relative links
+# into links to the same files at this version's tag.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?:|#)([^)]+)\)'
+replacement = '](https://github.com/TL-System/ns.py/blob/v$HFPR_VERSION/\1)'
 
 [tool.ruff]
 line-length = 100
