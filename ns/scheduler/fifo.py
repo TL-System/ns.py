@@ -1,4 +1,11 @@
-"""FIFO service with a scheduling decision at the start of each packet."""
+"""FIFO service with a scheduling decision at the start of each packet.
+
+"First in, first out" is the order in which `ns.port.port.Port` sends too. The
+port works out each departure when a packet arrives. `FIFOServer` instead
+decides packet by packet, when the link is free, as every scheduler does. It can
+therefore use what the other schedulers offer: ECN marks, PFC, credits and
+telemetry.
+"""
 
 from collections import deque
 from collections.abc import Hashable
@@ -14,7 +21,10 @@ from ns.utils.schedule import Origin
 
 
 class FIFOServer(Scheduler):
-    """Serve packets in arrival order. For plain links use ns.port.port.Port."""
+    """Serve packets in arrival order. For plain links use ns.port.port.Port.
+
+    The parameters are those of `ns.scheduler.base.Scheduler`.
+    """
 
     def __init__(
         self,
@@ -46,6 +56,8 @@ class FIFOServer(Scheduler):
             credit,
             telemetry,
         )
+
+        # One queue of (class, packet) pairs for all classes.
         self._queue: deque[QueuedPacket] = deque()
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:

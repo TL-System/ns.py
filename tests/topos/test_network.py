@@ -9,7 +9,10 @@ import simpy
 from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.flow import Flow
+from ns.flow.hpcc import HPCC
 from ns.packet.packet import Packet
+from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_sink import RoCESink
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
@@ -20,7 +23,7 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
-from ns.topos import dragonfly, fattree
+from ns.topos import dragonfly, fattree, rail
 from ns.topos.network import Network
 from ns.topos.routing import shortest_path
 from ns.utils.schedule import Origin, seconds
@@ -148,6 +151,33 @@ def test_invalid_path_does_not_reserve_the_flow(path: list[int], message: str) -
     net.route(1, shortest_path(graph, 20, 22))
     with pytest.raises(ValueError, match="already"):
         net.route(1, shortest_path(graph, 23, 24))
+
+
+@pytest.mark.parametrize(
+    "reply, message",
+    [
+        ([], "host"),
+        ([2, 6, 99, 7, 1], "99"),
+        ([2, 6, 7, 1], "6.*7"),
+        ([6, 8, 7, 1], "host"),
+        ([2, 6, 8, 6, 9, 7, 1], "repeat"),
+        ([2, 6, 8, 7, 3], "reply.*2.*1"),
+        ([0, 6, 8, 7, 1], "reply.*2.*1"),
+        ([1, 7, 8, 6, 2], "reply.*2.*1"),
+    ],
+)
+def test_bad_reply_leaves_both_routes_unset(reply: list[int], message: str) -> None:
+    graph = rail.build(4, 2, 2, 2)
+    net = Network(simpy.Environment(), graph, rate=8e9)
+    path, valid = rail.ECMP(graph).routes(1, 2)
+    with pytest.raises(ValueError, match=message):
+        net.route(5, path, reply_path=reply)
+
+    # A corrected call must not inherit any part of the rejected route.
+    for switch in net.switches.values():
+        assert 5 not in switch.demux.fib
+        assert 5 not in switch.demux.feedback
+    net.route(5, path, reply_path=valid)
 
 
 def test_bad_node_type_and_multihomed_host() -> None:
@@ -304,6 +334,56 @@ def test_control_packet_without_an_ack_takes_the_reverse_route() -> None:
     env.run()
     assert feedback.bytes_received == {0: 64}
     assert not data.bytes_received
+
+
+@pytest.mark.parametrize("kind", ["tcp_ack", "roce_nack", "dcqcn_cnp"])
+def test_replies_use_their_own_spine(kind: str) -> None:
+    env = simpy.Environment()
+    graph = rail.build(4, 2, 2, 2)
+    for _, _, edge in graph.edges(data=True):
+        if edge["type"] == "rail_spine":
+            edge.update(rate=16e9, delay=seconds(13))
+    net = Network(env, graph, rate=8e9, delay=seconds(7))
+    net.route(0, *rail.ECMP(graph).routes(1, 2))
+    net.hosts[1].senders[0] = sink = PacketSink(env)
+
+    # An ACK or NACK can echo congestion at byte zero. A CNP has no ACK field.
+    packet = Packet(0, 64, 0)
+    packet.kind = kind
+    if kind != "dcqcn_cnp":
+        packet.ack = 0
+        packet.ece = True
+    net.hosts[2].tx.put(packet)
+    env.run()
+
+    # Two NIC links at 1 ns per byte, two uplinks at half that.
+    assert sink.arrivals[0] == [seconds(2 * (64 + 7) + 2 * (32 + 13))]
+    assert net.switches[8].demux.packets_received == 1
+    assert net.switches[9].demux.packets_received == 0
+    assert 0 not in net.switches[8].demux.fib
+    assert 0 not in net.switches[9].demux.feedback
+
+
+def test_hpcc_counts_data_switches_when_the_reply_path_is_longer() -> None:
+    env = simpy.Environment()
+    graph = nx.path_graph(5)
+    graph.add_edge(1, 3)
+    graph.add_nodes_from([0, 4], type="host")
+    graph.add_nodes_from([1, 2, 3], type="switch")
+    net = Network(env, graph, rate=8e9, telemetry=True)
+    net.route(0, [0, 1, 3, 4], [4, 3, 2, 1, 0])
+
+    # At 1 ns per byte the two 8-byte data stamps cost 16 ns on each link,
+    # including all four links of the ACK.
+    rtt_ns = 3 * (1000 + 16) + 4 * (64 + 16)
+    cc = HPCC(base_rtt_ns=rtt_ns, max_rate=8e9, int_bytes_per_hop=8)
+    sink = RoCESink(env, host=net.hosts[4], size=1000)
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 4, size=1000), host=net.hosts[0], mtu=1000, rto=0, cc=cc, sink=sink
+    )
+    env.run(until=sender.action)
+    assert sink.bytes_received[0] == 1016
+    assert env.now == seconds(rtt_ns)
 
 
 @pytest.mark.parametrize("server", ["FIFO", "DRR"])

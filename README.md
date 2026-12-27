@@ -96,6 +96,8 @@ The network components that have already been implemented include:
 
 * `FIBDemux`: a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
 
+* [Rail ECMP](docs/model_notes.md#rail-ecmp) lets data and replies use different spines.
+
 * `TokenBucketShaper`: a token bucket shaper.
 
 * `TwoRateTokenBucketShaper`: a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
@@ -138,6 +140,7 @@ The network components that have already been implemented include:
 
 * [`roce.py`](examples/roce.py) sends eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput when its final ACK returns.
 * [`allreduce.py`](examples/allreduce.py) times a four-rank ring AllReduce over TCP using the [collective runner](docs/model_notes.md#collective-transfers).
+* [NVLink on a rail fabric](docs/model_notes.md#nvlink-on-a-rail-fabric) shows how `nvlink=NVLink(32e9, 25e-9)` uses the network's server labels for hierarchical AllReduce and NVLS.
 
 * `token_bucket.py`: this example creates a traffic shaper whose bucket size is the same as the packet size, and whose bucket rate is one half the input packet rate. It showcases `DistPacketGenerator`, `PacketSink`, and `TokenBucketShaper`.
 

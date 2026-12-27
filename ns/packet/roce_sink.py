@@ -128,9 +128,8 @@ class RoCESink(PacketSink):
         super().put(packet)
 
         # Decide between silence, an ACK and a NACK.
-        swift = isinstance(self, SwiftSink)
         kind = "ack"
-        if swift and not self._reserve(packet):
+        if not self._reserve(packet):
             # A full card refuses even duplicates. It always reports this.
             kind = "resource_nack"
         elif psn == self.bytes_delivered:
@@ -167,25 +166,32 @@ class RoCESink(PacketSink):
             flow_id=packet.flow_id,
         )
 
+        # The cumulative ACK and the echo of the send time, then whatever the
+        # sender's congestion control reads.
+        reply.ack = self.bytes_delivered
+        reply.sent_time = packet.sent_time
+        self._inform(reply, packet, kind)
+        self.out.put(reply)
+        return self._accepted
+
+    def _reserve(self, packet: Packet) -> bool:
+        """Make room for an arriving frame. This receiver never runs out of it."""
+        return True
+
+    def _inform(self, reply: Packet, packet: Packet, kind: str) -> None:
+        """Name the reply and add what the sender's congestion control reads."""
+
+        # DCQCN's sender needs the echo of the congestion mark.
+        reply.ece = packet.ce
+
         # HPCC's sender needs the stamps that the data collected.
         if packet.kind == "hpcc_data":
-            reply.kind = "hpcc_ack" if kind == "ack" else "hpcc_nack"
+            reply.kind = "hpcc_" + kind
             reply.hops = packet.hops
             reply.int_bytes = packet.int_bytes
             reply.size += packet.int_bytes
-        elif swift:
-            # Take the level at arrival (T2), even if the reply must wait.
-            reply.kind = "swift_" + kind
-            reply.rx_level = self.rx_level
         else:
-            reply.kind = "roce_ack" if kind == "ack" else "roce_nack"
-
-        # The cumulative ACK, and the echoes of send time and congestion mark.
-        reply.ack = self.bytes_delivered
-        reply.sent_time = packet.sent_time
-        reply.ece = packet.ce and not swift
-        self.out.put(reply)
-        return self._accepted
+            reply.kind = "roce_" + kind
 
 
 class SwiftSink(RoCESink):
@@ -298,6 +304,11 @@ class SwiftSink(RoCESink):
         self._bytes += size
         self._sample()
         return True
+
+    def _inform(self, reply: Packet, packet: Packet, kind: str) -> None:
+        """Report the buffer level at arrival, even if the reply has to wait."""
+        reply.kind = "swift_" + kind
+        reply.rx_level = self.rx_level
 
 
 class SelectiveAck(Packet):

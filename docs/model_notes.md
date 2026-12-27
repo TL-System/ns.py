@@ -115,6 +115,63 @@ time. An ACK that arrives at the retransmission deadline cancels the timeout
 regardless of which event was scheduled first.
 See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
+## Rail ECMP
+
+By default, replies retrace the data path. Pass `reply_path` to
+[`net.route`](../ns/topos/network.py) to send them another way. Both paths
+must join the same two hosts in opposite directions, following existing
+links without visiting a node twice.
+
+On a [rail fabric](../ns/topos/rail.py), a GPU sends through its rail switch.
+When the destination is on another rail switch, each switch independently
+hashes the outgoing packet header to choose a spine. This is equal-cost
+multipath routing (ECMP). Keep one `rail.ECMP` per run and call `routes` once
+per message in flow order. Each new message from GPU 1 to GPU 2 gets the
+next source port, so it can take a different path. Retries keep the same paths.
+
+```python
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
+
+# Use the network default for the 8 Gbit/s NIC links and override the uplinks.
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "rail_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+router = rail.ECMP(graph)
+
+for fid, start in enumerate([0, 10e-6]):
+    path, reply = router.routes(1, 2)
+    net.route(fid, path, reply_path=reply)
+    stream = Flow(fid, 1, 2, size=2000, start_time=start)
+    net.hosts[2].receivers[fid] = TCPSink(env, host=net.hosts[2])
+    cc = TCPReno(mss=1000, cwnd=2000)
+    TCPPacketGenerator(env, stream, cc, host=net.hosts[1])
+
+env.run()
+print(net.switches[9].demux.packets_received, net.switches[8].demux.packets_received)
+```
+
+This prints `2 6`. Spine 9 carries the first two data packets. Spine 8 carries
+the next two and all four ACKs. ACKs and NACKs, with any ECN echo they carry,
+and congestion notifications (CNPs) follow the reply path with the data flow's
+ID.
+
+[Priority flow control](#priority-flow-control) and [credit returns](#link-credits)
+travel one link back to the transmitter that sent the packet, on either path.
+Set `reverse_delay` to the link's propagation delay. [HPCC](#hpcc) reserves
+space for one stamp per data switch. ACKs and NACKs carry those stamps
+unchanged, even when they visit more or fewer switches on the way back.
+
 ## Scheduling choices
 
 All six schedulers [share a service loop](../ns/scheduler/base.py). Each
@@ -263,6 +320,10 @@ on its PFC option to include [hosts](../ns/host/host.py). The card uses
 flow IDs as priorities by default. For a custom priority function, give
 the host the same option with `Host(env, rate, pfc=control)`. A pause
 applies to the shared transmit queue, including TCP ACKs.
+
+Only hosts and schedulers can be paused. When you wire links by hand, do not
+put a plain `Port` or `SimplePacketSwitch` in front of a queue with PFC. The
+PAUSE would go to the last host or scheduler before it. A `FIFOServer` works.
 
 PFC counts whole bytes and rounds a fractional packet size up.
 Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
@@ -677,6 +738,59 @@ window. Pass `tcp=pair` or `roce=pair` to choose the endpoints. The
 the source and destination `Host` objects and returns a sender and sink.
 RoCE reserves card positions in flow order. TCP opens each connection
 when its message is ready.
+
+## NVLink on a rail fabric
+
+Pass the rail graph to `Network` once. With `nvlink=NVLink(rate, delay)`,
+`Collective` reads each participating host's `server` attribute from
+`net.graph` when it starts. Give the NVLink rate in bits per second and the
+delay of one hop in seconds. Omit `nvlink` to route every message through
+the network.
+
+Here the GPUs reduce and scatter locally, exchange blocks over TCP between
+servers, then gather locally.
+
+```python
+import simpy
+from ns.collectives import hierarchical_all_reduce
+from ns.collectives.nvlink import NVLink
+from ns.collectives.runner import Collective
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(4, gpus_per_server=2, nics_per_asw=2, psws=1)
+net = Network(env, graph, rate=8e9, delay=100e-9)
+messages = hierarchical_all_reduce(4, 2000, gpus_per_server=2)
+run = Collective(net, messages, range(4), nvlink=NVLink(32e9, 25e-9))
+env.run(until=run.done)
+print(run.completion_time)  # 4.06e-06 seconds
+```
+
+Pass the original schedule object to `Collective` because copying its messages
+into a plain list loses the collective's NVLink timing rules.
+
+NVLink adds two propagation delays, serialization at the sender and
+serialization of one packet of up to `mtu` bytes at the switch (default
+1,000). For all-to-all, `model="port"` (the default) assumes equal sizes and
+multiplies each message size by the sender's local send count. For unequal
+sizes, `model="load"` uses the larger of the sender's outgoing and receiver's
+incoming byte totals on that server.
+
+For a local message, `run.started[i]` gives the release time. The sender's
+`acked[i]` fires before `received[i]` by the shortest delay for that directed
+pair of GPUs minus 1 ns. As in Days, this counts all collectives of the run.
+Pass them the same `NVLink` object and create them before the run starts.
+Arrivals precede tied sender timers.
+`done` waits for both ends. As in Days, a ring entirely on one server uses
+one timer per rank. Its messages share the rank's finish time and have no
+individual releases.
+
+For NVLS on one server, use `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)`
+with hosts `[0, 1]`. The head models the NVSwitch. After all contributions
+arrive, it spends `reduce` seconds and serializes the stripe once for all
+recipients. Stripes at the same head share its port. The default is zero
+seconds in ns.py. For a Days replay, pass its positive `reduce_ns` in seconds.
 
 ## RED, shaping, sources, and real traffic
 

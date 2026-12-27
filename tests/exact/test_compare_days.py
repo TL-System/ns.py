@@ -31,6 +31,7 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
         "roce_selective",
         "hpcc",
         "swift",
+        "shortest_path",
     ],
 )
 def test_days_bytes(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -39,7 +40,6 @@ def test_days_bytes(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str
     message = capsys.readouterr().out
     assert "byte for byte" in message
     assert "ns.topos" in message
-    assert "may differ" not in message
     for file in PACKET_FILES:
         assert (tmp_path / file).read_bytes() == (reference / file).read_bytes()
 
@@ -97,17 +97,6 @@ edge_attributes = [{{ propagation_ns = {delay}, rate_bps = 8000000000 }}]""",
     assert counts.delivered == attempts
     feedback = (tmp_path / "arrivals.csv").read_text().splitlines()
     assert f"1,{1_000_000_000 + 2 * extra_ns},feedback,0,2" in feedback
-
-
-def test_warns_for_a_flow_with_several_shortest_paths(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    topology = network("edges = [[0, 1], [1, 3], [0, 2], [2, 3]]\nhosts = [0, 3]")
-    source = flow("PacketDistribution", traffic(1000), 0, 3)
-    simulate(tomllib.loads(topology + source), tmp_path)
-    warning = capsys.readouterr().out
-    assert "several shortest paths" in warning
-    assert "may differ" in warning
 
 
 def test_checked_files_cannot_be_the_output(tmp_path: Path) -> None:

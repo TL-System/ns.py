@@ -31,6 +31,9 @@ from itertools import product
 
 import networkx as nx
 
+# The source port of the first message between two GPUs, as in Days.
+FIRST_SOURCE_PORT = 10000
+
 
 def build(gpus: int, gpus_per_server: int, nics_per_asw: int, psws: int) -> nx.Graph:
     """Build the single-ToR Spectrum-X layout described by SimAI and Days.
@@ -168,10 +171,14 @@ class ECMP:
         Call once per routed message in flow order for data and feedback. Both
         paths are lists of node IDs that start at their sender: the first runs
         from `src` to `dst`, the second from `dst` back to `src`. Feedback means
-        the ACKs and NACKs that the receiver returns.
+        ACKs, NACKs and congestion notifications.
 
         The two paths may cross different spines, because the receiver's rail
-        switch hashes the feedback header on its own.
+        switch hashes the feedback header on its own. Give a `Network` both
+        paths from one call. A second call would allocate the next source port.
+
+            path, reply = router.routes(src, dst)
+            net.route(flow_id, path, reply_path=reply)
         """
 
         if src == dst or src not in self._asw or dst not in self._asw:
@@ -181,7 +188,7 @@ class ECMP:
 
         # Take this message's source port and count the message. A port is a
         # 16-bit number, so it wraps around after 65535.
-        sport = (10000 + self._counts[src, dst]) % 65536
+        sport = (FIRST_SOURCE_PORT + self._counts[src, dst]) % 65536
         self._counts[src, dst] += 1
 
         # Under one rail switch there is only one path, and nothing to choose.

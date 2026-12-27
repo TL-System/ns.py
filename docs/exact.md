@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all seventeen cases with pytest. These commands work without a Days
+or check all eighteen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -185,6 +185,32 @@ of DCQCN in both directions. The Days scalar engine rejects scenarios
 combining HPCC and Swift. The two can share a card in Python.
 See the [delay example](model_notes.md#swift).
 
+## Rail ECMP
+
+The [network tests](../tests/topos/test_days_network.py) run the two ECMP
+references through `Network` and compare the same three CSVs. In
+[`ecmp_rail`](../tests/reference/days/ecmp_rail.json) the first TCP message
+crosses spine 9 and the second crosses spine 8. ACKs for both cross spine 8.
+Days numbers the switches from zero. The [Python example](model_notes.md#rail-ecmp)
+adds six to each switch ID to leave room for four GPUs and two reserved
+NVSwitch IDs.
+
+```sh
+uv run --locked pytest -q tests/topos/test_days_network.py -k ecmp
+```
+
+With a Days binary, the [rail check](../tests/exact/random_rail.py) generates
+SpectrumX fabrics and uses `SimAiEcmp`. It sorts the explicit flows before
+assigning one source port per message, starting at 10000 independently for
+each ordered GPU pair. NIC and uplink rates differ. Days uses a single
+`link_delay_ns` for both tiers, varied between runs. The mixes cover TCP,
+RoCE, ECN, short queues, PFC and credits. A mismatch prints the seed,
+scenario and first differing row. The count excludes inputs Days refused.
+
+```sh
+uv run --locked python tests/exact/random_rail.py --days "$DAYS" --seed 20261227 --cases 200
+```
+
 ## Switch settings
 
 Each directed switch link has its own queue. The scenario's `[switch]`
@@ -262,20 +288,20 @@ rec.write("build/trace")
 
 ## Coverage
 
-The seventeen references cover constant `PacketDistribution` flows, Reno,
+The eighteen references cover constant `PacketDistribution` flows, Reno,
 CUBIC, DCTCP, DCQCN, HPCC, Swift, fixed-rate RoCE with Go-back-N or selective recovery,
 marking and link control with TailDrop. Fresh runs support explicit flows
-on custom graphs with a unique shortest path, including per-edge delays
-and rates. **Graphs with several
-equal shortest paths are uncovered even without ECMP.** The checker warns
-when a flow has a choice, then compares the actual routes. Each link rounds
+on custom graphs, including per-edge delays and rates. When a flow has
+several shortest paths, `shortest_path` picks the same one as Days, whose
+choice depends on the switch IDs. So do collectives. Each link rounds
 serialization up to whole nanoseconds. The run includes the final nanosecond
 of the scenario. A queued packet has a descriptor, and a packet in flight
 can have a departure without a matching arrival.
 
-The remaining references are outside this end-to-end check.
+The [ECMP checks](#rail-ecmp) run `ecmp_fat_tree` and `ecmp_rail` separately
+from `scripts/compare_days.py`. The remaining references are outside these checks.
 
-- Routing includes `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
+- Routing includes `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
   `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.

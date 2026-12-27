@@ -168,11 +168,6 @@ class TokenBucketShaper:
             remove_packet(store, packet)
             callback(packet)
 
-        # `run` prints the same message, so with `debug` a released packet is
-        # reported twice.
-        if self.debug:
-            print(f"Sent packet {packet.packet_id} from flow {packet.flow_id}.")
-
     def run(self) -> Generator[simpy.Event, Any]:
         """Wait for FIFO work, missing byte tokens, and optional peak service.
 

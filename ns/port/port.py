@@ -412,15 +412,15 @@ class Port(PortStats):
             call_at(self.env, arrival, self._delivery, item, key=self.origin.draw())
         else:
             # Nothing to wait for: hand the packet over before returning.
-            self._deliver((now, packet), inline=True)
+            self._deliver((now, packet), never_queued=True)
 
         return self._accepted
 
-    def _deliver(self, transmission: tuple[int, Packet], inline: bool = False) -> None:
+    def _deliver(self, transmission: tuple[int, Packet], never_queued: bool = False) -> None:
         """Hand a packet to `out`, at the end of its transmission and delay.
 
-        `inline` marks a packet that `put` hands over at once, without ever
-        putting it into the transmission queue.
+        `never_queued` marks a packet that `put` hands over at once, without
+        putting it into the transmission queue first.
         """
         end, packet = transmission
         retained = self._retained
@@ -431,7 +431,7 @@ class Port(PortStats):
             packet.current_time = seconds(end)
         else:
             # Without a delay, this event is also the end of the transmission.
-            if not inline:
+            if not never_queued:
                 # Recount the waiting packets while this one is still at the
                 # head of the queue, which is what the count assumes.
                 if self.waiting_limit:
