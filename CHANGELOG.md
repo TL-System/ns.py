@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Every protocol has an example. The new ones are in `examples/` and
+  `examples/collectives/`, and the [list of protocols](docs/protocols.md) links them.
 - In emulation mode, a real client or server may stop reading for as long as it likes.
   Old, since 0.5.0: after one second its connection was closed, and all other
   connections stood still during that second.
