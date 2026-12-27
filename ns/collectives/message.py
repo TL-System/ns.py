@@ -24,10 +24,10 @@ class Message:
     channel: int = 0
 
 
+@dataclass(eq=False, repr=False)
 class Schedule(list[Message]):
-    """NVLink timing depends on the whole collective, even for identical messages."""
-    all_to_all = False
-    reduce_ns: int | None = None
+    all_to_all: bool = False
+    reduction: float | None = None
     ring: tuple[int, int, int] | None = None  # steps, channels, bytes per channel
 
 

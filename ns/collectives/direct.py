@@ -21,8 +21,7 @@ def send_recv(ranks: int, size: int) -> list[Message]:
 
 def _dispatch(rows: Iterable[Sequence[int]]) -> list[Message]:
     """Each ordered pair has its own buffer. Start with the next rank."""
-    messages = Schedule()
-    messages.all_to_all = True
+    messages = Schedule(all_to_all=True)
     for src, row in enumerate(rows):
         for step in range(1, len(row)):
             dst = (src + step) % len(row)

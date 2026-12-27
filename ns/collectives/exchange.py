@@ -65,9 +65,8 @@ def _rings(
             raise ValueError("each channel needs at least one byte per rank")
         size -= size % (ranks * count)
     parts = split(range(size), ranks * count)
-    messages = Schedule()
-    width = count if channels is not None else ranks
-    messages.ring = ((ranks - 1) * (scatter + gather), width, size // ranks // width)
+    c = count if channels is not None else ranks
+    messages = Schedule(ring=((ranks - 1) * (scatter + gather), c, size // ranks // c))
     for channel, order in enumerate(orders):
         plan = _Exchanges(messages, ranks, channel)
         blocks = [parts[r * count + channel] for r in order]
@@ -128,7 +127,7 @@ def ring_broadcast(
 def hierarchical_all_reduce(
     ranks: int, size: int, gpus_per_server: int
 ) -> list[Message]:
-    """Two-level BlueConnect with Days' corrected gather order (Algorithm 1)."""
+    """BlueConnect with consecutive ranks on each server and one ring per GPU index."""
     check(ranks, size)
     if gpus_per_server < 1 or ranks % gpus_per_server:
         raise ValueError("gpus_per_server must be positive and divide ranks")

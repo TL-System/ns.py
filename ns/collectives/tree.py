@@ -2,8 +2,6 @@
 
 from collections.abc import Sequence
 
-from ns.utils.schedule import to_ns
-
 from .message import Message, Schedule, check, rank_order, send, split
 
 
@@ -66,36 +64,36 @@ def double_tree_all_reduce(
 
 
 def nvls_all_reduce(
-    ranks: int, size: int, head: int = 0,
-    *, heads: Sequence[int] | None = None, chunk_bytes: int | None = None,
-    reduce: float = 0,
+    ranks: int, size: int, head: int = 0, *, reduce: float = 0,
+    heads: Sequence[int] | None = None, chunk_bytes: int | None = None,
 ) -> list[Message]:
     """Model NCCL NVLink SHARP with one head or a repeating list of heads.
 
     With heads given, use them in order in place of head. Days splits each
     full round into one chunk per head and aligns a partial round to 16 KiB.
-    Each head stands for the switch. With NVLink it waits for contributions,
-    takes reduce seconds and serializes the result once per stripe.
+    Each multicast waits for its stripe's contributions.
+    The head represents the switch and needs a link as fast as the switch.
     """
     check(ranks, size)
     heads = [head] if heads is None else heads
-    count = len(heads)
-    if not count or len({h for h in heads if 0 <= h < ranks}) != count:
+    valid = {h for h in heads if 0 <= h < ranks}
+    if not valid or len(valid) != len(heads):
         raise ValueError("heads must be distinct participating ranks")
-    chunk = max(1, size) if chunk_bytes is None else chunk_bytes
-    if chunk < 1:
+    if chunk_bytes is None:
+        chunk_bytes = max(1, size)
+    if chunk_bytes < 1:
         raise ValueError("chunk_bytes must be positive")
     if not 0 <= reduce < float("inf"):
         raise ValueError("reduce must be finite and nonnegative")
 
-    rest = size % (count * chunk)
+    count = len(heads)
+    rest = size % (count * chunk_bytes)
     alignment = count * 16384
     tail = (rest + alignment - 1) // alignment * 16384
-    messages = Schedule()
-    messages.reduce_ns = to_ns(reduce)
+    messages = Schedule(reduction=reduce)
     offset = i = 0
     while offset < size:
-        width = chunk if offset < size - rest else tail
+        width = chunk_bytes if offset < size - rest else tail
         data = range(offset, min(offset + width, size))
         parents = [heads[i % count]] * ranks
         _reduce_broadcast(messages, data, parents, ranks + i, nvls=True)

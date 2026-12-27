@@ -7,6 +7,7 @@ from math import inf, nan
 from pathlib import Path
 from typing import cast
 
+import networkx as nx
 import pytest
 import simpy
 
@@ -21,7 +22,8 @@ from ns.collectives import (
     ring_reduce_scatter,
     send_recv,
 )
-from ns.collectives.runner import Collective, NVLink
+from ns.collectives.nvlink import NVLink
+from ns.collectives.runner import Collective
 from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.flow import Flow
@@ -125,6 +127,20 @@ def test_only_the_network_path_creates_endpoints() -> None:
     assert 0 in net.hosts[1].senders and 0 in net.hosts[0].receivers
 
 
+def test_local_timer_needs_no_path_and_rounds_each_hop_up() -> None:
+    graph = nx.Graph()
+    graph.add_nodes_from(["left", "right"], type="host", server="shared")
+    graph.add_nodes_from(["a", "b"], type="switch")
+    graph.add_edges_from([("left", "a"), ("right", "b")])
+    env = simpy.Environment(initial_time=seconds(103))
+    run = Collective(Network(env, graph, 8e9), send_recv(2, 1), ["right", "left"],
+                     nvlink=NVLink(graph, 25e9, 1e-9))
+    env.run(until=run.done)
+    # At 25 Gb/s each one-byte hop rounds from 0.32 ns to 1 ns.
+    assert run.acked[0].value == seconds(104)
+    assert run.received[0].value == run.completion_time == seconds(107)
+
+
 @pytest.mark.parametrize("roce,end", [(False, 5462), (True, 5557)])
 def test_mixed_all_to_all(roce: bool, end: int) -> None:
     # Days all_to_all with 4,004 bytes on two servers and one spine.
@@ -134,6 +150,8 @@ def test_mixed_all_to_all(roce: bool, end: int) -> None:
             graph[a][b]["rate"] = 16e9
     env = simpy.Environment()
     net = Network(env, graph, 8e9, delay=100e-9)
+    rec = Recorder(env)
+    net.hosts[1].out = rec.source(net.hosts[1].out, route=[])
 
     def pair(flow: Flow, src: Host, dst: Host) -> tuple[RoCEPacketGenerator, RoCESink]:
         sink = RoCESink(env, host=dst, size=1001)
@@ -146,6 +164,9 @@ def test_mixed_all_to_all(roce: bool, end: int) -> None:
     # Rank 0 has one local peer. The two network peers never share its NVLink.
     assert run.received[0].value == seconds(552)
     assert set(net.hosts[0].senders) == {1, 2}
+    # On rank 1, the notify timer takes its ID after both opening TCP windows.
+    # RoCE reserves its pacing IDs first and builds frames at transmission.
+    assert list(rec.packets)[:4] == ([49, 61, 73, 85] if roce else [13, 25, 37, 49])
     assert run.completion_time == seconds(end)
 
 
@@ -239,9 +260,13 @@ def test_nvlink_parameters(bad: float) -> None:
         NVLink(graph, 32e9, bad)
 
 
-def test_nvlink_needs_server_labels() -> None:
+@pytest.mark.parametrize("missing", [True, False])
+def test_nvlink_needs_server_labels(missing: bool) -> None:
     graph = rail.build(2, 2, 1, 1)
-    del graph.nodes[1]["server"]
+    if missing:
+        del graph.nodes[1]["server"]
+    else:
+        graph.nodes[1]["server"] = None
     net = Network(simpy.Environment(), graph, 8e9)
     with pytest.raises(ValueError, match="server"):
         Collective(net, send_recv(2, 10), [0, 1], nvlink=NVLink(graph, 32e9, 25e-9))
@@ -249,6 +274,10 @@ def test_nvlink_needs_server_labels() -> None:
 
 def test_invalid_nvlink_options() -> None:
     graph = rail.build(4, 2, 2, 1)
+    with pytest.raises(ValueError, match="rate"):
+        NVLink(graph, 8000.5, 25e-9)
+    with pytest.raises(ValueError, match="delay"):
+        NVLink(graph, 32e9, 0.1e-9)
     with pytest.raises(ValueError, match="model"):
         NVLink(graph, 32e9, 25e-9, model="other")
     with pytest.raises(ValueError, match="mtu"):
