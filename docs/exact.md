@@ -319,20 +319,33 @@ rec.write("build/trace")
 
 ## Coverage
 
-The eighteen references cover constant `PacketDistribution` flows, Reno,
-CUBIC, DCTCP, DCQCN, HPCC, Swift, fixed-rate RoCE with Go-back-N or selective recovery,
-marking and link control with TailDrop. Fresh runs support explicit flows
-on custom graphs, including per-edge delays and rates. When a flow has
-several shortest paths, `shortest_path` picks the same one as Days, whose
-choice depends on the switch IDs. So do collectives. Each link rounds
-serialization up to whole nanoseconds. The run includes the final nanosecond
-of the scenario. A queued packet has a descriptor, and a packet in flight
-can have a departure without a matching arrival.
+All 34 [references](../tests/reference/days/README.md) are part of
+`pytest`, which compares their packet records byte for byte:
 
-The [ECMP](#rail-ecmp) and [spraying](#per-packet-spraying) checks run
-`ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute` separately
-from `scripts/compare_days.py`. The remaining references are outside these checks.
+- `scripts/compare_days.py` runs eighteen of them: constant
+  `PacketDistribution` flows, Reno, CUBIC, DCTCP, DCQCN, HPCC, Swift,
+  fixed-rate RoCE with Go-back-N or selective recovery, the five queue
+  disciplines with TailDrop, marking and link control.
+- The [ECMP](#rail-ecmp) and [spraying](#per-packet-spraying) tests run
+  `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
+- The [collective tests](../tests/collectives/) run the other twelve. They
+  also compare the time at which each rank finishes.
 
-- Collective and local transfers include `ring_allreduce`, `allgather`,
-  `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
-  `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.
+Fresh runs support explicit flows on custom graphs, including per-edge
+delays and rates. When a flow has several shortest paths, `shortest_path`
+picks the same one as Days, whose choice depends on the switch IDs. So do
+collectives. Each link rounds serialization up to whole nanoseconds. A
+queued packet has a descriptor, and a packet in flight can have a departure
+without a matching arrival.
+
+## Where a run stops
+
+A Days run includes the last nanosecond of its `duration`, while SimPy stops
+just before `until`. For a duration of `d` nanoseconds, run until
+`seconds(d + 1)`, with `seconds` from `ns.utils.schedule`.
+
+Give the same time to sources that can still have packets to send then:
+`finish` for a `ConstantSource`, and `finish_time` of the `Flow` for a
+`DCQCNSource`. These sources reserve the ID of their next packet in advance.
+Days reserves none for a packet after the stop. Without the stop time, later
+packets of the same host would have different IDs than in Days.
