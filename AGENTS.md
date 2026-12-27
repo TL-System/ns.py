@@ -16,8 +16,9 @@ editable mode, including pytest, ruff and ty. To refresh dependencies, run
 - `uv run --locked ty check` checks the package, scripts, examples and tests.
 - `uv run --locked pytest -q` runs regressions. Add new suites under
   `tests/<module>/test_<feature>.py`.
-- `uv run --locked python scripts/run_examples.py` runs the basic, parallel
-  sweep, TCP, RoCE, AllReduce, FatTree and composed network examples headlessly with a 90-second timeout per example.
+- `uv run --locked python scripts/run_examples.py` runs every file in
+  `examples/` and `examples/collectives/` headlessly, with a 90-second timeout per example. It also checks the
+  output that a docstring shows below a line `Output:`.
 - `uv build` must pass before publishing. Check that the wheel imports and its
   version matches `ns/__init__.py`.
 
