@@ -6,9 +6,9 @@ it receives into packets. These cross a simulated network to a `ProxySink`
 back. So real traffic experiences the delays of the simulated network.
 
 There are two clocks. Simulation time is `env.now`. Wall time is real time, read
-with `time.monotonic()`. The polling loop keeps simulation time up with wall
-time, and a packet is not handed to an application until as much wall time has
-passed as the simulated network took. See `docs/proxies.md`.
+with `time.monotonic()`. The polling loop keeps simulation time in step with
+wall time, and a packet is not handed to an application until as much wall time
+has passed as the simulated network took. See `docs/proxies.md`.
 
 `_ProxyIO` holds what both ends share.
 """
@@ -31,8 +31,9 @@ class _ProxyIO:
     # The number of packets created so far, which also numbers them.
     _packet_id: int
 
-    # Seconds: bounds socket polling and delayed-send resolution.
-    poll_interval = 0.01
+    # Seconds: the longest wait for a socket, during which nothing else happens in
+    # the simulation. It limits how exact the times of real packets can be.
+    poll_interval = 0.001
 
     # Bytes: receive a whole IPv4 datagram, never truncate.
     udp_receive_size = 65535
@@ -76,7 +77,8 @@ class _ProxyIO:
         # Where packets go next.
         self.out: Any = None
 
-        # Both clocks at the start, in seconds, to compare them later.
+        # Both clocks at the start, in seconds, to compare them later. `run` sets
+        # them again when the simulation begins.
         self.init_realtime = time.monotonic()
         self._init_simtime = env.now
 
@@ -185,40 +187,52 @@ class _ProxyIO:
             _, _, packet = heapq.heappop(self._pending)
             self.send_to_app(packet)
 
-    def run(self) -> Generator[simpy.Event, Any]:
-        """Poll wall sockets, then yield positive simulation seconds each round.
+    def _ready(self, wait: float) -> list[socket.socket]:
+        """Return the sockets with data, after waiting for one at most `wait` seconds."""
+        inputs = self._inputs()
+        if inputs:
+            return select(inputs, [], [], wait)[0]
 
-        Plain Environment time catches up to elapsed monotonic time. If other
-        elements advance it ahead, polling still yields a small positive step;
-        real sends wait for their wall deadlines rather than running early.
+        # An idle sink has no sockets; empty select is not portable.
+        time.sleep(wait)
+        return []
+
+    def run(self) -> Generator[simpy.Event, Any]:
+        """Poll the real sockets, and let simulation time follow wall time.
+
+        Simulation time stands still while this process waits or reads. Then it
+        catches up with the wall clock, and never runs ahead of it: a simulated
+        link would otherwise seem faster to the applications than it is.
         """
+        # Compare the clocks from here on, not from the constructor, because
+        # building a large network takes time. All proxies start in the same
+        # instant. The timeout of zero lets each read the clock before one waits.
+        self.init_realtime = time.monotonic()
+        self._init_simtime = self.env.now
+        yield self.env.timeout(0)
+
         while not self.closed:
             self.remove_closed_sockets()
             self._flush()
 
-            # Wait, in wall time, until a socket has data, at most one interval.
-            # Simulation time stands still meanwhile.
-            inputs = self._inputs()
-            if inputs:
-                ready, _, _ = select(inputs, [], [], self.poll_interval)
-            else:
-                # An idle sink has no sockets; empty select is not portable.
-                time.sleep(self.poll_interval)
-                ready = []
-
-            # Read the sockets that have data, which creates packets.
-            for sock in ready:
-                # Earlier callbacks can close another socket in this ready list.
-                if not self.closed and sock.fileno() != -1:
-                    self._receive(sock)
+            # Read everything that has arrived, which creates packets. With a
+            # single read in each round, a fast link would wait for data. Stop
+            # after one interval, so that a fast sender cannot stop the clock.
+            ready = self._ready(self.poll_interval)
+            stop = time.monotonic() + self.poll_interval
+            while ready:
+                for sock in ready:
+                    # Earlier callbacks can close another socket in this list.
+                    if not self.closed and sock.fileno() != -1:
+                        self._receive(sock)
+                if self.closed or time.monotonic() >= stop:
+                    break
+                ready = self._ready(0)
             self._flush()
 
-            # Advance simulation time to the wall time that has passed, by at
-            # least one interval. Simulated events happen during this step.
+            # Simulated events happen during this step.
             elapsed = time.monotonic() - self.init_realtime
-            yield self.env.timeout(
-                max(self.poll_interval, self._init_simtime + elapsed - self.env.now)
-            )
+            yield self.env.timeout(max(0, self._init_simtime + elapsed - self.env.now))
 
     def close(self) -> None:
         """Cancel queued sends and close every owned socket; safe to call twice.
