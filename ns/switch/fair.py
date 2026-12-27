@@ -66,6 +66,7 @@ class FairPacketSwitch:
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: PortCredits = None,
+        telemetry: bool = False,
     ) -> None:
         if server not in SERVERS:
             raise ValueError(f"Scheduler type must be one of {', '.join(SERVERS)}.")
@@ -76,7 +77,7 @@ class FairPacketSwitch:
         for port, pool in enumerate(port_credits(credit, nports)):
             scheduler = server_type(
                 env, port_rate, weights, flow_classes, zero_buffer=True, debug=debug,
-                ecn=ecn, pfc=pfc, credit=pool,
+                ecn=ecn, pfc=pfc, credit=pool, telemetry=telemetry,
             )
             self.ports.append(scheduler)
             name = f"{element_id}_{port}"

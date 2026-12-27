@@ -67,6 +67,8 @@ class Scheduler:
     across classes. As in Days, zero or None leaves the queue unbounded.
     An ECN ramp replaces this limit with its own byte capacity.
     An optional Origin orders events from this port at equal times.
+    With telemetry, count all wire bytes in tx_bytes and stamp HPCC data
+    with the waiting queue and link counters at service start.
 
     With zero_buffer the upstream owns the packet until we release it. With
     zero_downstream_buffer we in turn keep it until downstream releases it.
@@ -78,7 +80,7 @@ class Scheduler:
     __slots__ = (
         "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_default_origin",
         "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
-        "_returns", "resident", "__dict__", "__weakref__",
+        "_returns", "resident", "telemetry", "tx_bytes", "__dict__", "__weakref__",
     )
 
     def __init__(
@@ -86,7 +88,7 @@ class Scheduler:
         zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
         origin: Origin | None, waiting_limit: int | None,
         ecn: ECNRamp | None = None, pfc: PFC | None = None,
-        credit: Credit | None = None,
+        credit: Credit | None = None, telemetry: bool = False,
     ) -> None:
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
@@ -105,7 +107,11 @@ class Scheduler:
         self.flow_classes = flow_classes
         self.origin = origin if origin is not None else Origin()
         self.waiting_limit = 0 if ecn is not None else (waiting_limit or 0)
-        self._has_policy = ecn is not None or pfc is not None or credit is not None
+        self._has_policy = (
+            ecn is not None or pfc is not None or credit is not None or telemetry
+        )
+        self.telemetry = telemetry
+        self.tx_bytes = 0
         self.ecn = ecn
         self._default_origin = self.origin if origin is None else None
         self.pfc = pfc
@@ -348,6 +354,15 @@ class Scheduler:
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
+        if self.telemetry:
+            # The frame just left the queue but has yet to cross the link.
+            if packet.kind == "hpcc_data":
+                hop = (
+                    ceil(self._waiting.byte_size), now, self.tx_bytes,
+                    int(self.rate), self.origin.number,
+                )
+                packet.hops += (hop,)
+            self.tx_bytes += ceil(packet.size)
         if self.credit is not None:
             self.available_credits -= self.credit.units(packet.size)
         if self.pfc is not None:
