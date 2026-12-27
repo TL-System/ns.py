@@ -128,14 +128,23 @@ class Port(PortStats):
         self.rate = rate
         self.delay = delay
         self.limit_bytes = limit_bytes
-        self.zero_downstream_buffer = zero_downstream_buffer
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
         if self.waiting_limit < 0:
             raise ValueError("waiting_limit must be nonnegative.")
         self._instant: int | None = None
         self._queue = Transmissions()
-        if not zero_downstream_buffer:
-            self._retained = None
+        self.zero_downstream_buffer = zero_downstream_buffer
+
+    @property
+    def zero_downstream_buffer(self) -> bool:
+        """Whether packets keep their place until the next stage releases them."""
+        return self._retained is not None
+
+    @zero_downstream_buffer.setter
+    def zero_downstream_buffer(self, shared: bool) -> None:
+        if self.packet_count:
+            raise ValueError("Set zero_downstream_buffer while the port is empty.")
+        self._retained = RetainedStore() if shared else None
 
     @property
     def store(self) -> RetainedStore | Transmissions:
