@@ -4,20 +4,25 @@ r"""NVLS AllReduce: the switch inside a server does the adding, so each GPU send
          \           |       |      /           25 ns from a GPU to the switch
           ---------- NVSwitch ------
 
-NVLS is NVLink SHARP: the NVLink switch adds up the data that passes through it. In the schedule one
-GPU, the "head", stands for the switch. The other GPUs send it their whole vector, it adds them up,
-and it sends the sum to each of them. A ring AllReduce on 4 GPUs would have every GPU send 1.5
-vectors. Here a GPU that is not the head sends one vector and receives one.
+In an AllReduce every GPU has a vector, and all end up with the sum. NVLS is NVLink SHARP: the
+NVLink switch adds up the data that passes through it. In the schedule one GPU, the "head", stands
+for the switch. The other GPUs send it their whole vector, it adds them up, and it sends the sum to
+each of them. A ring AllReduce on 4 GPUs would have every GPU send 1.5 vectors. Here a GPU that is
+not the head sends one vector and receives one.
 
 At 80 Gbit/s a byte takes 0.1 ns. NVLink times a message as 2 x 25 ns + its bytes + the last
 1,000-byte packet at the switch, so the 48,000-byte vector needs 50 + 4,800 + 100 = 4.95 µs. The
 head then spends `reduce` (here 1 µs) plus the time to put the result on its port once (4.8 µs),
 and the sum goes down in 4.95 µs more: 4.95 + 5.8 + 4.95 = 15.7 µs.
 
-With four heads taking turns, the vector is cut into four stripes of 12,000 bytes that are handled
+With four heads, the vector is cut into four stripes of 12,000 bytes, one per head, that are handled
 at the same time, so each message is shorter: 1.35 + (1.2 + 1) + 1.35 = 4.9 µs. NVLink times every
 message here on its own, so the stripes of one GPU do not slow each other down: read that row as a
 best case.
+
+For comparison, a ring AllReduce on the same server takes 8.1 µs, less than NVLS with one head. That
+is due to a simplification: the head waits for the whole stripe before it adds and sends, while a
+real switch adds packet by packet as the data passes through it.
 
 Output:
 

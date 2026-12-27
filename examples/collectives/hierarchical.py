@@ -3,17 +3,20 @@ r"""Hierarchical AllReduce: add up inside each server first, so less crosses bet
     server 0: GPUs 0, 1 -- switch s0 ====== switch s1 -- GPUs 2, 3 :server 1
               (32 Gbit/s to the switch)    (8 Gbit/s between the servers, the slow part)
 
-The GPUs of a server have fast links among themselves, the servers a slower network. The algorithm
-has three phases, all of them rings. (1) Inside each server the GPUs add up, so each GPU holds its
-server's sum of one half of the vector. (2) GPUs with the same position in their server form a ring
-across the servers and finish that half. (3) The GPUs of a server pass the halves to each other.
-Ranks 0 and 1 are on server 0, ranks 2 and 3 on server 1.
+In an AllReduce every GPU has a vector, and all end up with the sum. The GPUs of a server have fast
+links among themselves, the servers a slower network. The algorithm has three phases, all of them
+rings. (1) Inside each server the GPUs add up, so each GPU holds its server's sum of one half of the
+vector. (2) GPUs with the same position in their server form a ring across the servers and finish
+that half. (3) The GPUs of a server pass the halves to each other. Ranks 0 and 1 are on server 0,
+ranks 2 and 3 on server 1.
 
 With 2 servers of 2 GPUs and S = 48,000 bytes, each GPU position (0 and 1) sends 2 messages of S/4
 across in each direction in phase 2, so together they put S = 48,000 bytes on the slow link each
 way. A ring over all four ranks (0 -> 1 -> 2 -> 3 -> 0) crosses once in each direction (1->2 and
 3->0) in each of its 6 steps: 6 x S/4 = 72,000 bytes each way. The slow link needs 1 ns per byte, so
-it is busy for 48 µs against 72 µs: most of the gap of 23.5 µs between the two completion times.
+it is busy for 48 µs against 72 µs, 24 µs less. Two smaller effects nearly cancel: phases 1 and 3
+add 2 x 6 µs of sending inside the servers, and 4 steps instead of 6 save about 11.5 µs of fixed
+costs (links, switches, ACKs). So the gap between the two completion times is 23.5 µs.
 
 Output:
 

@@ -6,16 +6,22 @@ r"""All-to-all: every rank sends a different block to every other rank, all at o
        \  |   |  /                        +-- left ---- right
           switch                      1 --+                +-- 3
 
-No message depends on another, so all 12 (4 ranks x 3 peers) start at time zero. Each carries one
-quarter of the sender's 48,000-byte vector (12,000 bytes); the sender keeps its own block. All links
-run at 8 Gbit/s (1 ns per byte) with 0.5 µs of propagation.
+A "rank" is one of the hosts that take part. No message depends on another, so all 12 (4 ranks x 3
+peers) start at time zero. Each carries one quarter of the sender's 48,000-byte vector (12,000
+bytes); the sender keeps its own block. All links run at 8 Gbit/s (1 ns per byte) with 0.5 µs of
+propagation.
 
 On one switch every host link carries 3 blocks in each direction: 36 µs of sending, plus 3.128 µs
-for the switch, the links and the ACK (acknowledgment), 39.128 µs. Between two switches, ranks 0 and
-1 each send two blocks to the other side, so 4 blocks, 48 µs of sending, must cross the one middle
-link: the all-to-all is now limited by that link and not by the hosts. A ring AllReduce of the same
-vector sends only one block at a time across the middle link in each direction, so the link is never
-a bottleneck for it: it only pays for one more switch and link in each of its 6 steps (about 2 µs).
+for the switch, the links and the ACK, 39.128 µs. Between two switches, ranks 0 and 1 each send two
+blocks to the other side, so 4 blocks, 48 µs of sending, must cross the one middle link: the
+all-to-all is now limited by that link and not by the hosts. A ring AllReduce (the sum of all
+vectors, for every rank) of the same vector sends only one block at a time across the middle link in
+each direction, so the link is never a bottleneck for it: it only pays for one more switch and link
+in each of its 6 steps (about 2 µs).
+
+Why 3.128 µs: the switch forwards a frame only when it has all of it, so the last 1,000-byte frame
+is sent twice (1 µs). The two links take 1 µs. The ACK (acknowledgment) has 64 bytes, is sent twice
+too, and has two links to cross (1.128 µs). `send_recv.py` shows this for a single message.
 
 Output:
 

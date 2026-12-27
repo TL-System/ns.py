@@ -1,12 +1,15 @@
 r"""NVLink: messages inside a server take a formula, not packets through the network.
 
-    server 0: GPU 0, GPU 1 --+                 the network: 8 Gbit/s, 0.5 µs per link
-                             +--- switch       inside a server (NVLink): 80 Gbit/s,
-    server 1: GPU 2 ---------+                 25 ns from a GPU to the NVLink switch
+    one server:                              two servers:
 
-`Collective` looks at the `server` attribute of each host. A message between two GPUs of one server
-is timed by `NVLink`; one between servers is cut into packets and crosses the network. Both kinds
-can be in the same collective.
+    GPU 0 --+                                GPU 0 (server 0) --+
+            +-- NVLink switch                                   +-- network switch
+    GPU 1 --+                                GPU 1 (server 1) --+
+    80 Gbit/s, 25 ns per hop                 8 Gbit/s, 0.5 µs per link
+
+NVLink is NVIDIA's fast link between the GPUs of one server. `Collective` looks at the `server`
+attribute of each host. A message between two GPUs of one server is timed by `NVLink`; one between
+servers is cut into packets and crosses the network. Both kinds can be in the same collective.
 
 NVLink takes 2 x 25 ns (to the NVLink switch and on to the GPU), plus the bytes on the sender's port
 at 80 Gbit/s (0.1 ns each), plus the last packet of up to 1,000 bytes again at the switch. So 100

@@ -10,8 +10,9 @@ later message wait for one of these two, depending on which of the two ranks sen
 At 8 Gbit/s a byte takes 1 ns. The message is sent in frames of 1,000 bytes, and the switch forwards
 a frame once it has all of it. So S bytes arrive after S ns (rank 0 sends) + 1,000 ns (the switch
 sends the last frame) + 2 x 500 ns (two links) = S + 2,000 ns. The ACK of 64 bytes needs 2 x 64 + 2
-x 500 = 1,128 ns for the way back. For small messages this fixed time is nearly all of the total,
-and for large ones it hardly matters.
+x 500 = 1,128 ns for the way back. At 1,000 bytes the fixed 2 µs are two thirds of the time until
+the message is there, at 1,000,000 bytes only 0.2%. The last column, the goodput, is the message in
+bits divided by that time.
 
 Output:
 

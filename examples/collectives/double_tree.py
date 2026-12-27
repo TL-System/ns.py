@@ -1,4 +1,4 @@
-r"""Double tree AllReduce: few steps, so it wins for small vectors and loses for large ones.
+r"""Double tree AllReduce: few steps, so it wins for small vectors. Sent whole, large ones take long.
 
     tree of stripe 0:    0           tree of stripe 1:    7          (8 ranks, one switch,
     (first half of       |           (second half,        |           8 Gbit/s, 0.5 µs per
@@ -8,17 +8,28 @@ r"""Double tree AllReduce: few steps, so it wins for small vectors and loses for
                      / \   / \                        / \   / \
                     1   3 5   7                      6   4 2   0
 
-The vector is cut in two halves. Each half is added up along its own tree toward the root and then
-sent back down the same edges. A rank forwards a half only when all of it has arrived. The second
-tree is the first one mirrored, so ranks that relay in one tree are leaves in the other and no rank
-does all the work.
+In an AllReduce every host (a "rank") has a vector, and all end up with the sum. The vector is cut
+in two halves. Each half is added up along its own tree toward the root and then sent back down the
+same edges. The second tree is the first one mirrored, so ranks that relay in one tree are leaves in
+the other and no rank does all the work.
+
+ns.py simplifies: a rank forwards a half only when all of it has arrived. Real libraries cut each
+half into small pieces that follow one another ("pipelining"), so that all levels of the tree work
+at the same time.
 
 A ring AllReduce needs 2 x (8 - 1) = 14 steps, the tree only 6 hops in a row (3 up, 3 down). But
 each tree message is half the vector, a ring message only one eighth, and the two children of a rank
 share one link. With S bytes at 1 ns each, a ring takes 14 x (S/8 ns + 3.128 µs), where 3.128 µs is
-the switch, the links and the ACK (acknowledgment). The tree's large-vector time is about ten times
-S/2 ns: five halves in a row up (two children per level, except below the root), and five down. So
-the fixed cost per step decides for small vectors and the bytes for large ones.
+the switch, the links and the ACK.
+
+Why 3.128 µs: the switch forwards a frame only when it has all of it, so the last 1,000-byte frame
+is sent twice (1 µs). The two links take 1 µs. The ACK (acknowledgment) has 64 bytes, is sent twice
+too, and has two links to cross (1.128 µs). `send_recv.py` shows this for a single message.
+
+The tree's large-vector time is about ten times S/2 ns: five halves in a row up (two children per
+level, except below the root), and five down. So the fixed cost per step decides for small vectors
+and the bytes for large ones. With pipelining the tree could come close to the ring there: a rank
+sends at most 2 vectors in all, in the ring 1.75.
 
 The output shows the messages of one stripe, then the completion time of both algorithms.
 

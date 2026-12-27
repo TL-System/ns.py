@@ -2,17 +2,22 @@ r"""Halving and doubling AllReduce: as few bytes as the ring, in 2 x log2(ranks)
 
     ranks 0, 1, 2, 3 (, ...) on one switch       8 Gbit/s (1 ns per byte), 0.5 µs per link
 
-The ranks work in pairs that change from step to step: rank r first talks to rank r XOR 1 (the rank
-with the lowest bit flipped), then to r XOR 2, and so on. In the first half each partner keeps one
-half of the range it is working on and sends the other half, to be added there, so the range halves
-at every step. The second half runs the same pairs backwards and copies the finished ranges, which
-double until every rank has the whole sum. The number of ranks must be a power of two.
+In an AllReduce every host (a "rank") has a vector, and all end up with the sum. The ranks work in
+pairs that change from step to step: rank r first talks to rank r XOR 1 (the rank with the lowest
+bit flipped), then to r XOR 2, and so on. In the first half each partner keeps one half of the range
+it is working on and sends the other half, to be added there, so the range halves at every step. The
+second half runs the same pairs backwards and copies the finished ranges, which double until every
+rank has the whole sum. The number of ranks must be a power of two.
 
 With n ranks and S bytes each rank sends S/2 + S/4 + ... + S/n to reduce and the same again to
 spread, 2 x S x (n - 1) / n in all. A ring sends exactly as much, but in 2 x (n - 1) steps instead
 of 2 x log2(n). Every step costs a fixed time (here 1 µs at the switch, 1 µs of links and 1.128 µs
 for the ACK: 3.128 µs) plus the bytes at 1 ns each. So the ring loses the more time the more ranks
 there are: (steps x 3.128 µs) + 2 x S x (n - 1) / n ns.
+
+Why 3.128 µs: the switch forwards a frame only when it has all of it, so the last 1,000-byte frame
+is sent twice (1 µs). The two links take 1 µs. The ACK (acknowledgment) has 64 bytes, is sent twice
+too, and has two links to cross (1.128 µs). `send_recv.py` shows this for a single message.
 
 For 16,000 bytes and 16 ranks: 8 steps x 3.128 + 30 = 55.024 µs, against 30 x 3.128 + 30 = 123.840
 µs.

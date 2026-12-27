@@ -5,16 +5,16 @@ r"""Ring broadcast: the root's vector is handed from rank to rank until all have
     ...       |   8 Gbit/s,
     rank n-1 -+   0.5 µs per link
 
-Each rank can forward the vector only when all of it has arrived, because it is not cut into pieces
-that could follow one another around the ring. So the n - 1 messages happen strictly one after the
-other, and only one link pair is busy at any time.
+A "rank" is one of the hosts that take part. Each rank can forward the vector only when all of it
+has arrived, because it is not cut into pieces that could follow one another around the ring. So the
+n - 1 messages happen strictly one after the other, and only one link pair is busy at any time.
 
-At 8 Gbit/s a byte takes 1 ns. One hop of S = 48,000 bytes through the switch arrives after
-S + 2,000 ns = 50 µs (sending, the last 1,000-byte frame again at the switch, two links of 0.5 µs).
+At 8 Gbit/s a byte takes 1 ns. One hop of S = 48,000 bytes through the switch arrives after S +
+2,000 ns = 50 µs (sending, the last 1,000-byte frame again at the switch, two links of 0.5 µs).
 Every later hop takes 64 ns more, because the rank first sends the 64-byte ACK (acknowledgment) for
 what it received, over the same link. So rank k has the vector after k x 50 µs + (k - 1) x 0.064 µs,
-and the last ACK, 1.128 µs after that, ends the collective: for 4 ranks, 150.128 + 1.128 =
-151.256 µs. The time grows in proportion to the number of ranks.
+and the last ACK, 1.128 µs after that, ends the collective: for 4 ranks, 150.128 + 1.128 = 151.256
+µs. The time grows with the number of hops, n - 1: about 50 µs more for every further rank.
 
 The output shows the chain for 4 ranks (who sends to whom and when the vector is there), and the
 completion time for 2, 4 and 8 ranks.

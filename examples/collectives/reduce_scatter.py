@@ -2,15 +2,19 @@ r"""Ring ReduceScatter: every rank ends with the sum of one block, not of the wh
 
     ring order:  0 -> 1 -> 2 -> 3 -> 0        all four on one switch, 8 Gbit/s, 0.5 µs per link
 
-The vector is cut into one block per rank (A, B, C, D). In every step each rank sends one block to
-the next rank, which adds it to its own copy ("reduce"). The first block that rank r sends is its
-own, and then it forwards what it has just received. After 3 steps each block has collected all four
-contributions on one rank: the one just before the rank that started with it. So rank 0 ends with
-the finished B, not A.
+Each host (a "rank") has a vector. It is cut into one block per rank (A, B, C, D). In every step
+each rank sends one block to the next rank, which adds it to its own copy ("reduce"). The first
+block that rank r sends is its own, and then it forwards the block that it has just received and
+added to. After 3 steps each block has collected all four contributions on one rank: the one just
+before the rank that started with it. So rank 0 ends with the finished B, not A.
 
-Each rank sends 3 blocks of 12,000 bytes, three quarters of the vector. At 8 Gbit/s a byte takes
-1 ns, so a step is 12,000 ns to send + 1,000 ns at the switch + 1,000 ns of links + 1,128 ns for the
+Each rank sends 3 blocks of 12,000 bytes, three quarters of the vector. At 8 Gbit/s a byte takes 1
+ns, so a step is 12,000 ns to send + 1,000 ns at the switch + 1,000 ns of links + 1,128 ns for the
 ACK to return (a rank waits for it before its next send) = 15.128 µs. Three steps: 45.384 µs.
+
+Why 3.128 µs: the switch forwards a frame only when it has all of it, so the last 1,000-byte frame
+is sent twice (1 µs). The two links take 1 µs. The ACK (acknowledgment) has 64 bytes, is sent twice
+too, and has two links to cross (1.128 µs). `send_recv.py` shows this for a single message.
 
 The output lists the messages of each step, then follows the contributions: which ranks' values each
 rank holds for each block at the end. "0123" is the finished sum.

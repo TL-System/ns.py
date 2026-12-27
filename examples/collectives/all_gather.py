@@ -2,14 +2,19 @@ r"""Ring AllGather: every rank starts with one block and ends with all four.
 
     ring order:  0 -> 1 -> 2 -> 3 -> 0        all four on one switch, 8 Gbit/s, 0.5 µs per link
 
-Each rank sends its own block to the next rank, and then keeps passing on the block that it has just
-received. After ranks - 1 = 3 steps every block has visited every rank. Nothing is added up: blocks
-are only copied. A ring AllReduce is a ReduceScatter followed by exactly this AllGather.
+A "rank" is one of the hosts that take part. Each rank sends its own block to the next rank, and
+then keeps passing on the block that it has just received. After ranks - 1 = 3 steps every block has
+visited every rank. Nothing is added up: blocks are only copied. A ring AllReduce, which leaves the
+sum of all vectors on every rank, is a ReduceScatter followed by exactly this AllGather.
 
 Each block is 12,000 bytes. At 8 Gbit/s a byte takes 1 ns, so a step is 12 µs to send + 1 µs for the
-last frame at the switch + 1 µs of links + 1.128 µs for the ACK = 15.128 µs. The AllGather needs
-3 steps (45.384 µs) and each rank sends 36,000 bytes. The AllReduce of the same 48,000-byte vector
+last frame at the switch + 1 µs of links + 1.128 µs for the ACK = 15.128 µs. The AllGather needs 3
+steps (45.384 µs) and each rank sends 36,000 bytes. The AllReduce of the same 48,000-byte vector
 needs 6 steps and twice the bytes.
+
+Why 3.128 µs: the switch forwards a frame only when it has all of it, so the last 1,000-byte frame
+is sent twice (1 µs). The two links take 1 µs. The ACK (acknowledgment) has 64 bytes, is sent twice
+too, and has two links to cross (1.128 µs). `send_recv.py` shows this for a single message.
 
 For comparison, the output also shows the obvious other way: every rank sends its block straight to
 each of the other three at once. Those three copies share the rank's link, so 36 µs of sending are
