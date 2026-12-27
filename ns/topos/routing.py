@@ -20,8 +20,9 @@ A sender does not have to know the paths to spray. It can write a small number
 into each packet, the entropy value, and let each switch hash that number to
 pick one of its outputs. The same value always leads down the same path, and
 another value may lead down another one. A flow uses the values 0 to
-`entropy_count` - 1, each once per round, in a shuffled order. When a reply
-reports congestion, `SprayFeedback` leaves out the value concerned for a while.
+`entropy_count` - 1, each once per round. Every round counts up or down from a
+new starting value. When a reply reports congestion, `SprayFeedback` leaves out
+the value concerned for a while.
 ns.py works out the switches' answers ahead (`entropy_paths`), and the packet
 carries the number of the resulting path.
 
