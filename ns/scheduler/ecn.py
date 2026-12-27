@@ -90,7 +90,6 @@ class ECNRamp:
         `depth` is in bytes and includes this packet. `port` is the number of
         the port's origin, or None.
 
-
         A numbered port draws by port and transmission ID, as in Days. Any
         other port takes the next number, since its IDs can repeat.
         """
