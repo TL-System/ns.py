@@ -163,6 +163,8 @@ port.out = wire = Wire(env, 5e-6, origin=port.origin)
 wire.out = sink  # the next component
 ```
 
+`origin=port.origin` marks the wire as this port's own. Without it the wire works too, but nothing is booked ahead.
+
 ### Link control
 
 * [`PFC`](docs/model_notes.md#priority-flow-control): priority flow control. A long queue pauses the sender before it.

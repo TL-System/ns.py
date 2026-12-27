@@ -90,10 +90,11 @@ link are ready. Rate zero skips serialization and forwards inside `put()`.
 A `Host` or scheduler reads `out` when it chooses a packet to send.
 
 The delay of a `Wire` is a number of seconds or a function that returns one
-delay. The wire tests loss when a packet enters, then calls the function for
-each survivor if the delay is one. It rounds entry time and delay to whole nanoseconds. Delays
-overlap, but packets cannot overtake one another. `wire.packets_rec` counts
-entries including losses, and `wire.store.items` lists the packets in flight.
+delay. The wire tests loss when a packet enters. If the delay is a function, it
+is then called once for each survivor. Entry time and delay are rounded to the
+nearest nanosecond. Delays overlap, but packets cannot overtake one another.
+`wire.packets_rec` counts entries including losses, and `wire.store.items`
+lists the packets in flight.
 In v0.5.0 the wire drew loss and delay later, when its process reached the
 packet. With a shared random generator, a seeded run with random loss or delay
 can now differ.
@@ -122,8 +123,9 @@ scheduler then takes two events instead of three, a `Port` one instead of two.
 The packet arrives at the same time either way.
 
 Only a `Port`, a `Host` or a scheduler books ahead, and only when its `out` is a
-`Wire` with its own `origin` and a delay of at least 1 ns. A packet takes the
-ordinary events instead if:
+`Wire` that was given the sender's origin (`origin=port.origin`) and a delay of
+at least 1 ns. `Wire(env, 5e-6)` alone gets a new origin and never books. A
+packet takes the ordinary events instead if:
 
 - the delay is a function, so `lambda: 5e-6` costs one event more than `5e-6`;
 - the wire has a `loss_dist` or `debug=True`;
@@ -132,9 +134,10 @@ ordinary events instead if:
   be released when the last bit has left;
 - a scheduler's link uses [credits](#link-credits), because the next choice
   must see the credits of that moment;
-- a `Port` has rate zero, or still has ordinary departures ahead of this one.
+- a `Port` still has ordinary departures ahead of this one.
 
-PFC and telemetry do not prevent it.
+PFC and telemetry do not prevent it. A `Port` with rate zero hands the packet
+over inside `put()`, so it has no event to save.
 
 A booked packet has left its sender at the exact end of serialization, even if
 the simulation stops at that instant: `current_packet`, `current_class` and
@@ -142,7 +145,7 @@ the simulation stops at that instant: `current_packet`, `current_class` and
 stays resident until its event runs. Both still count for admission in that
 nanosecond. The sender sets `packet.current_time` to the entry time at once, but
 `wire.store` and `wire.packets_rec` include the packet only once it has
-entered. Read `wire.store` again for each new snapshot.
+entered. Read `wire.store` and `port.store` again for each new snapshot.
 
 These rules apply to changes during a run:
 
@@ -162,7 +165,8 @@ These rules apply to changes during a run:
 directions of each edge in a simple undirected graph. Give nodes a `type` of
 `host` or `switch` and each host one link. `buffer_size` may follow `delay`, and
 the options after it are keywords. The options for queues and schedulers apply
-to every switch output. `pfc` and `credit` also reach the hosts.
+to every switch output. `credit` also applies to the hosts, and so does `pfc` if
+you give it `host_links=True`.
 
 | Option | Meaning | More |
 | --- | --- | --- |
@@ -170,11 +174,11 @@ to every switch output. `pfc` and `credit` also reach the hosts.
 | `delay` | Propagation seconds, unless its edge has `delay`. Default 0. | [Links](#links) |
 | `buffer_size` | Resident packets per switch output. Default unlimited. | [Limits](#time-size-and-observation) |
 | `server` | `"FIFO"` (default), `"SP"`, `"DRR"`, `"WRR"`, `"WFQ"` or `"VirtualClock"`. | [Scheduling](#scheduling-choices) |
-| `weights` | One value per class, needed unless `server` is `"FIFO"`. | [Scheduling](#scheduling-choices) |
+| `weights` | One value per class: weights, priorities for `"SP"`, seconds per bit for `"VirtualClock"`. Needed unless `server` is `"FIFO"`. | [Scheduling](#scheduling-choices) |
 | `flow_classes` | Maps a packet to its class. Default: its flow ID. | [Scheduling](#scheduling-choices) |
 | `waiting_limit` | Waiting packets per switch output. 0 (default) is unlimited. | [Limits](#time-size-and-observation) |
 | `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | [ECN](#ecn) |
-| `pfc` | A `PFC` that pauses the sender before a long queue. | [PFC](#priority-flow-control) |
+| `pfc` | A `PFC` that pauses the switch before a long queue, and hosts too with `host_links=True`. | [PFC](#priority-flow-control) |
 | `credit` | A `Credit` for every link into a switch. Not with `pfc`. | [Credits](#link-credits) |
 | `telemetry` | Switches stamp HPCC data. Default `False`. | [HPCC](#hpcc) |
 
@@ -183,9 +187,9 @@ data and replies. Send via `net.hosts[src].tx` and set
 `net.hosts[dst].receivers[fid]` to the sink. Give TCP and RoCE endpoints
 `host=net.hosts[node]`. A packet without a route raises an error.
 
-Each direction of a link is an output followed by a `Wire`, also at zero delay. The output
-`net.ports[u, v]` is a host, port or scheduler, and its `out` starts as
-`net.wires[u, v]`. You can put a stage between them:
+Each direction of a link is an output followed by a `Wire`, also at zero delay.
+The output `net.ports[u, v]` is a host, port or scheduler, and its `out` starts
+as `net.wires[u, v]`. You can put a stage between them:
 
 ```python
 stage.out = net.ports[u, v].out
