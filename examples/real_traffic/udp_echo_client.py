@@ -1,3 +1,12 @@
+"""A UDP client that sends one datagram and prints the reply.
+
+UDP does not repair losses: if the datagram or the reply is lost, the client
+waits for ever. Point it at proxy.py (started with `udp`) or directly at
+udp_echo_server.py:
+
+    uv run python examples/real_traffic/udp_echo_client.py localhost 5000
+"""
+
 import argparse
 import socket
 

@@ -1,6 +1,24 @@
-"""
-An very simple example of using the test the packet drop in FairPacketSwitch.
-It shows a bug in packet dropping process.
+"""Tail drop at a DRR switch whose buffer holds barely one packet.
+
+    pg1 (flow 0) --+
+                   +--> switch (one output, port 0) --> ps
+    pg2 (flow 1) --+
+
+Each source sends three 1000-byte packets, one a second. flow 1 is 0.1 s behind
+flow 0. The port sends 1000.0125 bytes/s, so a packet of flow 0 takes just
+under 1 s, and the buffer holds 1100 bytes, counting the packet being sent.
+
+So every packet of flow 1 arrives while a packet of flow 0 is still being sent,
+and 2000 bytes would not fit: all three are dropped. All three of flow 0 arrive.
+The DRR weights [1, 2] have no effect, since the two flows are never queued
+together.
+
+The port rate is a little over 8000 bit/s on purpose. Each transmission ends
+just before the next packet of flow 0 arrives. At exactly 8000 bit/s the two
+would fall in the same nanosecond, the departing packet would still count, and
+flow 0 would lose packets too.
+
+    uv run python examples/fair_packet_switch.py
 """
 
 import simpy
@@ -21,6 +39,8 @@ def const_size():
 
 
 env = simpy.Environment()
+
+# `rec_flow` makes each source record when it creates its packets.
 pg1 = DistPacketGenerator(
     env,
     "flow_0",
@@ -43,9 +63,11 @@ pg2 = DistPacketGenerator(
 )
 ps = PacketSink(env)
 
-port_rate = 8000.1  # in bits
+port_rate = 8000.1  # in bits/s
 buffer_size = 1100  # in bytes
 
+
+# A switch with one output, scheduled by DRR.
 switch = FairPacketSwitch(
     env,
     nports=1,
@@ -55,12 +77,18 @@ switch = FairPacketSwitch(
     server="DRR",
     debug=True,
 )
+
+# Count the buffer in bytes rather than packets.
 switch.egress_ports[0].limit_bytes = True
+
+# Both sources feed the switch. Its forwarding table sends flows 0 and 1 to
+# output port 0, which leads to the sink.
 pg1.out = switch
 pg2.out = switch
 switch.demux.fib = {0: 0, 1: 0}
 switch.ports[0].out = ps
 
+# Run until no events are left.
 env.run()
 
 print("\n==========Basic Info==========")
