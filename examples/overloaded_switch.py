@@ -1,16 +1,16 @@
-"""A source sends faster than the output port can, so a queue builds up.
+"""A source sends faster than the output port can, so the port drops packets.
 
     pg --> port (200 bit/s) --> ps
 
 A 100-byte packet arrives every 1.5 s, which is 800 bits / 1.5 s = 533 bit/s.
-The port sends only 200 bit/s, or one packet every 4 s. By the time the run
-stops at 20 s, 14 packets have been sent by the source and 4 have reached the
-sink, after waits of 4, 6.5, 9 and 11.5 s: each one waits 2.5 s longer than the
-one before. The others are in the port.
+The port sends only 200 bit/s, or one packet every 4 s. Its buffer holds 300
+bytes: the packet being sent and two that wait. A packet that finds it full is
+dropped ("tail drop").
 
-No packet is dropped. `qlimit=300` counts packets, not bytes, because the port
-is built without `limit_bytes=True`, and the queue never gets that long. With
-`limit_bytes=True` the buffer would hold only three packets and drop the excess.
+By the time the run stops at 20 s, the source has sent 14 packets. The sink has
+received 4 of them, 7 were dropped, and 3 are still in the port. The delays are
+4, 6.5, 9 and 11.5 s. They grow while the buffer fills, but never beyond 12 s,
+the time to send three packets.
 
     uv run python examples/overloaded_switch.py
 """
@@ -34,10 +34,11 @@ def packet_size():
 
 env = simpy.Environment()
 
-# The sink prints every arrival. The port has a rate in bits/s.
+# The sink prints every arrival. The port has a rate in bits/s, and
+# `limit_bytes=True` makes `qlimit` count bytes rather than packets.
 ps = PacketSink(env, debug=True)
 pg = DistPacketGenerator(env, "pg", packet_arrival, packet_size, flow_id=0)
-port = Port(env, rate=200.0, qlimit=300)
+port = Port(env, rate=200.0, qlimit=300, limit_bytes=True)
 
 # Source, port, sink.
 pg.out = port

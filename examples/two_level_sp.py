@@ -3,7 +3,7 @@
     grp_0_flow_0 --> port --+
     grp_0_flow_1 --> port --+--> server of group 0 --+
     grp_0_flow_2 --> port --+                        |
-                                                     +--> drr_server --> ps
+                                                     +--> sp_server --> ps
     grp_1_flow_0 --> port --+                        |
     grp_1_flow_1 --> port --+--> server of group 1 --+
     grp_1_flow_2 --> port --+
@@ -13,7 +13,7 @@ It takes no time and drops nothing. It is the buffer in which a packet keeps its
 place while the two levels of schedulers choose it (`zero_downstream_buffer` on
 the sending side, `zero_buffer` on the receiving side). Flow IDs such as
 "grp_1_flow_2" combine the group and the flow within it, so that they are unique
-across the whole network. The variables named `drr_server` hold SP servers here.
+across the whole network.
 
 The priority of a flow is 3 * (group + 1) + 2 * flow, and a larger number is
 served first. The top server uses the same priority for each flow, so it too
@@ -59,7 +59,7 @@ service_rate_L2 = 2 * total_flows_per_group * source_rate
 
 # Here the "weights" are priorities.
 group_weights = {}
-drr_server_per_group = {}
+sp_server_per_group = {}
 
 for grp_id in range(total_groups):
     for flow_id in range(total_flows_per_group):
@@ -67,8 +67,8 @@ for grp_id in range(total_groups):
 
 # The top server first, as the group servers will be connected to it.
 ps = PacketSink(env)
-drr_server = SPServer(env, service_rate_L1, group_weights, zero_buffer=True, debug=False)
-drr_server.out = ps
+sp_server = SPServer(env, service_rate_L1, group_weights, zero_buffer=True, debug=False)
+sp_server.out = ps
 
 # Then one server for each group, with the flows that belong to it.
 for grp_id in range(total_groups):
@@ -76,7 +76,7 @@ for grp_id in range(total_groups):
     for flow_id in range(total_flows_per_group):
         flow_weights[f"grp_{grp_id}_flow_{flow_id}"] = (grp_id + 1) * 3 + flow_id * 2
 
-    drr_server_per_group[f"grp_{grp_id}"] = SPServer(
+    sp_server_per_group[f"grp_{grp_id}"] = SPServer(
         env,
         service_rate_L2,
         flow_weights,
@@ -101,10 +101,10 @@ for grp_id in range(total_groups):
         tail_drop_buffer = Port(env, 0, qlimit=None, zero_downstream_buffer=True, debug=True)
 
         pg.out = tail_drop_buffer
-        tail_drop_buffer.out = drr_server_per_group[f"grp_{grp_id}"]
+        tail_drop_buffer.out = sp_server_per_group[f"grp_{grp_id}"]
 
     # Every group server feeds the top server.
-    drr_server_per_group[f"grp_{grp_id}"].out = drr_server
+    sp_server_per_group[f"grp_{grp_id}"].out = sp_server
 
 # The sources stop at 3 s, and the run ends long after the last departure.
 env.run(until=100)

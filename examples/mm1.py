@@ -13,18 +13,19 @@ is the textbook M/M/1 queue, which predicts:
 - mean time in the system (waiting and being sent): 1 / (μ - λ) = 1.33 s.
   This is the "average wait" that the run prints.
 - mean number of packets in the system: ρ / (1 - ρ) = 0.67.
-- mean number waiting, not counting the one being sent: ρ² / (1 - ρ) = 0.27.
-  The monitor leaves out the packet being sent, so the "average system
-  occupancy" that the run prints is close to this value.
+  This is the "average system occupancy".
 
 The runs are random, so the results only come close to the theory. Nothing is
 dropped.
 
-Three histograms are saved. WaitHistogram.png and QueueHistogram.png both show
-the times in the system, under two different titles. ArrivalHistogram.png shows
-the times at which packets reach the sink, which are spread evenly over the run.
-(Burke's theorem says that the gaps between departures of an M/M/1 queue are
-exponential too, but this plot shows times, not gaps.)
+Three histograms are saved:
+
+- WaitHistogram.png: the times in the system, which are exponential.
+- QueueHistogram.png: the number of packets in the system. Each bar is about
+  ρ = 0.4 times as high as the one before.
+- ArrivalHistogram.png: the gaps between arrivals at the sink. They are
+  exponential with a mean of 2 s, like the gaps between arrivals at the port
+  (Burke's theorem).
 
     uv run python examples/mm1.py
 """
@@ -33,6 +34,7 @@ import random
 from functools import partial
 
 import matplotlib.pyplot as plt
+import numpy as np
 import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
@@ -55,8 +57,8 @@ ps = PacketSink(env, debug=False, rec_arrivals=True)
 pg = DistPacketGenerator(env, "pg", arrival_dist, size_dist, flow_id=0)
 port = Port(env, port_rate, qlimit=10000)
 
-# Using a PortMonitor to track queue sizes over time
-pm = PortMonitor(env, port, samp_dist)
+# The monitor counts the packets in the port, with the one being sent.
+pm = PortMonitor(env, port, samp_dist, pkt_in_service_included=True)
 
 # Wire packet generators, switch ports, and sinks together
 pg.out = port
@@ -74,25 +76,25 @@ print(f"received: {port.packets_received}, dropped {port.packets_dropped}, sent 
 print(f"loss rate: {float(port.packets_dropped) / port.packets_received}")
 print(f"average system occupancy: {float(sum(pm.sizes)) / len(pm.sizes):.3f}")
 
-# The plots. See the module docstring for what each one really contains.
+# The plots. `density=True` scales each one so that its bars cover an area of 1.
 fig, axis = plt.subplots()
-axis.hist(ps.waits[0], bins=100)
-axis.set_title("Histogram for waiting times")
-axis.set_xlabel("time")
+axis.hist(ps.waits[0], bins=100, density=True)
+axis.set_title("Histogram of times in the system")
+axis.set_xlabel("time (s)")
 axis.set_ylabel("normalized frequency of occurrence")
 fig.savefig("WaitHistogram.png")
 plt.show()
 fig, axis = plt.subplots()
-axis.hist(ps.waits[0], bins=100)
-axis.set_title("Histogram for system occupation times")
-axis.set_xlabel("number")
+axis.hist(pm.sizes, bins=range(max(pm.sizes) + 2), align="left", density=True)
+axis.set_title("Histogram of the number of packets in the system")
+axis.set_xlabel("packets")
 axis.set_ylabel("normalized frequency of occurrence")
 fig.savefig("QueueHistogram.png")
 plt.show()
 fig, axis = plt.subplots()
-axis.hist(ps.arrivals[0], bins=100, density=True)
-axis.set_title("Histogram for sink inter-arrival times")
-axis.set_xlabel("time")
+axis.hist(np.diff(ps.arrivals[0]), bins=100, density=True)
+axis.set_title("Histogram of the gaps between arrivals at the sink")
+axis.set_xlabel("time (s)")
 axis.set_ylabel("normalized frequency of occurrence")
 fig.savefig("ArrivalHistogram.png")
 plt.show()

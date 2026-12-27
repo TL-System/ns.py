@@ -11,8 +11,7 @@ tokens, sending it at the peak rate of 224 bit/s takes another 3.57 s.
 
 So the first packet leaves at 7 + 3.57 = 10.57 s, and the others follow every
 5 s, the time it takes to earn 100 tokens. The last one leaves at 65.57 s. The
-plot (token_bucket.png) ends at 44.5 s, so it shows only the first part of the
-output stream.
+plot (token_bucket.png) shows both streams.
 
     uv run python examples/token_bucket.py
 """
@@ -84,7 +83,7 @@ axis.vlines(
 axis.set_title("Arrival times")
 axis.set_xlabel("time")
 axis.set_ylim((0, 1.5))
-axis.set_xlim((0, max(ps.arrivals["flow_1"]) + 10))
+axis.set_xlim((0, max(ps.arrivals["flow_2"]) + 10))
 axis.legend()
 fig.savefig("token_bucket.png")
 plt.show()
