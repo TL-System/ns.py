@@ -60,6 +60,20 @@ def test_exclusive_finish_does_not_reserve_another_id() -> None:
     assert env.now == 0.2
 
 
+def test_flow_that_starts_after_the_finish_still_reserves_its_first_id() -> None:
+    env = simpy.Environment()
+    host = Host(env, rate=8e9)
+    late = ConstantSource(host, 64, 1, initial_delay=9, finish=5, flow_id=0)
+    source = ConstantSource(host, 64, 1, size=128, finish=5, flow_id=1)
+    source.out = sink = PacketSink(env)
+    env.run()
+    assert (late.packets_sent, source.packets_sent) == (0, 2)
+    assert sink.arrivals[1] == [0, 1]
+    # The late flow took ID 0, the other one 1 and 2.
+    assert host.next_packet_id() == 3
+    assert env.now == 1
+
+
 def test_empty_flow_never_reserves_a_packet() -> None:
     env = simpy.Environment()
     host = Host(env, rate=8e9)
