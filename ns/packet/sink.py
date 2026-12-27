@@ -4,6 +4,10 @@ from the incoming packets.
 
 By default, it records absolute arrival times, but it can also be initialized to
 record inter-arrival times.
+
+A sink is the end of a path: packets put into it go no further. Its statistics
+are kept separately for each flow (or each source), so each one is a dictionary
+whose key is a flow ID (or a source).
 """
 
 from collections import defaultdict as dd
@@ -19,6 +23,19 @@ class PacketSink:
     """A PacketSink is designed to record both arrival times and waiting times from the incoming
     packets. By default, it records absolute arrival times, but it can also be initialized to record
     inter-arrival times.
+
+    After a run, read these dictionaries, each indexed by flow ID or source.
+    Times are in seconds and sizes in bytes. Reading a missing key yields an
+    empty list or zero.
+
+    - `packets_received`, `bytes_received`: totals.
+    - `first_arrival`, `last_arrival`: times of the first and latest packet.
+    - `arrivals`: a list with one arrival time, or inter-arrival time, per packet
+      (only with `rec_arrivals`).
+    - `waits`, `packet_sizes`, `packet_times`, `perhop_times`: lists with one
+      entry per packet (only with `rec_waits`): its delay, its size, when it was
+      generated, and a copy of its `perhop_time` dictionary (element ID to the
+      time it arrived there).
 
     Parameters
     ----------
@@ -50,21 +67,34 @@ class PacketSink:
         rec_flow_ids: bool = True,
         debug: bool = False,
     ) -> None:
+        # A SimPy store that this class itself does not use.
         self.store = simpy.Store(env)
         self.env = env
+
+        # One already finished event, returned for every packet, so a sending
+        # process can `yield` it and carry on at once.
         self._accepted = processed(env)
+
+        # What to record.
         self.rec_waits = rec_waits
         self.rec_flow_ids = rec_flow_ids
         self.rec_arrivals = rec_arrivals
         self.absolute_arrivals = absolute_arrivals
+
+        # Per-packet samples: delays and arrival times in seconds.
         self.waits = dd(list)
         self.arrivals = dd(list)
+
+        # Running totals: packets and bytes.
         self.packets_received = dd(lambda: 0)
         self.bytes_received: dd[Hashable, float] = dd(lambda: 0)
+
+        # More per-packet samples, in step with `waits`.
         self.packet_sizes = dd(list)
         self.packet_times = dd(list)
         self.perhop_times = dd(list)
 
+        # Arrival times of the first and the latest packet, in seconds.
         self.first_arrival: dd[Hashable, float] = dd(lambda: 0)
         self.last_arrival: dd[Hashable, float] = dd(lambda: 0)
 
@@ -74,11 +104,13 @@ class PacketSink:
         """Record an arrival and return the shared event. Subclasses may drop."""
         now = self.env.now
 
+        # The key under which this packet is counted.
         if self.rec_flow_ids:
             rec_index = packet.flow_id
         else:
             rec_index = packet.src
 
+        # The delay is measured from when the packet was generated.
         if self.rec_waits:
             self.waits[rec_index].append(self.env.now - packet.time)
             self.packet_sizes[rec_index].append(packet.size)
@@ -87,6 +119,8 @@ class PacketSink:
             # another port or is retransmitted with new per-hop metadata.
             self.perhop_times[rec_index].append(packet.perhop_time.copy())
 
+        # Record the arrival time, turned into a gap since the previous arrival
+        # if asked for.
         if self.rec_arrivals:
             self.arrivals[rec_index].append(now)
             if not self.absolute_arrivals:
@@ -100,8 +134,11 @@ class PacketSink:
 
         if self.debug:
             print(f"At time {now:.2f}, packet {packet.packet_id} in flow {packet.flow_id} arrived.")
+            # Throughput over the last ten arrivals. They span nine intervals,
+            # so the bytes of the first of the ten are left out.
             if self.rec_waits and len(self.packet_sizes[rec_index]) >= 10:
                 bytes_received = sum(self.packet_sizes[rec_index][-9:])
+                # Generation time plus delay is the arrival time of that first one.
                 time_elapsed = self.env.now - (
                     self.packet_times[rec_index][-10] + self.waits[rec_index][-10]
                 )
@@ -113,6 +150,7 @@ class PacketSink:
                         f"{(float(bytes_received) / time_elapsed):.2f} bytes/second."
                     )
 
+        # Count the packet, after the test above for a first arrival.
         self.packets_received[rec_index] += 1
         self.bytes_received[rec_index] += packet.size
         return self._accepted
