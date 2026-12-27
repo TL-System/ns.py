@@ -41,8 +41,18 @@ class VirtualClockServer(Scheduler):
         telemetry: bool = False,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit, telemetry,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
+            telemetry,
         )
         self.vticks = class_values(vticks, "vticks")
         self.aux_vc = dict.fromkeys(self.vticks, 0.0)

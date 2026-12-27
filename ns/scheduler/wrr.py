@@ -10,7 +10,13 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import (
-    FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_order, class_values,
+    FIFO,
+    Classifier,
+    QueuedPacket,
+    Scheduler,
+    by_flow,
+    class_order,
+    class_values,
 )
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
@@ -43,8 +49,18 @@ class WRRServer(Scheduler):
         telemetry: bool = False,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit, telemetry,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
+            telemetry,
         )
         self.weights = class_values(weights, "weights")
         if any(not weight.is_integer() for weight in self.weights.values()):

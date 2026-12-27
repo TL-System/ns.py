@@ -10,10 +10,14 @@ from scripts.days_reference import line, roce
 
 
 def hpcc(options: str = "", pair: str = "") -> str:
-    return roce(1500, "hpcc", f"""{pair}
+    return roce(
+        1500,
+        "hpcc",
+        f"""{pair}
 [flow.traffic.hpcc]
 base_rtt_ns = 5000
-{options}""")
+{options}""",
+    )
 
 
 def test_fixed_rate_precedes_hpcc_then_controller_options_break_ties(
@@ -30,10 +34,14 @@ def test_fixed_rate_precedes_hpcc_then_controller_options_break_ties(
     simulate(tomllib.loads(line() + sources), tmp_path)
     packets = (tmp_path / "packets.csv").read_text().splitlines()
     assert [p for p in packets if "_data" in p] == [
-        "24,0,roce_data,1000,0;3;4,3,0", "30,1,hpcc_data,1016,0;3;4,3,0",
-        "36,2,hpcc_data,1018,0;3;4,3,0", "42,3,hpcc_data,1008,0;3;4,3,0",
-        "48,0,roce_data,500,0;3;4,3,0", "54,1,hpcc_data,516,0;3;4,3,0",
-        "60,2,hpcc_data,518,0;3;4,3,0", "66,3,hpcc_data,508,0;3;4,3,0",
+        "24,0,roce_data,1000,0;3;4,3,0",
+        "30,1,hpcc_data,1016,0;3;4,3,0",
+        "36,2,hpcc_data,1018,0;3;4,3,0",
+        "42,3,hpcc_data,1008,0;3;4,3,0",
+        "48,0,roce_data,500,0;3;4,3,0",
+        "54,1,hpcc_data,516,0;3;4,3,0",
+        "60,2,hpcc_data,518,0;3;4,3,0",
+        "66,3,hpcc_data,508,0;3;4,3,0",
     ]
 
 
@@ -52,7 +60,9 @@ def test_fixed_rate_precedes_hpcc_then_controller_options_break_ties(
     ],
 )
 def test_hpcc_options_must_match_the_transport(
-    tmp_path: Path, source: str, message: str,
+    tmp_path: Path,
+    source: str,
+    message: str,
 ) -> None:
     with pytest.raises(ValueError, match=message):
         simulate(tomllib.loads(line() + source), tmp_path)
@@ -60,7 +70,9 @@ def test_hpcc_options_must_match_the_transport(
 
 def test_days_rejects_a_selective_pair_beside_hpcc(tmp_path: Path) -> None:
     selective = roce(
-        1000, "none", 'recovery = "selective"\nreorder_packets = 4\nretry_limit = 3',
+        1000,
+        "none",
+        'recovery = "selective"\nreorder_packets = 4\nretry_limit = 3',
     )
     with pytest.raises(ValueError, match="selective"):
         simulate(tomllib.loads(line() + hpcc() + selective), tmp_path)

@@ -22,7 +22,12 @@ def test_telemetry_stamps_only_data_and_counts_all_traffic(server: str) -> None:
     graph.add_edges_from([(0, "s"), (1, "s")])
     graph["s"][1]["rate"] = 8_000_000_000
     net = Network(
-        env, graph, 4e9, delay=seconds(10), server=server, weights=[1],
+        env,
+        graph,
+        4e9,
+        delay=seconds(10),
+        server=server,
+        weights=[1],
         telemetry=True,
     )
     net.route(0, [0, "s", 1])
@@ -75,7 +80,9 @@ def test_telemetry_between_two_stages_sharing_a_switch_buffer() -> None:
     assert buffer.put(Packet(env.now, 80, 3)) is None
     # Only the third packet is waiting when the second starts service.
     assert [p.hops[0][:3] for p in packets] == [
-        (0, 50, 0), (60, 150, 100), (0, 270, 220),
+        (0, 50, 0),
+        (60, 150, 100),
+        (0, 270, 220),
     ]
     env.run(until=seconds(351))
     assert buffer.packet_count == 2 and buffer.byte_size == 180

@@ -37,7 +37,13 @@ def test_days_stamps_and_window_at_every_ack(observe: bool) -> None:
     cc = HPCC(5000, LINK, ai_bytes=100, target_ppm=900000, int_bytes_per_hop=8)
     sink = RoCESink(env, host=b, size=8000)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=8000), host=a, mtu=1000, rto=30e-6, cc=cc, sink=sink,
+        env,
+        Flow(0, 0, 1, size=8000),
+        host=a,
+        mtu=1000,
+        rto=30e-6,
+        cc=cc,
+        sink=sink,
     )
     expected = json.loads((FIXTURES / "hpcc.json").read_text())["observed"]
     replies = iter(expected["feedback"])
@@ -79,7 +85,13 @@ def test_short_tail_nacks_the_gap_and_retry_waits_a_full_wire_mtu() -> None:
     flow = Flow(0, 0, 1, size=150, path=[0, "s", 1])
     sink = RoCESink(env, host=b, size=150, ack_size=8)
     sender = RoCEPacketGenerator(
-        env, flow, host=a, mtu=100, rto=0, cc=cc, sink=sink,
+        env,
+        flow,
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=cc,
+        sink=sink,
     )
     frames: list[Packet] = []
     replies: list[Packet] = []
@@ -96,10 +108,15 @@ def test_short_tail_nacks_the_gap_and_retry_waits_a_full_wire_mtu() -> None:
     port.out, b.out = Tap(lose_first), Tap(echo)
     env.run()
     assert [(to_ns(p.time), p.packet_id, p.size) for p in frames] == [
-        (0, 0, 108), (108, 100, 58), (216, 0, 108), (324, 100, 58),
+        (0, 0, 108),
+        (108, 100, 58),
+        (216, 0, 108),
+        (324, 100, 58),
     ]
     assert [(p.kind, p.ack, p.acknowledged_bytes) for p in replies] == [
-        ("hpcc_nack", 0, 50), ("hpcc_ack", 100, 100), ("hpcc_ack", 150, 50),
+        ("hpcc_nack", 0, 50),
+        ("hpcc_ack", 100, 100),
+        ("hpcc_ack", 150, 50),
     ]
     for reply, frame in zip(replies, frames[1:], strict=True):
         assert reply.size == 16 and reply.is_roce_control
@@ -125,7 +142,12 @@ def test_tick_stays_put_after_a_rate_increase_but_is_at_most_one_rtt_ahead() -> 
     a.out = sink = PacketSink(env)
     cc = HPCC(100, LINK // 2, ai_bytes=25)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=300), host=a, mtu=100, rto=0, cc=cc,
+        env,
+        Flow(0, 0, 1, size=300),
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=cc,
     )
     call_at(env, 110, sender.put, reply(100, 30, 0, 10000))
     call_at(env, 310, sender.put, reply(200, 140, 100, 10000))
@@ -149,7 +171,11 @@ def test_final_ack_cancels_the_pending_retry_tick_and_timeout() -> None:
     a = Host(env, LINK)
     a.out = PacketSink(env)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=seconds(150),
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        mtu=100,
+        rto=seconds(150),
         cc=HPCC(100, LINK // 2),
     )
     call_at(env, 180, sender.put, reply(100, 120, 0))
@@ -166,8 +192,13 @@ def test_lost_final_ack_retries_the_short_frame_on_the_original_pacing_clock() -
     sink = RoCESink(env, host=b, size=20)
     cc = HPCC(5000, LINK // 4, int_bytes_per_hop=8)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=20, path=[0, "s", 1]), host=a, mtu=100,
-        rto=seconds(180), cc=cc, sink=sink,
+        env,
+        Flow(0, 0, 1, size=20, path=[0, "s", 1]),
+        host=a,
+        mtu=100,
+        rto=seconds(180),
+        cc=cc,
+        sink=sink,
     )
     replies: list[Packet] = []
 
@@ -193,7 +224,12 @@ def test_a_rate_cut_delays_service_when_the_original_tick_fires() -> None:
     a.out = sink = PacketSink(env)
     cc = HPCC(400, LINK // 2, ai_bytes=10)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=200), host=a, mtu=100, rto=0, cc=cc,
+        env,
+        Flow(0, 0, 1, size=200),
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=cc,
     )
     call_at(env, 110, sender.put, reply(0, 10, 0, 10000))
     call_at(env, 150, sender.put, reply(100, 60, 100, 10000))
@@ -211,7 +247,11 @@ def test_a_rate_cut_does_not_take_away_a_turn_already_waiting_at_the_card() -> N
     a = Host(env, LINK)
     a.out = sink = PacketSink(env)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=300), host=a, mtu=100, rto=0,
+        env,
+        Flow(0, 0, 1, size=300),
+        host=a,
+        mtu=100,
+        rto=0,
         cc=HPCC(400, LINK // 2, ai_bytes=10),
     )
     call_at(env, 100, a.pause, 0)
@@ -231,8 +271,13 @@ def test_unstamped_data_is_a_wiring_error() -> None:
     a.out, b.out = b, a
     sink = RoCESink(env, host=b, size=100)
     RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=0,
-        cc=HPCC(1000, LINK), sink=sink,
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=HPCC(1000, LINK),
+        sink=sink,
     )
     with pytest.raises(ValueError, match="telemetry=True"):
         env.run()
@@ -245,8 +290,12 @@ def test_incomplete_telemetry_cannot_advance_the_sender() -> None:
     a.out = PacketSink(env)
     cc = HPCC(1000, LINK)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100, path=[0, "a", "b", 1]),
-        host=a, mtu=100, rto=0, cc=cc,
+        env,
+        Flow(0, 0, 1, size=100, path=[0, "a", "b", 1]),
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=cc,
     )
     env.run()
     with pytest.raises(ValueError, match="telemetry=True"):
@@ -261,7 +310,11 @@ def test_credits_must_cover_telemetry_even_for_a_single_short_frame() -> None:
     flow = Flow(0, 0, 1, size=93, path=[0, "s", 1])
     with pytest.raises(ValueError, match="credits"):
         RoCEPacketGenerator(
-            env, flow, host=a, mtu=100, rto=0,
+            env,
+            flow,
+            host=a,
+            mtu=100,
+            rto=0,
             cc=HPCC(1000, LINK, int_bytes_per_hop=8),
         )
     assert env.peek() == float("inf")
@@ -291,13 +344,25 @@ def test_reject_conflicting_or_unreachable_settings_before_registration() -> Non
     flow = Flow(0, 0, 1, size=200)
 
     def pair(
-        cc: HPCC, *, rate: int | None = None, window: int = 0,
-        variable_window: bool = False, cadence: int = 1,
+        cc: HPCC,
+        *,
+        rate: int | None = None,
+        window: int = 0,
+        variable_window: bool = False,
+        cadence: int = 1,
     ) -> None:
         sink = RoCESink(env, host=b, size=200, ack_every_packets=cadence)
         RoCEPacketGenerator(
-            env, flow, host=a, mtu=100, rto=0, cc=cc, sink=sink,
-            rate=rate, window=window, variable_window=variable_window,
+            env,
+            flow,
+            host=a,
+            mtu=100,
+            rto=0,
+            cc=cc,
+            sink=sink,
+            rate=rate,
+            window=window,
+            variable_window=variable_window,
         )
 
     cc = HPCC(1000, LINK)

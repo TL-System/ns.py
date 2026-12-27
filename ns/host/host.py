@@ -183,9 +183,7 @@ class _TransmitQueue:
         head = self._waiting[0] if self._waiting else None
         if head is not None and self.host._paused and not self._open(head[4]):
             # Skip paused priorities without changing their original queue order.
-            head = min(
-                (row for row in self._waiting if self._open(row[4])), default=None
-            )
+            head = min((row for row in self._waiting if self._open(row[4])), default=None)
         if not self._ready or (head is not None and head[0] == 0):
             return head
         # The shared queue takes the last place in the round (Days' card.rs).
@@ -227,9 +225,7 @@ class _TransmitQueue:
         """The card can start once the current frame clears the link."""
         host = self.host
         start = max(now, self._free_ns)
-        self._choice = call_at(
-            host.env, start, self._serve, start, SERVICE, host.origin.draw()
-        )
+        self._choice = call_at(host.env, start, self._serve, start, SERVICE, host.origin.draw())
 
     def _serve(self, start: int) -> None:
         """Wait for arrivals and timers, then spend credit only on the winner."""

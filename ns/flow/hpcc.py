@@ -40,7 +40,8 @@ class HPCC:
         int_bytes_per_hop: int = 0,
     ) -> None:
         for name, value in (
-            ("base_rtt_ns", base_rtt_ns), ("max_stage", max_stage),
+            ("base_rtt_ns", base_rtt_ns),
+            ("max_stage", max_stage),
             ("ai_bytes", mtu if ai_bytes is None else ai_bytes),
         ):
             if type(value) is not int or value <= 0:
@@ -99,7 +100,12 @@ class HPCC:
         return min(self.max_rate, max(self.min_rate, rate))
 
     def on_ack(
-        self, ack: int, next_seq: int, hops: Sequence[Hop], *, nack: bool = False,
+        self,
+        ack: int,
+        next_seq: int,
+        hops: Sequence[Hop],
+        *,
+        nack: bool = False,
     ) -> None:
         """Read a cumulative ACK or NACK. Sequences are bytes.
 
