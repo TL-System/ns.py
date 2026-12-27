@@ -46,7 +46,7 @@ says how to check that yourself.
 | Shortest paths | `routing.shortest_path` | [Topologies and routes](model_notes.md#topologies-and-routes) |
 | ECMP on fat trees | `routing.fat_tree_ecmp` | [Topologies and routes](model_notes.md#topologies-and-routes) |
 | ECMP on rail fabrics | `rail.ECMP` | [Rail ECMP](model_notes.md#rail-ecmp) |
-| Per-packet spraying | `Network.spray`, random or permuted | [Spraying](model_notes.md#per-packet-spraying) |
+| Per-packet spraying | `Network.spray` with `random`, `permute` or `ecmp` | [Spraying](model_notes.md#per-packet-spraying) |
 
 ## Collectives
 

@@ -35,7 +35,7 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
-from ns.topos.routing import spray_indices
+from ns.topos.routing import entropy_paths, spray_indices
 from ns.utils.schedule import Origin
 
 # One direction of an edge, as (sending node, receiving node).
@@ -433,6 +433,7 @@ class Network:
         mode: str = "permute",
         seed: int = 0,
         flow_key: int | None = None,
+        entropy_count: int | None = None,
         reply_path: Sequence[Hashable] | None = None,
     ) -> None:
         """Choose a path for every data packet, including each retransmission.
@@ -440,9 +441,13 @@ class Network:
         Give equal-length paths between the same hosts, in the order returned
         by `ns.topos.routing.all_shortest_paths`. "permute" (the default)
         visits each path once per round. "random" draws independently for
-        every send. The seed (default 0) and a numeric flow key make both
-        choices repeatable. The key defaults to an integer flow ID. For a
-        Days replay pass its `spray_flow_key`.
+        every send. "ecmp" needs an `entropy_count` (1 to 65536) and visits
+        each of that many values once per round. Each switch hashes the value
+        to pick an output, so several values can take the same path.
+
+        The seed (default 0) and a numeric flow key make the choices repeatable.
+        The key defaults to an integer flow ID. For a Days replay pass its
+        `spray_flow_key`.
 
         Replies retrace the first path unless you give a fixed `reply_path`.
         Paths can have different delays. Reordering can cause duplicate TCP
@@ -453,7 +458,8 @@ class Network:
         key = flow_id if flow_key is None else flow_key
         if not isinstance(key, int):
             raise ValueError("Give an integer flow_key for spraying.")
-        choices = spray_indices(len(paths), key, mode, seed)
+        if not paths:
+            raise ValueError("Give at least one path for spraying.")
 
         # A bad path must leave every switch untouched, so collect the outputs
         # locally first. A switch may be on just a few of the paths.
@@ -468,6 +474,19 @@ class Network:
 
             for u, v in pairwise(path[1:]):
                 outputs[u].ports[index] = self.port_numbers[u, v]
+
+        # In ECMP mode the same permutation walks the entropy values instead
+        # of the paths. Look up which path each value takes through the switches.
+        if mode == "ecmp":
+            if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
+                raise ValueError("Give an integer entropy_count from 1 to 65536.")
+            path_of = entropy_paths(paths, self.switches, key, seed)
+            values = spray_indices(entropy_count, key, "permute", seed)
+            choices = (path_of(value) for value in values)
+        else:
+            if entropy_count is not None:
+                raise ValueError("Only ecmp spraying uses entropy_count.")
+            choices = spray_indices(len(paths), key, mode, seed)
 
         # Days counts sends when the host queues them. Its single link keeps
         # each flow's data in order, even when other flows interleave, a pause
