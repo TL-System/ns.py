@@ -1,4 +1,26 @@
-"""Compute all_shortest_paths once per host pair for ECMP and spraying."""
+"""Choose paths through a topology: shortest path, ECMP and packet spraying.
+
+A path is a list of node IDs from the source to the destination. Data center
+fabrics usually offer several shortest paths between two hosts, which are
+called equal-cost paths. There are two ways to use them:
+
+- ECMP (equal-cost multipath) gives each flow one path. A hash of the flow
+  picks it, so all packets of the flow follow each other and stay in order.
+- Spraying gives each packet its own choice of path. This spreads the load more
+  evenly, but packets can arrive out of order.
+
+Compute all_shortest_paths once per host pair, and pass the list to `ecmp`,
+`fat_tree_ecmp` or `spray`.
+
+Every choice here depends only on its arguments, so a simulation repeats
+exactly from one run to the next. That is why the code does not use Python's
+built-in `hash`, which gives different values for strings and bytes in
+different processes, nor a shared random generator, whose answers depend on who
+else has drawn from it.
+
+The functions that follow Days, a simulator written in Rust, reproduce its
+numbers bit by bit, so that both simulators send a flow the same way.
+"""
 
 from collections.abc import Sequence
 from functools import lru_cache
@@ -12,34 +34,63 @@ from ns.utils.splitmix import mix
 
 
 def shortest_path(graph: nx.Graph, src: int, dst: int) -> list[int]:
-    """Return a shortest path, breaking ties by the smallest next node ID."""
-    # Search backwards once to avoid enumerating all the tied paths.
+    """Return a shortest path, breaking ties by the smallest next node ID.
+
+    Shortest means the fewest links. Raises `nx.NetworkXNoPath` if `dst` cannot
+    be reached.
+    """
+
+    # Search backwards once to avoid enumerating all the tied paths. This maps
+    # each node to its neighbors that are one hop closer to `dst`.
     next_hops = nx.predecessor(graph, dst)
     if src not in next_hops:
         raise nx.NetworkXNoPath(f"No path from {src} to {dst}")
+
+    # Walk forwards, always to the smallest of those neighbors.
     path = [src]
     while path[-1] != dst:
         path.append(min(next_hops[path[-1]]))
+
     return path
 
 
 def all_shortest_paths(graph: nx.Graph, src: int, dst: int) -> list[list[int]]:
-    """Return all minimum-hop node paths in order, independent of link insertion."""
+    """Return all minimum-hop node paths in order, independent of link insertion.
+
+    The paths are sorted by their node IDs. A hash can then pick a path by its
+    position, and gets the same one however the graph was put together.
+    """
+
     return sorted(nx.all_shortest_paths(graph, src, dst))
 
 
 def _region(paths: Sequence[list[int]], flow_id: int, seed: int) -> int:
-    """Divide the 64-bit hash space into contiguous regions (RFC 2992 §2.1)."""
+    """Divide the 64-bit hash space into contiguous regions (RFC 2992 §2.1).
+
+    Returns the index of the path whose region holds the hash of this flow.
+    This method is called "hash-threshold".
+    """
+
     if not paths:
         raise ValueError("At least one path is required")
+
+    # Hash the seed, both endpoints and the flow ID into a 64-bit number. The
+    # two directions between a pair of hosts hash differently.
     src, dst = paths[0][0], paths[0][-1]
     key = f"{seed}:{src}:{dst}:{flow_id}:0".encode()
     value = int.from_bytes(blake2b(key, digest_size=8).digest(), "big")
+
+    # Scale from [0, 2^64) to [0, len(paths)), in exact integer arithmetic.
     return value * len(paths) // (1 << 64)
 
 
 def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
-    """Choose one equal-cost path for a flow using RFC 2992 hash-threshold."""
+    """Choose one equal-cost path for a flow using RFC 2992 hash-threshold.
+
+    `paths` comes from `all_shortest_paths`. A different `seed` gives a
+    different assignment of flows to paths.
+    """
+
     return paths[_region(paths, flow_id, seed)]
 
 
@@ -59,15 +110,53 @@ def fat_tree_flow_hash(
 ) -> int:
     """Days' fat-tree ECMP hash for one explicit constant or TCP flow.
 
+    Returns a 64-bit number for `fat_tree_ecmp`. It is computed from the traffic
+    that the flow will carry, not from a flow ID, so every one of these values
+    must describe the flow as Days sees it.
+
     Use host origin numbers, seconds and bytes. Count identical flows from
     duplicate=0. TCP uses a zero interval and its segment size as packet_size.
     See generator_seed and mix_traffic_seed in Days' src/scenario/compile.rs.
+
+    Parameters
+    ----------
+    src: int
+        origin number of the sending host, `net.hosts[node].origin.number` in a
+        `Network`. It is not the node ID in the graph.
+    dst: int
+        origin number of the receiving host.
+    packet_size: int
+        size of each packet in bytes.
+    size: int or None
+        bytes the flow sends. Give either this or duration.
+    duration: float or None
+        seconds the flow sends for. TCP flows need size instead.
+    initial_delay: float
+        seconds before the flow starts. Defaults to 0.
+    interval: float
+        seconds between the packets of a constant flow, which must be positive.
+        Ignored for TCP. Defaults to 0.
+    transport: str
+        "constant", "reno", "cubic" or "dctcp". Defaults to "constant".
+    seed: int
+        the scenario's seed. Defaults to 0.
+    priority: int
+        the flow's priority. Zero, the default, does not enter the hash.
+    duplicate: int
+        tells apart flows that agree in everything above: 0 for the first, 1
+        for the second, and so on. Defaults to 0.
     """
+
     if (size is None) == (duration is None):
         raise ValueError("Give exactly one of size or duration.")
-    # The spelling TPC in the transport tags is part of Days' hash.
+
+    # Days hashes each time as whole nanoseconds, and each name as the number
+    # that its ASCII bytes spell. The spelling TPC in the transport tags is part
+    # of Days' hash.
     tags = {"reno": b"TPC_RENO", "cubic": b"TPC_CUBI", "dctcp": b"TPC_DCTC"}
     gap = to_ns(interval) if transport == "constant" else 0
+
+    # Reject combinations that Days has no traffic description for.
     if transport != "constant" and transport not in tags:
         raise ValueError("transport must be constant, reno, cubic or dctcp.")
     if transport == "constant" and gap <= 0:
@@ -75,18 +164,27 @@ def fat_tree_flow_hash(
     if transport in tags and size is None:
         raise ValueError("TCP needs a byte size.")
 
+    # The words go in the order in which Days mixes them. The long constant is a
+    # fixed number that Days applies to every seed of this kind.
     base = seed ^ int.from_bytes(b"ECMP_HAS") ^ 0x6A09E667F3BCC909
     words = [base, int.from_bytes(b"EXPLICIT"), src, dst]
+
+    # Days leaves out a priority of zero altogether.
     if priority:
         words.append(priority)
+
+    # The traffic: start, spacing, packet size, then how the flow ends.
     words.extend((to_ns(initial_delay), gap, packet_size))
     if duration is None:
         assert size is not None
         words.extend((int.from_bytes(b"BYTES\0\0\0"), size))
     else:
         words.extend((int.from_bytes(b"DURATION"), to_ns(duration)))
+
+    # A constant flow adds no tag.
     if transport in tags:
         words.append(int.from_bytes(tags[transport]))
+
     return mix(*words, duplicate)
 
 
@@ -95,24 +193,49 @@ def fat_tree_ecmp(paths: Sequence[list[int]], flow_hash: int) -> list[int]:
 
     Pass fat_tree_flow_hash(...) or a precomputed 64-bit hash for other
     workloads. Feedback follows the chosen path in reverse.
+
+    Days decides hop by hop on the way up: the low half of the hash picks the
+    aggregation switch, and across pods the high half picks one of the core
+    switches above it. Going down there is only one way.
     """
+
     if not paths:
         raise ValueError("At least one path is required")
+
+    # A path between pods has 7 nodes. A shorter one stays under a shared edge
+    # switch (one path) or in one pod (one path per aggregation switch).
     if len(paths[0]) < 7:  # shared edge switch or same pod
         return paths[flow_hash % len(paths)]
+
+    # Between pods there are (k/2)^2 paths, one per core switch, so `width` is
+    # k/2. The sorted list has k/2 blocks of k/2 paths: one block for each
+    # aggregation switch, one path in it for each core above that switch.
     width = isqrt(len(paths))  # sorted by aggregation group then core
     group, core = flow_hash % width, (flow_hash >> 32) % width
     return paths[group * width + core]
 
 
 def spray_flow_key(seed: int, semantic_seed: int, src: int, dst: int) -> int:
-    """Use Days' generator seed and host IDs to key the forward direction."""
+    """Use Days' generator seed and host IDs to key the forward direction.
+
+    Returns the `flow_key` that `spray` needs to repeat Days' choices. `seed` is
+    the scenario's seed, and `semantic_seed` is the flow's generator seed in
+    Days, a hash of the traffic the flow carries. `src` and `dst` are Days' host
+    numbers. Only data is sprayed, so the direction word is always zero.
+    """
+
     return mix(seed ^ int.from_bytes(b"SPRAY_KE"), semantic_seed, 0, src, dst)
 
 
 @lru_cache(maxsize=4096)
 def _permutation(seed: int, key: int, epoch: int) -> tuple[int, int]:
-    """Cache just the starting offset and direction for one round."""
+    """Cache just the starting offset and direction for one round.
+
+    A round, or `epoch`, is as many packets of a flow as there are paths. The
+    result is the offset (not yet reduced to the number of paths) and the step,
+    +1 or -1.
+    """
+
     offset = mix(seed ^ int.from_bytes(b"SPRAY_OF"), key, epoch)
     descending = mix(seed ^ int.from_bytes(b"SPRAY_ST"), key, epoch) & 1
     return offset, -1 if descending else 1
@@ -130,19 +253,48 @@ def spray(
     Pass a numeric flow ID or, for exact replay, Days' spray_flow_key.
     Days implements Ultra Ethernet 1.0.2 §3.6.16.3 with random draws or
     a cyclic permutation in a seeded direction. Round-robin keeps one offset.
+
+    The answer depends only on the arguments. No state is kept between packets,
+    so the caller counts the sends of each flow.
+
+    Parameters
+    ----------
+    paths: sequence of paths
+        the equal-cost paths, from `all_shortest_paths`.
+    flow_key: int
+        identifies the flow.
+    packet_number: int
+        how many packets the flow has sent before this one. A retransmission
+        counts as a new send, so it may take another path.
+    mode: str
+        "round_robin" (the default) takes the paths in turn, starting where a
+        hash of the flow says. "random" draws a path for every packet, so a
+        path can repeat. "permute" uses every path once per round, and each
+        round has its own starting point and direction.
+    seed: int
+        changes all the choices. Defaults to 0.
     """
+
     if packet_number < 0:
         raise ValueError("packet_number must be nonnegative")
     if not paths:
         raise ValueError("At least one path is required")
+
     count = len(paths)
+
+    # The next path in the list for each packet, wrapping around.
     if mode == "round_robin":
         return paths[(_region(paths, flow_key, seed) + packet_number) % count]
+
+    # An independent draw for each (flow, packet number).
     if mode == "random":
         draw = mix(seed ^ int.from_bytes(b"SPRAY_RN"), flow_key, packet_number)
         return paths[draw % count]
+
+    # Walk through the whole list once per round, forwards or backwards.
     if mode == "permute":
         epoch, position = divmod(packet_number, count)
         offset, stride = _permutation(seed, flow_key, epoch)
         return paths[(offset + stride * position) % count]
+
     raise ValueError("mode must be 'round_robin', 'random' or 'permute'")

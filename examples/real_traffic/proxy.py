@@ -1,8 +1,25 @@
-"""
-Relay a locally configured client/server through two 0.1-second wires.
+"""Relay a locally configured client/server through two 0.1-second wires.
 
-Start the destination server and client separately; close sockets even when the
-simulation is interrupted. This example uses a plain SimPy Environment.
+    client <--> ProxyPacketGenerator --> wire1_downstream --> ProxySink <--> server
+                        ^                                         |
+                        +----------- wire2_upstream <-------------+
+
+The client and the server are real programs, and the packets carry their bytes.
+A client connects to `listen_port` on this machine instead of to the server. What
+it sends crosses a simulated wire before the second proxy passes it on, and the
+replies cross the other wire. So a round trip takes at least 0.2 s more than a
+direct connection.
+
+Start the server first, then this proxy, then the client, each in its own
+terminal. For example, with the TCP echo programs next to this file:
+
+    uv run python examples/real_traffic/tcp_echo_server.py 10000
+    uv run python examples/real_traffic/proxy.py 5000 localhost 10000 tcp
+    uv run python examples/real_traffic/tcp_echo_client.py localhost 5000
+
+All four arguments of the proxy are required. It closes its sockets even when
+the simulation is interrupted, and uses a plain SimPy Environment, which the
+proxies keep in step with the clock on the wall. See docs/proxies.md.
 """
 
 import argparse
@@ -28,8 +45,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     env = simpy.Environment()
 
+    # One wire for each direction.
     wire1_downstream = Wire(env, delay_dist)
     wire2_upstream = Wire(env, delay_dist)
+
+    # The side that faces the client listens for it. `packet_size` is the most
+    # bytes that one TCP read, and so one packet, can hold.
     client = ProxyPacketGenerator(
         env,
         "ProxyPacketGenerator",
@@ -38,6 +59,8 @@ if __name__ == "__main__":
         protocol=str(args.protocol),
         debug=False,
     )
+
+    # The side that faces the server connects to it, once for each client flow.
     server = ProxySink(
         env,
         "ProxySink",
@@ -47,11 +70,13 @@ if __name__ == "__main__":
         debug=False,
     )
 
+    # Requests go from client to server, replies the other way.
     client.out = wire1_downstream
     wire1_downstream.out = server
     server.out = wire2_upstream
     wire2_upstream.out = client
 
+    # Serve for 1000 seconds of simulation time, about as long in real time.
     try:
         env.run(until=1000)
     finally:

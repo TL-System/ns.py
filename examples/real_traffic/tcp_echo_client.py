@@ -1,3 +1,11 @@
+"""A TCP client that sends one message and prints what the server echoes back.
+
+The times are seconds since the connection was made. Point it at proxy.py to see
+the simulated delay, or at tcp_echo_server.py to compare without it:
+
+    uv run python examples/real_traffic/tcp_echo_client.py localhost 5000
+"""
+
 import argparse
 import socket
 import time
@@ -18,6 +26,8 @@ if __name__ == "__main__":
         print(f'Sent "{message}" at time {(time.time() - init_time):.2f}')
         sock.sendall(bytes(message, "utf-8"))
 
+        # TCP is a stream of bytes: the echo may arrive in several pieces, so read
+        # until it is all there.
         amount_received = 0
         amount_expected = len(message)
 
