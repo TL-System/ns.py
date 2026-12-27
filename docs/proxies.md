@@ -65,12 +65,15 @@ emulation, not nanosecond real-time scheduling. Expect a few milliseconds of ext
 delay, and more if the simulation cannot keep up with heavy traffic. Run all proxy
 methods on the simulation thread.
 
-TCP uses `sendall()` and a one-second socket timeout. A TCP send/receive error
-closes that flow, cancels its queued work, and emits a close marker.
-A timed-out `sendall()` can already have written a prefix, so the flow terminates
-rather than replaying bytes. If the server cannot be reached, the proxy issues a
+An application may read slowly, or stop for a while, like a browser with a paused
+video. TCP bytes that it has not taken yet wait in memory, in order, and the other
+flows go on. If the other end closes meanwhile, the flow closes after its last byte.
+There is no limit on these bytes, and nothing tells the sender to slow down.
+
+A TCP send or receive error closes that flow, cancels its queued work, and emits a
+close marker. If the server cannot be reached, the proxy issues a
 Python warning and closes that client's connection. The other flows and later
-clients are not affected. The socket timeout bounds connect/send after address resolution;
+clients are not affected. A one-second timeout bounds connecting after address resolution;
 system hostname resolution itself is outside that bound. For bounded local runs,
 use a numeric loopback destination and an explicitly configured local server.
 
