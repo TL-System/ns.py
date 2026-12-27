@@ -443,9 +443,9 @@ class Network:
         Give equal-length paths between the same hosts, in the order returned
         by `ns.topos.routing.all_shortest_paths`. "permute" (the default)
         visits each path once per round. "random" draws independently for
-        every send. "ecmp" visits each of `entropy_count` values (1 to 65536)
-        once per round. Each switch hashes the value to pick an output, so
-        several values can take the same path.
+        every send. "ecmp" needs an `entropy_count` (1 to 65536) and visits
+        each of that many values once per round. Each switch hashes the value
+        to pick an output, so several values can take the same path.
 
         "feedback" uses the same values, skipping each for `hold` seconds
         after a congestion echo. Once at least `saturated_pct` percent
@@ -486,9 +486,13 @@ class Network:
 
         # Both entropy modes walk the values instead of the paths.
         if mode in ("ecmp", "feedback"):
-            ranks = entropy_paths(paths, self.switches, key, seed, entropy_count)
+            if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
+                raise ValueError("Give an integer entropy_count from 1 to 65536.")
+            path_of = entropy_paths(paths, self.switches, key, seed)
+
             if mode == "feedback":
-                if hold is None or not isfinite(hold) or to_ns(hold) <= 0:
+                hold_ns = to_ns(hold) if hold is not None and isfinite(hold) else 0
+                if hold_ns <= 0:
                     raise ValueError("Give a hold of at least one nanosecond after rounding.")
                 if type(saturated_pct) is not int or not 1 <= saturated_pct <= 100:
                     raise ValueError("Give an integer saturated_pct from 1 to 100.")
@@ -498,12 +502,12 @@ class Network:
                 self._install(flow_id, outputs, first, reply_path)
                 sender = self.hosts[first[0]]
                 sender.spray_feedback[flow_id] = SprayFeedback(
-                    ranks, key, seed, to_ns(hold), saturated_pct
+                    path_of, entropy_count, key, seed, hold_ns, saturated_pct
                 )
                 return
 
-            values = spray_indices(len(ranks), key, "permute", seed)
-            choices = (ranks[value] for value in values)
+            values = spray_indices(entropy_count, key, "permute", seed)
+            choices = (path_of(value) for value in values)
         else:
             if entropy_count is not None:
                 raise ValueError("Only ecmp and feedback spraying use entropy_count.")

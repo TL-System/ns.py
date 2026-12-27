@@ -73,8 +73,9 @@ def observe_spray(
     # to choose the right path, including when several values share a route.
     choices = routes
     if mode in ("ecmp", "feedback"):
-        ranks = routing.entropy_paths(paths, net.switches, key, seed, entropy_count)
-        choices = [routes[index] for index in ranks]
+        assert entropy_count is not None
+        path_of = routing.entropy_paths(paths, net.switches, key, seed)
+        choices = [routes[path_of(value)] for value in range(entropy_count)]
         if mode == "ecmp":
             mode = "permute"
 
