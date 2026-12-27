@@ -313,7 +313,7 @@ forward `upstream_update` and `upstream_store` with the packet.
 ## Marking and link control
 
 Each scheduler accepts `ecn` and either `pfc` or `credit`. With any of these
-options, `SimplePacketSwitch` uses a `FIFOServer` per output with the same
+options, or `telemetry=True` for [HPCC](#hpcc), `SimplePacketSwitch` uses a `FIFOServer` per output with the same
 counters as `FairPacketSwitch`. Otherwise each output is a one-event `Port`.
 A queue rejection takes no buffer slot. Each control message adds one
 arrival event, outside the data queue. A stopped link finishes its current
@@ -435,6 +435,10 @@ has one wakeup, and a due write needs none. New data stops at the exclusive
 `finish_time`. The plain SimPy event `sender.action` signals the last new send
 or the deadline. Outstanding bytes can still recover and drain afterward.
 
+A `TCPPacketGenerator` takes its congestion control as an object: `TCPReno`
+from `ns.flow.cc`, `TCPCubic` from `ns.flow.cubic` or `DCTCP` from
+`ns.flow.dctcp`, one per flow.
+
 Each `TCPSink` tracks one byte stream starting at zero. Every arrival gets
 an immediate 40-byte cumulative ACK. The sink merges overlapping ranges and
 acknowledges the contiguous prefix. `bytes_delivered` measures this prefix.
@@ -461,7 +465,9 @@ billion units per MSS, floors K to integer nanoseconds and retains
 It uses Reno slow start without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
 compare seven Days runs, including loss recovery, with integer equality.
 
-DCTCP sets `ect` on data and retries. A queue can mark `ce`. The sink copies
+DCTCP sets `ect` on data and retries. A queue with an [`ECNRamp`](#ecn) can
+mark `ce`; give it equal thresholds and `pmax=1` for the step that DCTCP
+expects. The sink copies
 that packet's mark to `ece` on its ACK, even for duplicates and out-of-order
 arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
 can cut its window once when an observation window closes. Reno and CUBIC
@@ -771,6 +777,63 @@ timer fires. With `variable_window=True`, the sender scales a positive
 `window` by the current rate divided by the maximum rate, rounding down
 to whole bytes with a minimum of one.
 
+## Topologies and routes
+
+Each of these modules in [`ns/topos`](../ns/topos/) has a `build` function that
+returns a NetworkX graph for [`Network`](../ns/topos/network.py).
+
+| Call | Shape |
+| --- | --- |
+| `fattree.build(k)` | Three layers of `k`-port switches, with `k**3 / 4` hosts. |
+| `leaf_spine.build(leaves, spines, hosts_per_leaf=1)` | Every leaf links to every spine. |
+| `rail.build(gpus, gpus_per_server, nics_per_asw, psws)` | A rail-optimized GPU fabric. |
+| `dragonfly.build(routers_per_group, global_ports_per_router, hosts_per_router=1)` | Fully meshed groups, one link between each pair of groups. |
+| `torus.build(dim, n)` | A ring, grid or cube that wraps around, one host per switch. |
+
+Every node has a `type`, "host" or "switch", and a `layer`. The builders set no
+rate or delay, so `rate` (bits/s) and `delay` (seconds) of `Network` apply to
+every link. Set the `rate` or `delay` attribute of an edge to override them in
+both directions. You can also pass your own graph if each node has a `type` and
+each host has one link.
+
+A path is a list of node names from one host to another.
+[`ns.topos.routing`](../ns/topos/routing.py) finds them:
+
+- `shortest_path(graph, src, dst)` returns one shortest path.
+- `all_shortest_paths(graph, src, dst)` returns all of them, for nodes with
+  integer names.
+- `ecmp(paths, flow_id, seed=0)` picks one of them by a hash of the flow ID.
+- `fat_tree_ecmp(paths, flow_hash)` picks one on a fat tree as Days does, with
+  the hash from `fat_tree_flow_hash`.
+
+Here two spines give two paths between hosts on different leaves, and the
+uplinks are faster than the host links.
+
+```python
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import leaf_spine
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+env = simpy.Environment()
+graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "leaf_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+paths = all_shortest_paths(graph, 4, 6)
+net.route(0, ecmp(paths, 0))
+net.hosts[6].receivers[0] = sink = PacketSink(env)
+ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
+env.run()
+print(paths, sink.packets_received[0])
+# [[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
+```
+
 ## Collective transfers
 
 The [AllReduce example](../examples/allreduce.py) runs a
@@ -854,7 +917,11 @@ seconds in ns.py. For a Days replay, pass its positive `reduce_ns` in seconds.
 
 ## RED, shaping, sources, and real traffic
 
-On every arrival, `REDPort` updates its exponentially weighted average of
+`ConstantSource(host, packet_size, interval)` sends packets of one size at a
+fixed interval through a host. `DistPacketGenerator` draws sizes and intervals
+from functions that you supply.
+
+On every arrival, [`REDPort`](../ns/port/red_port.py) updates its exponentially weighted average of
 resident packets or bytes, including departures at that instant. A capacity
 drop updates the average without consuming a random draw. RED drops at or
 above the maximum threshold and draws independently between thresholds.
@@ -862,7 +929,9 @@ There is no count correction, ECN marking, or continuous idle decay. The
 [RED tests](../tests/port/test_red_port.py) use explicit draws to check
 thresholds and capacity limits.
 
-Token buckets begin full, refill byte credit at `rate_bps / 8`, and cap idle
+The token buckets in [`TokenBucketShaper`](../ns/shaper/token_bucket.py) and
+[`TwoRateTokenBucketShaper`](../ns/shaper/two_rate_token_bucket.py) begin full,
+refill byte credit at their rate in bits/s divided by 8, and cap idle
 credit. Single-rate tokens gate departures unless optional peak serialization
 is enabled, when they gate serialization starts. Completed-packet windows can
 then bunch and require a packetization allowance. Oversized packets wait for
