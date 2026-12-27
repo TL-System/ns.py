@@ -533,6 +533,47 @@ the source and destination `Host` objects and returns a sender and sink.
 RoCE reserves card positions in flow order. TCP opens each connection
 when its message is ready.
 
+## NVLink on a rail fabric
+
+Pass the same graph to `Network` and `NVLink`. Each host's `server` attribute
+identifies its local peers. Here the GPUs reduce and scatter locally, exchange
+blocks over TCP between servers, then gather locally. Omit `nvlink` to route
+every message through the network.
+
+```python
+import simpy
+from ns.collectives import hierarchical_all_reduce
+from ns.collectives.runner import Collective, NVLink
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(4, gpus_per_server=2, nics_per_asw=2, psws=1)
+net = Network(env, graph, rate=8e9, delay=100e-9)
+messages = hierarchical_all_reduce(4, 2000, gpus_per_server=2)
+run = Collective(net, messages, range(4), nvlink=NVLink(graph, 32e9, 25e-9))
+env.run(until=run.done)
+print(run.completion_time)  # 4.06e-06 seconds
+```
+
+Pass the schedule directly so it keeps its collective settings. NVLink adds
+two propagation delays, serialization at the sender and one packet of up to
+`mtu` bytes at the switch (default 1,000). For all-to-all, the default
+`model="port"` multiplies each message size by the sender's local send count.
+For unequal messages, `model="load"` uses the larger of the sender's outgoing
+and receiver's incoming byte totals on that server.
+
+For a local message, `run.started[i]` gives the release time. The sender's
+`acked[i]` fires before `received[i]` by the shortest delay for that directed
+pair minus 1 ns. `done` waits for both ends. As in Days, a ring entirely on one
+server uses one timer per rank. Its messages share the rank's finish time
+and have no individual releases.
+
+For NVLS on one server, use `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)`
+with hosts `[0, 1]`. The head models the NVSwitch. After all contributions
+arrive, it spends `reduce` seconds (default zero) and serializes the stripe
+once for all recipients. Stripes at the same head share its port.
+
 ## RED, shaping, sources, and real traffic
 
 On every arrival, `REDPort` updates its exponentially weighted average of

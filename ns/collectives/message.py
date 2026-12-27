@@ -24,6 +24,13 @@ class Message:
     channel: int = 0
 
 
+class Schedule(list[Message]):
+    """NVLink timing depends on the whole collective, even for identical messages."""
+    all_to_all = False
+    reduce_ns: int | None = None
+    ring: tuple[int, int, int] | None = None  # steps, channels, bytes per channel
+
+
 def rank_order(messages: list[Message]) -> list[Message]:
     """Number stages as in Days, keeping each sender's steps in order."""
     messages.sort(key=lambda m: (not m.reduce, m.channel, m.src))

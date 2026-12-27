@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 
-from .message import Message, check, rank_order, send, split
+from .message import Message, Schedule, check, rank_order, send, split
 
 type Transfer = tuple[int, int, range]  # sender, receiver, byte range
 type Channels = Sequence[Sequence[int]]
@@ -65,7 +65,9 @@ def _rings(
             raise ValueError("each channel needs at least one byte per rank")
         size -= size % (ranks * count)
     parts = split(range(size), ranks * count)
-    messages: list[Message] = []
+    messages = Schedule()
+    width = count if channels is not None else ranks
+    messages.ring = ((ranks - 1) * (scatter + gather), width, size // ranks // width)
     for channel, order in enumerate(orders):
         plan = _Exchanges(messages, ranks, channel)
         blocks = [parts[r * count + channel] for r in order]
@@ -126,7 +128,7 @@ def ring_broadcast(
 def hierarchical_all_reduce(
     ranks: int, size: int, gpus_per_server: int
 ) -> list[Message]:
-    """BlueConnect with consecutive ranks on each server and one ring per GPU index."""
+    """Two-level BlueConnect with Days' corrected gather order (Algorithm 1)."""
     check(ranks, size)
     if gpus_per_server < 1 or ranks % gpus_per_server:
         raise ValueError("gpus_per_server must be positive and divide ranks")
