@@ -29,7 +29,7 @@ says how to check that yourself.
 | Protocol | In ns.py | Read more |
 | --- | --- | --- |
 | Constant rate | `ConstantSource` | [Sources](model_notes.md#red-shaping-sources-and-real-traffic) |
-| Token bucket | `DCQCNSource`, which paces its packets with one | [DCQCN](model_notes.md#dcqcn) |
+| Token bucket | `DCQCNSource` paces its packets with one. To shape any traffic, use `TokenBucketShaper`. | [DCQCN](model_notes.md#dcqcn) |
 | TCP Reno and NewReno | `TCPPacketGenerator` with `TCPReno` | [TCP timing](tcp_timing.md) |
 | TCP CUBIC | `TCPPacketGenerator` with `TCPCubic` | [Congestion control](model_notes.md#congestion-control-and-transport) |
 | DCTCP | `TCPPacketGenerator` with `DCTCP` | [Congestion control](model_notes.md#congestion-control-and-transport) |
@@ -73,7 +73,9 @@ one. Without NVLink, `reduce=` of `nvls_all_reduce` is ignored.
 
 These have no counterpart in Days, so their results cannot be compared with it:
 `VirtualClockServer`, `REDPort`, `TokenBucketShaper`,
-`TwoRateTokenBucketShaper`, `TrTCM`, round-robin spraying with `routing.spray`,
-flow hashing with `routing.ecmp` and the [socket proxies](proxies.md). So is
-[sharing one buffer among several stages](model_notes.md#scheduling-choices)
+`TwoRateTokenBucketShaper`, `TrTCM`, random packet sizes and intervals with
+`DistPacketGenerator`, traces with `TracePacketGenerator`, random loss or delay on
+a `Wire`, `leaf_spine.build`, round-robin spraying with `routing.spray`, flow
+hashing with `routing.ecmp` and the [socket proxies](proxies.md). Only ns.py can
+also [share one buffer among several stages](model_notes.md#scheduling-choices)
 with `zero_downstream_buffer`, which builds a complex element from simple ones.
