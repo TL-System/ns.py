@@ -164,9 +164,11 @@ class _TransmitQueue:
         rank = 0 if packet.is_roce_control else 1
         entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
         heappush(self._waiting, entry)
-        if credit or self._choice is None:
-            if not host._paused or self._open(packet):
-                self.reconsider()
+        if credit:
+            self.reconsider()
+        elif self._choice is None and (not host._paused or self._open(packet)):
+            # This packet alone guarantees there is work for the card.
+            self._schedule(now)
         return self._accepted
 
     def _open(self, packet: Packet) -> bool:
@@ -219,10 +221,15 @@ class _TransmitQueue:
                 self._choice.cancel()
                 self._choice = None
         elif self._choice is None:
-            start = max(to_ns(host.env.now), self._free_ns)
-            self._choice = call_at(
-                host.env, start, self._serve, start, SERVICE, host.origin.draw()
-            )
+            self._schedule(to_ns(host.env.now))
+
+    def _schedule(self, now: int) -> None:
+        """The card can start once the current frame clears the link."""
+        host = self.host
+        start = max(now, self._free_ns)
+        self._choice = call_at(
+            host.env, start, self._serve, start, SERVICE, host.origin.draw()
+        )
 
     def _serve(self, start: int) -> None:
         """Wait for arrivals and timers, then spend credit only on the winner."""
