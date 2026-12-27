@@ -158,6 +158,54 @@ def test_final_ack_cancels_the_pending_retry_tick_and_timeout() -> None:
     assert sender.action.triggered and to_ns(env.now) == 180
 
 
+def test_lost_final_ack_retries_the_short_frame_on_the_original_pacing_clock() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, LINK), Host(env, LINK)
+    a.out = port = FIFOServer(env, LINK, telemetry=True)
+    port.out = b
+    sink = RoCESink(env, host=b, size=20)
+    cc = HPCC(5000, LINK // 4, int_bytes_per_hop=8)
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 1, size=20, path=[0, "s", 1]), host=a, mtu=100,
+        rto=seconds(180), cc=cc, sink=sink,
+    )
+    replies: list[Packet] = []
+
+    def lose_first_ack(packet: Packet) -> None:
+        replies.append(packet)
+        if len(replies) > 1:
+            a.put(packet)
+
+    b.out = Tap(lose_first_ack)
+    env.run()
+    # Timeouts at 180 and 360 preserve the turn at 4 * (100 + 8) ns.
+    # The timer fires again at 540. The duplicate ACK cancels the next turn.
+    assert [to_ns(t) for t in sink.packet_times[0]] == [0, 432]
+    assert [p.hops[0][:3] for p in replies] == [(0, 28, 0), (0, 460, 28)]
+    assert sender.timeouts == 3 and sender.retransmissions == 1
+    assert sender.snd_una == sink.bytes_delivered == 20
+    assert sink.bytes_received[0] == 56 and to_ns(env.now) == 560
+
+
+def test_a_rate_cut_delays_service_when_the_original_tick_fires() -> None:
+    env = simpy.Environment()
+    a = Host(env, LINK)
+    a.out = sink = PacketSink(env)
+    cc = HPCC(400, LINK // 2, ai_bytes=10)
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 1, size=200), host=a, mtu=100, rto=0, cc=cc,
+    )
+    call_at(env, 110, sender.put, reply(0, 10, 0, 10000))
+    call_at(env, 150, sender.put, reply(100, 60, 100, 10000))
+    while env.peek() <= seconds(150):
+        env.step()
+    assert sender.rate == 1_080_000_000 and env.peek() == seconds(200)
+    env.step()
+    assert env.peek() == seconds(600)  # Still more than a base RTT to go.
+    env.run()
+    assert [to_ns(t) for t in sink.packet_times[0]] == [0, 741]
+
+
 def test_unstamped_data_is_a_wiring_error() -> None:
     env = simpy.Environment()
     a, b = Host(env, LINK), Host(env, LINK)
