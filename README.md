@@ -142,7 +142,7 @@ The network components that have already been implemented include:
 
 * `two_rate_token_bucket.py`: this example creates a two-rate three-color traffic shaper. It showcases `DistPacketGenerator`, `PacketSink`, and `TwoRateTokenBucketShaper`.
 
-* `static_priority.py`: this example shows how to use two Static Priority (SP) schedulers to construct a more complex two-layer scheduler, turning on `zero_downstream_buffer` for the upstream scheduler and `zero_buffer` for the downstream one. It showcases `DistPacketGenerator`, `PacketSink`, and `SPServer`.
+* `static_priority.py`: this example shows how a Static Priority (SP) scheduler serves the more important of two flows first when their link is overloaded. It showcases `DistPacketGenerator`, `PacketSink`, and `SPServer`.
 
 * `wfq.py`: this example shows how to use the Weighted Fair Queueing (WFQ) scheduler, and how to use a server monitor to record performance statistics with a finer granularity using a sampling distribution. It showcases `DistPacketGenerator`, `PacketSink`, `Splitter`, `WFQServer`, and `ServerMonitor`.
 
@@ -213,7 +213,7 @@ python examples/real_traffic/proxy.py 5000 localhost 10000 udp
 Finally, run the UDP echo client:
 
 ```shell
-python examples/real_traffic/udp_echo_client.py localhost 5000 Hello World
+python examples/real_traffic/udp_echo_client.py localhost 5000
 ```
 
 ### Testing the emulation mode with a simple HTTPS server
@@ -232,7 +232,7 @@ python examples/real_traffic/https_server.py 4443 server_cert.pem
 Now you can run the `ns.py` proxy with the HTTPS server as its destination:
 
 ```shell
-python examples/real_traffic/proxy.py 5000 localhost 4443
+python examples/real_traffic/proxy.py 5000 localhost 4443 tcp
 ```
 
 Finally, run a `curl` HTTPS client to connect to the HTTP server:
