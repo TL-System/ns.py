@@ -505,6 +505,34 @@ timer fires. With `variable_window=True`, the sender scales a positive
 `window` by the current rate divided by the maximum rate, rounding down
 to whole bytes with a minimum of one.
 
+## Collective transfers
+
+The [AllReduce example](../examples/allreduce.py) runs a
+[message schedule](../ns/collectives/) with
+[`Collective(net, messages, hosts)`](../ns/collectives/runner.py). List the
+network's host labels in rank order. Each message takes a shortest path and
+its replies follow the reverse path. Use distinct ranges of flow IDs for
+successive or concurrent calls. Each ID is `first_flow + message.id`, with
+`first_flow=0` by default. For a Days replay, create the collectives in
+flow order so each host reserves packet IDs in the same order.
+
+As in Days, a rank waits for the final ACK of each send in `message.after`
+and the last in-order byte of each incoming message in that list. It can
+then start immediately, even if other ranks are still busy. Yield
+`run.received[i]` or `run.acked[i]` for either time in seconds. After
+`env.run(until=run.done)`, `run.completion_time` gives the time of the last
+ACK. A second collective that starts at `done` therefore waits for all
+ranks. Use a SimPy timeout between calls for computation. To reproduce a
+Days start marker, `compute=1e-9` gives each rank a one-nanosecond timer
+with its own packet ID.
+
+The default is TCP Reno with a 1,000-byte MSS and a two-segment initial
+window. Pass `tcp=pair` or `roce=pair` to choose the endpoints. The
+[factory](../tests/collectives/test_runner.py) takes a routed `Flow` and
+the source and destination `Host` objects and returns a sender and sink.
+RoCE reserves card positions in flow order. TCP opens each connection
+when its message is ready.
+
 ## RED, shaping, sources, and real traffic
 
 On every arrival, `REDPort` updates its exponentially weighted average of
