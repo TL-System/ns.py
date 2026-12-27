@@ -380,8 +380,10 @@ class Port(PortStats):
 
         # Only a dedicated fixed wire can book ahead (see ns.port.wire).
         # A downstream stage sharing this buffer needs the release callback.
+        # Packets that will enter the wire with their own event must go first.
         if (
             self._retained is None
+            and (not queue or queue[-1][2] is _BOOKED)
             and type(out) is Wire
             and out.origin is self.origin
             and out.fixed_ns

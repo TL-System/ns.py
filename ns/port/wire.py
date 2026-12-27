@@ -22,6 +22,11 @@ from ns.packet.packet import Packet
 from ns.scheduler.credit import refuse_loss
 from ns.utils.schedule import Origin, call_at, processed, seconds, to_ns
 
+_ONE_SENDER = (
+    "A wire that books ahead has one sender. To share the wire, "
+    "set wire.delay_dist = lambda: delay before the run."
+)
+
 
 class Transmissions(deque[tuple[int, Packet]]):
     """FIFO of (delivery nanosecond, packet) pairs for ports and wires.
@@ -174,10 +179,7 @@ class Wire:
         # to determine the FIFO order. The booked sender has no such event.
         now = to_ns(self.env.now)
         if self._carried_ns is not None and now <= self._carried_ns:
-            raise ValueError(
-                "A wire that books ahead has one sender. To share the wire, "
-                "set wire.delay_dist = lambda: delay before the run."
-            )
+            raise ValueError(_ONE_SENDER)
 
         # Count the packet before the loss test, which may read the counter.
         self._received += 1
@@ -202,6 +204,10 @@ class Wire:
 
     def carry(self, packet: Packet, start_ns: int) -> None:
         """Book ahead on a fixed wire. Nothing needs to be drawn or tested."""
+        # One sender books its packets in the order in which it sends them.
+        if self._carried_ns is not None and start_ns < self._carried_ns:
+            raise ValueError(_ONE_SENDER)
+
         self._received += 1
         packet.current_time = seconds(start_ns)
         self._carried_ns = start_ns
