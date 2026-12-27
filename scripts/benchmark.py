@@ -2,7 +2,7 @@
 
 Count events in a separate run so instrumentation doesn't affect wall times.
 Packets are delivered data packets. Hops count link traversals in both
-directions, including TCP ACKs. The port and wire form one link in the chain.
+directions, including TCP ACKs. The chain uses one port with propagation delay.
 """
 
 from collections.abc import Callable
@@ -17,7 +17,6 @@ from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
-from ns.port.wire import Wire
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.fattree import build
 from ns.topos.utils import generate_fib, generate_flows
@@ -33,11 +32,10 @@ class CountingEnvironment(simpy.Environment):
 
 def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]]:
     source = DistPacketGenerator(env, "g", lambda: 1e-4, lambda: 1000, finish=finish)
-    port = Port(env, 1e8, qlimit=100)
-    wire = Wire(env, 1e-3, origin=port.origin)
+    port = Port(env, 1e8, qlimit=100, delay=1e-3)
     sink = PacketSink(env)
-    source.out, port.out, wire.out = port, wire, sink
-    return lambda: (sink.packets_received[0], wire.packets_rec)
+    source.out, port.out = port, sink
+    return lambda: (sink.packets_received[0], port.packets_received - port.packets_dropped)
 
 
 def fattree(
