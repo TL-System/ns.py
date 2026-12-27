@@ -31,6 +31,10 @@ FIFO before the first packet. The delay is in seconds and defaults to zero.
 With a delay, the port accounts for finished transmissions on admission
 and when you read its counters or `store`. At the exact end of serialization
 the packet has left service, even if the simulation stops at that instant.
+A script that reads `packet_count` at exactly that nanosecond can therefore
+see one packet fewer than with a separate `Wire`. Drops are the same.
+An output with a scheduler (`FairPacketSwitch`, or a switch with `ecn`, `pfc`
+or `credit`) takes no delay and needs a `Wire`.
 Packets in flight only occupy the buffer with `zero_downstream_buffer=True`,
 in which case `store.items` includes them until downstream release.
 
