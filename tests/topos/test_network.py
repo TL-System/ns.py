@@ -57,12 +57,14 @@ def test_link_settings_apply_in_both_directions() -> None:
     assert net.switches["s"].demux.packets_received == 2
 
 
+@pytest.mark.parametrize("server", ["FIFO", "SP", "DRR", "WRR", "WFQ", "VirtualClock"])
 @pytest.mark.parametrize("variable", [[], [("s", "b")], [("a", "s")], [("a", "s"), ("s", "b")]])
-def test_only_a_callable_delay_needs_an_extra_event_on_a_plain_link(
+def test_only_a_callable_delay_needs_an_extra_event_on_a_dedicated_link(
+    server: str,
     variable: list[tuple[str, str]],
 ) -> None:
     env = CountingEnvironment()
-    net = Network(env, line(), rate=8e9, delay=seconds(4))
+    net = Network(env, line(), rate=8e9, delay=seconds(4), server=server, weights=[1])
     ends = {("a", "s"): net.switches["s"], ("s", "b"): net.hosts["b"]}
     assert type(net.wires) is dict and net.wires.keys() == net.ports.keys()
     for link in variable:
@@ -76,7 +78,9 @@ def test_only_a_callable_delay_needs_an_extra_event_on_a_plain_link(
     env.run()
     # At 8 and 4 Gbit/s serialization takes 1 and 2 ns per byte.
     assert sink.arrivals[0] == [seconds(10 + 4 + 20 * i + 7) for i in (1, 2, 3)]
-    assert env.steps == 10 + 3 * len(variable)
+    # Each scheduled output also makes one choice per packet.
+    choices = 0 if server == "FIFO" else 3
+    assert env.steps == 10 + choices + 3 * len(variable)
     for link, node in ends.items():
         wire = net.wires[link]
         assert net.ports[link].out is wire and wire.out is node
@@ -84,18 +88,20 @@ def test_only_a_callable_delay_needs_an_extra_event_on_a_plain_link(
 
 
 @pytest.mark.parametrize("delay", [0, 0.4e-9])
-def test_zero_delay_keeps_a_wire_and_its_entry_event(delay: float) -> None:
+@pytest.mark.parametrize("server", ["FIFO", "DRR"])
+def test_zero_delay_keeps_a_wire_and_its_entry_event(delay: float, server: str) -> None:
     env = CountingEnvironment()
     graph = line()
     graph["s"]["b"]["delay"] = delay
-    net = Network(env, graph, rate=8e9, delay=delay)
+    net = Network(env, graph, rate=8e9, delay=delay, server=server, weights=[1])
     net.route(0, ["a", "s", "b"])
     net.hosts["b"].receivers[0] = sink = PacketSink(env)
     net.hosts["a"].tx.put(Packet(0, 10, 0))
     env.run()
     assert len(net.wires) == 4 and all(not w.fixed_ns for w in net.wires.values())
     assert sink.arrivals[0] == [seconds(30)]
-    assert env.steps == 6  # One choice, two transmissions, two wires and the end of the run.
+    # One or two choices, two transmissions, two wires and the end of the run.
+    assert env.steps == (6 if server == "FIFO" else 7)
 
 
 def test_a_network_wire_can_be_shared_with_a_callable_delay() -> None:

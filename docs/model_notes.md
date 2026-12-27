@@ -24,10 +24,10 @@ instructions](../tests/reference/README.md) describe regeneration.
 A FIFO `Port` reads its rate and `out` when it admits a packet. Changing
 either affects only later admissions. Service starts when both packet and
 link are ready. Rate zero skips serialization and forwards inside `put()`.
-A `Host` reads `out` when its card chooses a packet to send.
+A `Host` or scheduler reads `out` when it chooses a packet to send.
 
 Connect `port.out = wire = Wire(env, 5e-6, origin=port.origin)` for 5 µs of
-propagation and set `wire.out` to the next element. A port or host can
+propagation and set `wire.out` to the next element. The sender can
 book the far end of its own fixed wire in one event. At the exact end of
 serialization a booked packet has left service, even if the simulation
 stops at that instant. An ordinary departure stays resident until its event
@@ -92,17 +92,18 @@ entries including losses and `wire.store.items` lists the packets in flight.
 A sender that books ahead sets `packet.current_time` to the future entry
 time immediately. Read `wire.store` afresh for a snapshot at the current time.
 
-A wire that books ahead has one sender. An ordinary `put` before or at
-the last booked entry raises `ValueError`. To share a network wire, set
-`wire.delay_dist = lambda: delay` before the run. A wire you build with
-its own origin already keeps both senders' entry events.
+A wire that books ahead has one sender. A second one gets a `ValueError`
+when its packet enters before or together with the last booked one. To share a
+network wire, set `wire.delay_dist = lambda: delay` before the run. A wire you
+build with its own origin already keeps both senders' entry events.
 
 To observe departures, insert a [tap](exact.md#record-a-link-without-days)
 before the wire. Booking ahead bypasses `wire.put`, so replacing that
 method can miss packets. While a booked packet has yet to enter the wire,
 changing `delay_dist`, `loss_dist` or `debug` raises `ValueError`. For loss
 that varies during a run, install a function before the run and vary its
-answer with time.
+answer with time. After removing a tap or loss function, a sender finishes
+its ordinary departures before booking ahead again.
 
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with random loss or delay can now differ.
@@ -275,12 +276,21 @@ refuses spraying with Go-back-N, HPCC or Swift. ns.py does not check this.
 
 ## Scheduling choices
 
-All six schedulers [share a service loop](../ns/scheduler/base.py). Each
-admitted packet has two events. The scheduler chooses after arrivals and timers at
-that instant, then delivers the packet after serialization, rounded up to
-whole nanoseconds. Delivery is an arrival at the next component. Service is
-nonpreemptive and an idle scheduler has no pending event. An optional
-`origin` orders simultaneous events within a phase.
+All six schedulers [share a service loop](../ns/scheduler/base.py). A scheduler
+chooses after arrivals and timers at that instant, then sends the packet.
+The transmission time is rounded up to whole nanoseconds. At its end the packet
+enters the next component. Service is nonpreemptive: once it begins, the packet
+keeps its turn. An idle scheduler has no pending event. It reads `out` at the
+choice, so rewiring affects packets still waiting. An optional `origin` orders
+simultaneous events within a phase.
+
+With a dedicated fixed wire, a packet takes two events: the choice and the
+arrival at the far end. The next choice can run as soon as the transmission
+ends. At that instant the read-only properties `current_packet` and
+`current_class` and the method `packet_in_service()` already exclude the
+finished packet. In all other cases the departure is a third event. A shared
+buffer needs it to release its place on time, and a link with credits to count
+the credits when it becomes free.
 
 By default each flow has its own class. A `flow_classes` function assigns
 the class at admission without changing the packet's routing ID. For Days'
@@ -335,7 +345,8 @@ still returns a get event. The [composition tests](../tests/scheduler/test_compo
 show how to connect pairs of disciplines.
 
 [FairPacketSwitch](../ns/switch/fair.py) uses one scheduler
-per output. The scheduler counts residents from admission through delivery.
+per output. The buffer counts residents from admission through the last
+stage's transmission.
 Connect `ports[i].out` and use `ServerMonitor` on `ports[i]` for per-class
 waiting counts. The `PortStats` at `egress_ports[i]` exposes resident counts
 and drops without keeping a second copy of the queue.
@@ -344,8 +355,9 @@ with its default settings. For example, with one packet waiting and one in
 service, the monitors report one waiting and two resident packets.
 
 A switch output can be extended in the same way, and `buffer_size` then covers
-all its stages. To add a scheduler before the one in the switch, give it both
-flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs
+all its stages. Insert or remove an earlier stage while the buffer is empty
+and the scheduler is idle. To add a scheduler before the one in the switch,
+give it both flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs
 an output with a scheduler, as in `FairPacketSwitch`. To add one
 after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives.
 Give the new stage `zero_buffer=True`, set `stage.out = ports[i].out`, then
