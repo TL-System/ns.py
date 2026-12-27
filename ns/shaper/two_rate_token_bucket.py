@@ -77,7 +77,7 @@ class TwoRateTokenBucketShaper:
         with a unified buffer. A packet then keeps its place in the buffer of the
         element before this one until it is released. Defaults to False.
     zero_downstream_buffer: bool
-        Does this server's downstream element has a zero-length buffer? If so, packets
+        Does this server's downstream element have a zero-length buffer? If so, packets
         may queue up in this element's own buffer rather than be forwarded to the
         next-hop element: a sent packet keeps its place here until the downstream
         element releases it. Defaults to False.
