@@ -26,6 +26,7 @@ from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_selective import SelectiveRoCE, SelectiveRoCESink
 from ns.packet.roce_sink import RoCESink
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
@@ -71,7 +72,7 @@ class DCQCNKey:
 
 
 class RoCE(NamedTuple):
-    """Go-back-N settings, in Days' RoceTrafficKey order."""
+    """Days' RoceTrafficKey order. A zero reorder window sorts Go-back-N first."""
 
     feedback_priority: int
     retransmit_timeout_ns: int
@@ -81,6 +82,8 @@ class RoCE(NamedTuple):
     ack_size_bytes: int = 64
     window_bytes: int = 0
     variable_window: bool = False
+    reorder_packets: int = 0
+    retry_limit: int = 0
 
 
 class Flow(NamedTuple):
@@ -170,10 +173,22 @@ def roce_key(traffic: Table, priority: int) -> RoCE:
         raise ValueError("DCQCN requires a [flow.traffic.dcqcn] table.")
     if control == "none" and "dcqcn" in traffic:
         raise ValueError("Fixed-rate RoCE takes no DCQCN table.")
-    if options.pop("recovery", "go_back_n") != "go_back_n":
-        raise ValueError('Only RoCE recovery = "go_back_n" is supported.')
-    if {"reorder_packets", "retry_limit"} & options.keys():
-        raise ValueError("reorder_packets and retry_limit require selective recovery.")
+    recovery = options.pop("recovery", "go_back_n")
+    if recovery == "selective":
+        for name in ("retransmit_timeout_ns", "reorder_packets", "retry_limit"):
+            if type(options.get(name)) is not int or options[name] <= 0:
+                raise ValueError(f"Selective recovery needs a positive integer {name}.")
+        if options.get("ack_every_packets", 1) != 1:
+            raise ValueError("Selective recovery requires ack_every_packets = 1.")
+        if not options.get("duplicate_ack", True):
+            raise ValueError("Selective recovery requires duplicate_ack = true.")
+        if options.get("ack_size_bytes", 64) < 32:
+            raise ValueError("Selective recovery requires ack_size_bytes >= 32.")
+    elif recovery == "go_back_n":
+        if {"reorder_packets", "retry_limit"} & options.keys():
+            raise ValueError("reorder_packets and retry_limit need selective recovery.")
+    else:
+        raise ValueError('Choose RoCE recovery = "go_back_n" or "selective".')
     feedback = options.pop("feedback_priority", priority)
     if not 0 <= feedback <= 7:
         raise ValueError("feedback_priority must be between 0 and 7.")
@@ -424,19 +439,34 @@ def simulate(scenario: Table, output: Path) -> Counts:
             control = flow.dcqcn
             if flow.roce is not None:
                 pair = flow.roce
-                receiver = RoCESink(
-                    env, host=destination, size=limit,
-                    ack_every_packets=pair.ack_every_packets,
-                    nack_interval=seconds(pair.nack_interval_ns),
-                    duplicate_ack=pair.duplicate_ack, ack_size=pair.ack_size_bytes,
-                    rec_arrivals=False, rec_waits=False,
-                )
-                roce = RoCEPacketGenerator(
-                    env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
-                    rto=seconds(pair.retransmit_timeout_ns), window=pair.window_bytes,
-                    priority=flow.priority, variable_window=pair.variable_window,
-                    cc=control.cc if control else None,
-                )
+                rto = seconds(pair.retransmit_timeout_ns)
+                if pair.reorder_packets:
+                    receiver = SelectiveRoCESink(
+                        env, host=destination, size=limit, mtu=flow.packet_size,
+                        reorder_packets=pair.reorder_packets,
+                        ack_size=pair.ack_size_bytes,
+                        rec_arrivals=False, rec_waits=False,
+                    )
+                    roce = SelectiveRoCE(
+                        env, stream, host=sender, sink=receiver, rto=rto,
+                        retry_limit=pair.retry_limit, window=pair.window_bytes,
+                        priority=flow.priority, variable_window=pair.variable_window,
+                        cc=control.cc if control else None,
+                    )
+                else:
+                    receiver = RoCESink(
+                        env, host=destination, size=limit,
+                        ack_every_packets=pair.ack_every_packets,
+                        nack_interval=seconds(pair.nack_interval_ns),
+                        duplicate_ack=pair.duplicate_ack, ack_size=pair.ack_size_bytes,
+                        rec_arrivals=False, rec_waits=False,
+                    )
+                    roce = RoCEPacketGenerator(
+                        env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
+                        rto=rto, window=pair.window_bytes, priority=flow.priority,
+                        variable_window=pair.variable_window,
+                        cc=control.cc if control else None,
+                    )
                 roce.on_frame = rec.source(route=route).put
                 receiver.out = rec.source(destination.tx, route=reverse)
                 continue
