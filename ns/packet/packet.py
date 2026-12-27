@@ -52,6 +52,9 @@ class Packet:
     # keep the default. RoCE data, replies and CNPs set their own.
     kind: str = "data"
 
+    # A sprayed packet carries the first switch's choice to every later switch.
+    spray_index: int | None = None
+
     # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
     # about its output queue into the packet. Switches append to HPCC data. Its
     # reply carries the same immutable stamps.

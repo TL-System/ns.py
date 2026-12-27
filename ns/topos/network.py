@@ -3,8 +3,8 @@
 A NetworkX graph only says who is connected to whom. `Network` turns it into
 running objects: a `Host` or a packet switch for every node, and for both
 directions of every edge a sending port and the link behind it. A script then
-tells the network which way each flow goes (`route`), attaches its traffic
-sources and sinks to the hosts, and runs the SimPy environment.
+tells the network which way each flow goes (`route` or `spray`), attaches
+traffic sources and sinks to the hosts, and runs the SimPy environment.
 
 A flow is a stream of packets with the same `flow_id`. A packet travels as
 follows, where each arrow is `out.put(packet)`:
@@ -15,7 +15,8 @@ The demux (demultiplexer) of a switch looks the flow up in the switch's
 forwarding table and picks the output port.
 """
 
-from collections.abc import Hashable, Sequence
+from collections import defaultdict
+from collections.abc import Hashable, Mapping, Sequence
 from itertools import pairwise
 from math import isfinite
 from typing import Any, cast
@@ -23,6 +24,7 @@ from typing import Any, cast
 import networkx as nx
 import simpy
 
+from ns.demux.fib_demux import SprayPorts
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.port.port import Port
@@ -33,6 +35,7 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
+from ns.topos.routing import spray_indices
 from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
@@ -156,9 +159,10 @@ class Network:
 
     Traffic
     -------
-    Call `route(flow_id, path)` for every flow. Replies retrace the path unless
-    you supply a separate `reply_path`. Send via `hosts[src].tx` (make it the
-    `out` of a source) and register receivers on the destination, as
+    Call `route(flow_id, path)` for a fixed path or `spray(flow_id, paths)` to
+    spread packets over several paths. Replies have one fixed path in either
+    case. Send via `hosts[src].tx` (make it the `out` of a source) and
+    register receivers on the destination, as
     `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints `host=hosts[node]`.
 
     Measuring
@@ -470,11 +474,75 @@ class Network:
         before creating an HPCC sender, which needs the number of switches.
         """
 
-        # Check both paths before changing either table. On an undirected graph
-        # the reverse of a valid path is always valid too.
+        # Skip the first link, since a host has only one way out.
+        self._check_path(path)
+        outputs = {u: self.port_numbers[u, v] for u, v in pairwise(path[1:])}
+        self._install(flow_id, outputs, path, reply_path)
+
+    def spray(
+        self,
+        flow_id: Hashable,
+        paths: Sequence[Sequence[Hashable]],
+        *,
+        mode: str = "permute",
+        seed: int = 0,
+        flow_key: int | None = None,
+        reply_path: Sequence[Hashable] | None = None,
+    ) -> None:
+        """Choose a path for every data packet, including each retransmission.
+
+        Give equal-length paths between the same hosts, in the order returned
+        by `ns.topos.routing.all_shortest_paths`. "permute" (the default)
+        visits each path once per round. "random" draws independently for
+        every send. The seed (default 0) and a numeric flow key make both
+        choices repeatable. The key defaults to an integer flow ID. For a
+        Days replay pass its `spray_flow_key`.
+
+        Replies retrace the first path unless you give a fixed `reply_path`.
+        Paths can have different delays. Reordering can cause duplicate TCP
+        ACKs and Go-back-N RoCE treats it as loss. Use selective recovery for
+        RoCE. Days excludes Go-back-N, HPCC and Swift from spraying.
+        """
+        key = flow_id if flow_key is None else flow_key
+        if not isinstance(key, int):
+            raise ValueError("Give an integer flow_key for spraying.")
+        choices = spray_indices(len(paths), key, mode, seed)
+
+        # A bad path must leave every switch untouched, so collect the outputs
+        # locally first. A switch may be on just a few of the paths.
+        first = paths[0]
+        outputs: defaultdict[Hashable, SprayPorts] = defaultdict(SprayPorts)
+        for index, path in enumerate(paths):
+            self._check_path(path)
+            if path[0] != first[0] or path[-1] != first[-1]:
+                raise ValueError("All paths must start and end at the same pair of hosts.")
+            if len(path) != len(first):
+                raise ValueError("Give paths with the same number of links.")
+
+            for u, v in pairwise(path[1:]):
+                outputs[u].ports[index] = self.port_numbers[u, v]
+
+        # Days counts sends when the host queues them. Its single link keeps
+        # each flow's data in order, even when other flows interleave, a pause
+        # holds the flow or the card waits for credits. The first switch sees
+        # the same sequence, before any output can drop a packet.
+        if outputs:
+            outputs[first[1]].choices = choices
+
+        self._install(flow_id, outputs, first, reply_path)
+
+    def _install(
+        self,
+        flow_id: Hashable,
+        outputs: Mapping[Hashable, int | SprayPorts],
+        path: Sequence[Hashable],
+        reply_path: Sequence[Hashable] | None,
+    ) -> None:
+        """Check the return path before writing either forwarding table."""
         if flow_id in self._routed:
             raise ValueError(f"Flow {flow_id!r} is already routed.")
-        self._check_path(path)
+
+        # On an undirected graph the reverse of a valid path is always valid.
         if reply_path is None:
             reply_path = path[::-1]
         else:
@@ -482,11 +550,10 @@ class Network:
             if reply_path[0] != path[-1] or reply_path[-1] != path[0]:
                 raise ValueError(f"The reply path must go from {path[-1]!r} back to {path[0]!r}.")
 
-        # Skip the first link of each path, since a host has only one way out.
         # A switch visited in just one direction needs only that table entry.
-        for u, v in pairwise(path[1:]):
-            fib = cast(dict[Hashable, int], self.switches[u].demux.fib)
-            fib[flow_id] = self.port_numbers[u, v]
+        for u, output in outputs.items():
+            fib = cast(dict[Hashable, int | SprayPorts], self.switches[u].demux.fib)
+            fib[flow_id] = output
 
         for u, v in pairwise(reply_path[1:]):
             self.switches[u].demux.feedback[flow_id] = self.port_numbers[u, v]

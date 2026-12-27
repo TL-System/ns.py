@@ -3,7 +3,7 @@
 import pytest
 import simpy
 
-from ns.demux.fib_demux import FIBDemux
+from ns.demux.fib_demux import FIBDemux, SprayPorts
 from ns.demux.flow_demux import FlowDemux
 from ns.demux.random_demux import RandomDemux
 from ns.packet.packet import Packet
@@ -74,6 +74,21 @@ def test_fib_terminal_delivery_precedes_route_and_preserves_mapping():
     empty["data"] = endpoint
     demux.put(packet)
     assert endpoint.packets == [packet, packet]
+
+
+def test_spray_follows_the_packet_at_a_later_switch() -> None:
+    output, fallback = Capture(), Capture()
+    demux = FIBDemux({7: SprayPorts({2: 0})}, [output], default=fallback)
+
+    # Only path 2 visits this switch. A packet without a path, or on a
+    # different path, must take the usual fallback for a missing route.
+    packets = [Packet(0, 100, i, flow_id=7) for i in range(3)]
+    packets[1].spray_index = 1
+    packets[2].spray_index = 2
+    for packet in packets:
+        demux.put(packet)
+    assert output.packets == [packets[2]]
+    assert fallback.packets == packets[:2]
 
 
 def test_fib_does_not_retry_a_downstream_exception_through_default():
