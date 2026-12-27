@@ -7,14 +7,14 @@ the best wall-clock time of three runs:
 
     uv run --locked python scripts/benchmark.py
 
-The workloads are "chain" (source, port, sink), and three on a k=4 fat tree:
+The workloads are "chain" (source, port, wire, sink), and three on a k=4 fat tree:
 "udp" (constant sources, FIFO switches), "drr" (the same with DRR switches) and
 "tcp" (TCP CUBIC flows). "Seeded" means that the random choices are the same in
 every run.
 
 Count events in a separate run so instrumentation doesn't affect wall times.
 Packets are delivered data packets. Hops count link traversals in both
-directions, including TCP ACKs. The chain uses one port with propagation delay.
+directions, including TCP ACKs. The chain connects a port to a wire.
 """
 
 import random
@@ -30,6 +30,7 @@ from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
+from ns.scheduler.ecn import ECNRamp
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.fattree import build
 from ns.topos.utils import generate_fib, generate_flows
@@ -47,7 +48,7 @@ class CountingEnvironment(simpy.Environment):
 
 
 def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]]:
-    """Build source, port and sink, with traffic until `finish` seconds.
+    """Build source, port, wire and sink, with traffic until `finish` seconds.
 
     Returns a function that reads (packets delivered, hops) after the run.
     """
@@ -65,11 +66,14 @@ def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]
     )
 
 
-def fattree(env: simpy.Environment, kind: str, finish: float) -> Callable[[], tuple[int, int]]:
-    """Build a k=4 fat tree with ten flows of `kind` "udp", "drr" or "tcp".
+def fattree(
+    env: simpy.Environment, kind: str, finish: float, *, delay: float = 0, separate: bool = False
+) -> Callable[[], tuple[int, int]]:
+    """Build a k=4 fat tree with ten flows of kind udp, drr, wfq, ecn or tcp.
 
-    The tree is wired by hand, not by `Network`, and its links have no
-    propagation delay. Returns a function like `chain` does.
+    A positive `delay` adds a wire to each link. Use `separate=True` with
+    the same delay to give each wire entry its own event. By default these
+    hand-wired switches connect directly. Returns a function like `chain` does.
     """
 
     # Ten flows between random hosts, each on one of its shortest paths.
@@ -102,19 +106,20 @@ def fattree(env: simpy.Environment, kind: str, finish: float) -> Callable[[], tu
             flow.pkt_sink = PacketSink(env)
 
     # Forwarding tables for all flows, then a four-port switch on every node,
-    # hosts included (a host uses only one of its ports). DRR gives every flow
+    # hosts included (a host uses only one of its ports). DRR and WFQ give every flow
     # the same weight. The TCP workload runs on 100 Mbit/s links, the others on
     # 1 Gbit/s links.
     generate_fib(tree, flows, tcp=tcp)
     for n in tree:
         node = tree.nodes[n]
-        if kind == "drr":
+        if kind in ("drr", "wfq"):
             node["device"] = FairPacketSwitch(
-                env, 4, 1e9, 1000, dict.fromkeys(flows, 1), "DRR", element_id=str(n)
+                env, 4, 1e9, 1000, dict.fromkeys(flows, 1), kind.upper(), element_id=str(n)
             )
         else:
+            ecn = ECNRamp(2048, 8192, 1, 1_000_000) if kind == "ecn" else None
             node["device"] = SimplePacketSwitch(
-                env, 4, 1e8 if tcp else 1e9, 1000, element_id=str(n)
+                env, 4, 1e8 if tcp else 1e9, 1000, element_id=str(n), ecn=ecn
             )
         node["device"].demux.fib = node["flow_to_port"]
 
@@ -122,7 +127,15 @@ def fattree(env: simpy.Environment, kind: str, finish: float) -> Callable[[], tu
     for n in tree:
         node = tree.nodes[n]
         for port, neighbor in node["port_to_nexthop"].items():
-            node["device"].ports[port].out = tree.nodes[neighbor]["device"]
+            sender = node["device"].ports[port]
+            receiver = tree.nodes[neighbor]["device"]
+            if delay:
+                sender.out = wire = Wire(
+                    env, (lambda: delay) if separate else delay, origin=sender.origin
+                )
+                wire.out = receiver
+            else:
+                sender.out = receiver
 
     # Attach the ends of each flow to the switches of its two hosts. ACKs of a
     # TCP flow return under its flow ID plus 10000.

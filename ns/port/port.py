@@ -107,16 +107,15 @@ class PortStats(Occupancy):
         if self.out is self._scheduler:
             return self.out.put(packet)
 
-        # Another stage comes first, so the counting must happen here. Stop the
-        # scheduler from counting the same packets a second time.
-        self._scheduler.resident = None
-
+        # With an earlier stage, test capacity here.
         if not self.accepts(packet, to_ns(self.env.now)):
             # A link with credits must not lose packets: this raises for one.
             refuse_loss(packet)
             return None
 
-        # Take up a place in the buffer and keep hold of the packet.
+        # The stage can release this place before the scheduler sees the
+        # packet. Stop the scheduler from counting it a second time.
+        self._scheduler.resident = None
         self.admit(packet.size)
         assert self._retained is not None
         self._retained.put(packet)

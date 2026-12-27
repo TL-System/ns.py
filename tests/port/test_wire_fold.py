@@ -11,7 +11,6 @@ from ns.port.monitor import PortMonitor
 from ns.port.port import Port
 from ns.port.red_port import REDPort
 from ns.port.wire import Wire
-from ns.scheduler.base import Scheduler
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
 from ns.switch.fair import FairPacketSwitch
@@ -484,18 +483,3 @@ def test_random_networks_match_fixed_draws(
             assert observed == pytest.approx(sizes, rel=0, abs=1e-12), seed
         else:
             assert observed == sizes, seed
-
-
-@pytest.mark.parametrize("server", ["DRR", "FIFO with credits"])
-def test_a_scheduled_output_refuses_a_delay(server: str) -> None:
-    env = simpy.Environment()
-    switch = (
-        FairPacketSwitch(env, 1, 8e9, 4, [1], "DRR")
-        if server == "DRR"
-        else SimplePacketSwitch(env, 1, 8e9, 4, credit=[None])
-    )
-    port = switch.ports[0]
-    assert isinstance(port, Scheduler)
-    assert port.delay == 0
-    with pytest.raises(ValueError, match="Connect its out to a Wire"):
-        port.delay = 5e-6

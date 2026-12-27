@@ -1,43 +1,27 @@
 """Nonpreemptive service shared by the packet schedulers.
 
-A scheduler is the sending side of a link with several waiting lines, one per
-class of packets. Whenever the link is free, a rule (the discipline) says which
-waiting packet goes next. "Nonpreemptive" means that a packet being sent is
-never interrupted, however urgent the next arrival is.
+A scheduler serves a link with one waiting line per class. A subclass says how
+packets join the lines (`_enqueue`) and which goes next (`_dequeue`). Service
+is nonpreemptive. Even an urgent arrival waits for the current packet to finish.
 
-`Scheduler` does everything that the disciplines share. A subclass only says how
-a packet joins its queue (`_enqueue`) and which one goes next (`_dequeue`).
+    admission          waiting            choice            service      propagation
+    put() ----------> class queue -----> _choose() ------> send -------> wire
+    _admit()           _enqueue()        _dequeue()        8 * size      delay
+    limits, marking                      _start()          / rate
 
-The life of a packet in a scheduler, from left to right:
+At the choice we read `out`. A fixed wire can book the far end at once
+(see `ns.port.wire`). The next packet can start once the last bit has left,
+even while that bit is still crossing the link.
 
-    admission          waiting            choice            service         departure
-    put() ----------> class queue -----> _choose() ------> on the link ---> _deliver()
-    _admit():          _enqueue()        _dequeue()        8 * size / rate  out.put()
-    limits, marking                      _start()          seconds
-
-Admission, choice and departure each happen at one nanosecond. A packet takes
-two events: the choice of the packet, and its delivery when the last bit has
-left. An idle scheduler has no event pending.
-
-Why is the choice an event of its own, and not made inside `put`? Several
-packets can arrive in the same nanosecond, and the discipline must see all of
-them before it picks. Suppose a low and then a high priority packet reach an
-idle link at the same instant. A choice made inside `put` would send the low
-one, only because its event happened to run first. The choice is therefore
-scheduled for the same nanosecond, in the SERVICE phase, which runs after all
-arrivals and timers (see `ns.utils.schedule`).
-
-Events that fall into the same nanosecond and phase are ordered by a key drawn
-from the port's `Origin`: the port with the lower number goes first, so the
-outcome comes from the wiring and can be repeated exactly.
+Suppose a low and then a high priority packet reach an idle link in the same
+nanosecond. Choosing inside `put` would send the low priority one first. To see
+both, the scheduler chooses in the SERVICE phase, after arrivals and timers
+(see `ns.utils.schedule`). Within a phase the lower `Origin` number goes first.
 
 Stages that share one buffer
 ----------------------------
-Several stages in a row, such as a port and two schedulers, can act as one
-queueing system with a single buffer. A packet then takes up its place once,
-keeps it while it moves from stage to stage, and frees it only when the last
-stage has sent it. Each stage is simple, and together they can express limits
-and disciplines that none has alone.
+Several stages can share one buffer. A packet takes up its place once,
+keeps it through each stage, and frees it when the last stage has sent it.
 
           Port                     Scheduler A               Scheduler B
     zero_downstream_buffer         zero_buffer               zero_buffer
@@ -67,6 +51,7 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.port.port import PortStats
+from ns.port.wire import Wire
 from ns.scheduler.credit import Credit, CreditReturn, refuse_loss
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
@@ -129,17 +114,41 @@ class FIFO[T](deque[T]):
         return list(self)
 
 
-class Scheduler:
-    """Choose after arrivals and timers, then deliver after serialization.
+class _Buffer(PortStats):
+    """A switch buffer counts the packet in service until its last bit leaves."""
 
-    Subclasses enqueue a packet in its mapped class and select the next packet.
-    Rates are bits per second. A positive waiting_limit counts waiting packets
-    across classes. As in Days, the author's simulator written in Rust, zero or
-    None leaves the queue unbounded. An ECN ramp replaces this limit with its
-    own byte capacity. An optional Origin orders events from this port at equal
-    times. With telemetry, count all wire bytes in tx_bytes and stamp HPCC data
-    with the waiting queue and link counters at service start. HPCC is a
-    congestion control whose senders set their rate from these stamps.
+    def put(self, packet: Packet) -> simpy.Event | None:
+        # Usually the scheduler admits and counts the packet itself.
+        scheduler = self._scheduler
+        if self.out is scheduler and scheduler.resident is self:
+            return scheduler.put(packet)
+
+        # Settle any prior service before an earlier stage takes over the
+        # buffer or hands it back to the scheduler.
+        scheduler._retire(to_ns(self.env.now))
+        if self.out is scheduler:
+            scheduler.resident = self
+        return super().put(packet)
+
+    @property
+    def packet_count(self) -> int:
+        self._scheduler._retire(to_ns(self.env.now))
+        return self._packets
+
+    @property
+    def byte_size(self) -> float:
+        self._scheduler._retire(to_ns(self.env.now))
+        return self._bytes
+
+
+class Scheduler:
+    """Choose after arrivals and timers, then transmit to the chosen output.
+
+    A positive waiting_limit counts waiting packets across classes. As in Days,
+    the author's simulator written in Rust, zero or None leaves the queue
+    unbounded. An ECN ramp replaces this limit with its own byte capacity.
+    With telemetry, count wire bytes in tx_bytes. HPCC senders set their rate
+    from the queue and link counters stamped on packets at service start.
 
     With zero_buffer the upstream owns the packet until we release it. With
     zero_downstream_buffer we in turn keep it until downstream releases it.
@@ -189,7 +198,9 @@ class Scheduler:
         "__weakref__",
         "_admitted",
         "_choice",
+        "_current",
         "_default_origin",
+        "_end_ns",
         "_has_policy",
         "_monitors",
         "_paused",
@@ -277,9 +288,9 @@ class Scheduler:
         self.packets_received = 0
         self.packets_dropped = 0
 
-        # The packet on the link and its class, or None while the link is free.
-        self.current_packet: Packet | None = None
-        self.current_class: Hashable = None
+        # Keep the service end (ns) only for bookings without a departure event.
+        self._current: QueuedPacket | None = None
+        self._end_ns: int | None = None
 
         # Waiting packets and bytes per class: up at admission, down when
         # service starts. A class stays listed once it has been seen.
@@ -299,6 +310,10 @@ class Scheduler:
         self._choice: ScheduledEvent | None = None
         self._admitted = processed(env)
 
+        # Bind the two callbacks once, as on a plain FIFO port.
+        self._on_choice = self._choose
+        self._on_departure = self._depart
+
         # Buffer sharing (see the top of this file). `stores` holds, per class,
         # the packets that a later stage has yet to release. The two
         # `upstream_` maps remember how to release a packet in the stage before.
@@ -308,39 +323,52 @@ class Scheduler:
         self.upstream_stores: dict[Packet, Any] = {}
         self.upstream_updates: dict[Packet, Callable[[Packet], None]] = {}
 
-    @property
-    def delay(self) -> float:
-        """A wire after the scheduler supplies the propagation delay."""
-        return 0
-
-    @delay.setter
-    def delay(self, _: float) -> None:
-        raise ValueError("A scheduled output has no delay of its own. Connect its out to a Wire.")
-
     def set_buffer(self, limit: int | None, name: str) -> PortStats:
         """Attach a switch's resident counters before the first arrival."""
-        self.resident = PortStats(self.env, limit, name, self.debug, out=self)
+        self.resident = _Buffer(self.env, limit, name, self.debug, out=self)
         return self.resident
 
     def size(self, queue_id: Hashable) -> int:
         """Return packets waiting in a class."""
+        self._retire(to_ns(self.env.now))
         return self.flow_queue_count.get(queue_id, 0)
 
     def byte_size(self, queue_id: Hashable) -> float:
         """Return bytes waiting in a class."""
+        self._retire(to_ns(self.env.now))
         return self.byte_sizes.get(queue_id, 0)
 
     def all_flows(self) -> list[Hashable]:
         """List observed class IDs in order of first admission."""
+        self._retire(to_ns(self.env.now))
         return list(self.flow_queue_count)
 
     def total_packets(self) -> int:
         """Return the number of packets waiting for local service."""
+        self._retire(to_ns(self.env.now))
         return self._waiting.packet_count
+
+    def _retire(self, now: int) -> None:
+        """Retire a transmission that ended without an event of its own."""
+        if self._end_ns is not None and self._end_ns <= now:
+            # Only a local buffer can be held by a booked transmission.
+            if self.resident is not None:
+                assert self._current is not None
+                self.resident.depart(self._current[1].size, self._end_ns)
+            self._current = None
+            self._end_ns = None
 
     def packet_in_service(self) -> Packet | None:
         """Return the packet being serialized, if any."""
-        return self.current_packet
+        self._retire(to_ns(self.env.now))
+        return self._current[1] if self._current else None
+
+    current_packet = property(packet_in_service)
+
+    @property
+    def current_class(self) -> Hashable:
+        self._retire(to_ns(self.env.now))
+        return self._current[0] if self._current else None
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
         """Add an admitted packet to the waiting queue. `now` is in nanoseconds.
@@ -355,32 +383,38 @@ class Scheduler:
 
     def pause(self, cls: Hashable) -> None:
         """Block the next transmission of this priority, leaving service alone."""
+        now = to_ns(self.env.now)
+        self._retire(now)
 
         # Several receivers can hold the same priority, so count the holds.
         self._paused[cls] += 1
 
         # The pending choice may now have no packet that is allowed to go.
         if self._choice is not None:
-            self._schedule_choice(to_ns(self.env.now))
+            self._schedule_choice(now)
 
     def resume(self, cls: Hashable) -> None:
         """Release one receiver's hold, waking only on the last release."""
+        now = to_ns(self.env.now)
+        self._retire(now)
 
         # `pop` forgets the priority, so an empty counter means nothing is held.
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
         elif self._paused.pop(cls, 0) and self._waiting.packet_count:
-            self._schedule_choice(to_ns(self.env.now))
+            self._schedule_choice(now)
 
     def refund(self, units: int) -> None:
         """Restore units and retry the normal discipline on an idle link."""
         if self.credit is None:
             raise ValueError("This link has no credits.")
+        now = to_ns(self.env.now)
+        self._retire(now)
 
         # The winner that did not fit before may fit now.
         self.available_credits = self.credit.refund(self.available_credits, units)
         if self._waiting.packet_count:
-            self._schedule_choice(to_ns(self.env.now))
+            self._schedule_choice(now)
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
         """Whether no receiver has paused this waiting packet."""
@@ -525,6 +559,7 @@ class Scheduler:
         if not isfinite(packet.size) or packet.size < 0:
             raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
+        self._retire(now)
 
         # A hand-wired zero-buffer sender already owns the packet.
         retained = upstream_update is not None and upstream_store is not None
@@ -569,19 +604,19 @@ class Scheduler:
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
 
-        # Wake an idle link, unless this packet is itself paused.
-        if self.current_packet is None and (not self._paused or self._open(class_id, packet)):
+        # An eligible arrival may need a choice when the link becomes free.
+        if not self._paused or self._open(class_id, packet):
             self._schedule_choice(now)
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
-        """Ask for a choice at `now`, or withdraw it if nothing can go.
+        """Choose in the SERVICE phase once the link is free and a packet can go."""
 
-        The choice runs in the SERVICE phase of the same nanosecond.
-        """
-
-        # A busy link chooses again when its packet has left.
-        if self.current_packet is not None:
+        # Only a booking needs the next choice scheduled in advance.
+        # An ordinary departure first hands its packet to the output.
+        if self._end_ns is not None:
+            now = self._end_ns
+        elif self._current is not None:
             return
 
         # A pause or a lack of credits can block the winner. The link then
@@ -600,7 +635,7 @@ class Scheduler:
 
         # One pending choice is enough for any number of arrivals.
         if self._choice is None:
-            self._choice = call_at(self.env, now, self._choose, now, SERVICE, self.origin.draw())
+            self._choice = call_at(self.env, now, self._on_choice, now, SERVICE, self.origin.draw())
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
@@ -639,13 +674,14 @@ class Scheduler:
     def _choose(self, now: int) -> None:
         """Start service only after all arrivals and timers of this instant."""
 
+        self._retire(now)
+
         # Ask the discipline for the winner and put it on the link.
         self._choice = None
         winner = self._dequeue()
         assert winner is not None
         class_id, packet = winner
-        self.current_packet = packet
-        self.current_class = class_id
+        self._current = winner
 
         # The packet no longer waits. An empty class is set to exactly zero
         # bytes, so fractional sizes leave no rounding residue.
@@ -669,44 +705,46 @@ class Scheduler:
 
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
-        call_at(self.env, end, self._deliver, end, key=self.origin.draw())
 
-    def _deliver(self, now: int) -> None:
-        """End service before callbacks, which can synchronously add more work.
-
-        `now` is the nanosecond at which the last bit of the packet has left.
-        """
-
-        # Free the link first: `out.put` may hand a new packet right back.
-        packet, class_id = self.current_packet, self.current_class
-        assert packet is not None
-        self.current_packet = None
-        self.current_class = None
-
-        # The next hop finds the sender of this link here (for PFC and credits).
+        # _start needs the previous sender for credits. The next hop needs us.
         setattr(packet, "upstream", self)
+        out = self.out
 
+        # Sharing a buffer in either direction needs a departure event to
+        # hand on the release or give back the upstream place on time.
+        shared = self.zero_downstream_buffer or packet in self.upstream_stores
+        if not shared and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
+            self._end_ns = end
+            out.carry(packet, end)
+            if self._waiting._packets:
+                self._schedule_choice(end)
+        else:
+            call_at(self.env, end, self._on_departure, (end, out), key=self.origin.draw())
+
+    def _depart(self, departure: tuple[int, Any]) -> None:
+        """End ordinary service before any callback can put a packet right back."""
+        end, out = departure
+        assert self._current is not None
+        class_id, packet = self._current
+        self._current = None
+
+        # A later stage takes over the release, or we free the place now.
+        here = self.resident is not None and packet not in self.upstream_stores
         if self.zero_downstream_buffer:
-            # The later stage frees the packet's place, here or further upstream.
-            here = self.resident is not None and packet not in self.upstream_stores
-
-            # Hand on the packet together with the means to release it.
-            self.out.put(
+            out.put(
                 packet,
                 upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
-            # Nobody later holds the packet: release its place, then send it.
-            if self.resident is not None and packet not in self.upstream_stores:
-                self.resident.depart(packet.size, now)
+            if here:
+                self.resident.depart(packet.size, end)
             else:
                 self.update(packet)
-            self.out.put(packet)
+            out.put(packet)
 
-        # A reentrant put may have already requested this choice.
-        if self._waiting.packet_count:
-            self._schedule_choice(now)
+        if self._waiting._packets:
+            self._schedule_choice(end)
 
     def retain(
         self,
