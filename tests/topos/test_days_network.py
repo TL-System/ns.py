@@ -61,12 +61,21 @@ def observe_spray(
     mode: str,
     seed: int,
     *,
+    entropy_count: int | None = None,
     kind: str | None = None,
     card: bool = False,
 ) -> Tap:
     """Predict the route at the source and check it against the real switches."""
     src, dst = paths[0][0], paths[0][-1]
     routes = [[net.ports[edge].origin.number for edge in pairwise(path)] for path in paths]
+
+    # At the host predict the route in entropy order. The switch still has
+    # to choose the right path, including when several values share a route.
+    choices = routes
+    if mode == "ecmp":
+        ranks = routing.entropy_paths(paths, net.switches, key, seed, entropy_count)
+        choices = [routes[index] for index in ranks]
+        mode = "permute"
 
     # Days counts sends at the host, even when the packet has to wait there.
     # A RoCE frame is already on the card when it is built.
@@ -77,7 +86,7 @@ def observe_spray(
     def enqueue(packet: Packet) -> Any:
         result = source.put(packet)
         assert packet.uid is not None
-        pending[packet.uid] = routing.spray(routes, key, next(sends), mode, seed)
+        pending[packet.uid] = routing.spray(choices, key, next(sends), mode, seed)
         return result
 
     def tap(edge: tuple[int, int]) -> None:

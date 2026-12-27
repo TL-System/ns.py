@@ -19,6 +19,42 @@ from ns.topos.routing import all_shortest_paths, spray
 from ns.utils.schedule import seconds
 
 
+def test_ecmp_permutes_entropy_values_that_can_share_a_path() -> None:
+    """Days' spray_permute scenario with eight entropy values and mode ecmp."""
+    env = simpy.Environment()
+    graph = fattree.build(4)
+    graph.remove_nodes_from(range(21, 36, 2))
+    net = Network(env, graph, rate=8e9, delay=100e-9)
+    paths = all_shortest_paths(graph, 20, 32)
+    net.spray(0, paths, mode="ecmp", seed=7, flow_key=7044965913799401231, entropy_count=8)
+    net.hosts[32].receivers[0] = sink = PacketSink(env)
+
+    packets = [Packet(0, 1000, i) for i in range(8)]
+    for packet in packets:
+        net.hosts[20].tx.put(packet)
+    env.run()
+
+    # Days visits values 7, 0, 1, ..., 6. The first six choose the same
+    # aggregation and core switches, even though every value is different.
+    assert [packet.spray_index for packet in packets] == [1, 1, 1, 1, 1, 1, 0, 2]
+    assert [net.switches[i].demux.packets_received for i in range(4)] == [1, 6, 1, 0]
+    assert sink.bytes_received[0] == 8000
+
+
+@pytest.mark.parametrize("entropy_count", [None, 0, 65537])
+def test_ecmp_requires_a_nonempty_16_bit_domain(entropy_count: int | None) -> None:
+    graph = rail.build(4, 2, 2, 2)
+    net = Network(simpy.Environment(), graph, rate=8e9)
+    paths = all_shortest_paths(graph, 1, 2)
+    with pytest.raises(ValueError, match="entropy_count"):
+        net.spray(0, paths, mode="ecmp", entropy_count=entropy_count)
+    with pytest.raises(ValueError, match="entropy_count"):
+        net.spray(0, paths, mode="permute", entropy_count=2)
+
+    # Rejected settings must leave the flow free to route.
+    net.spray(0, paths, mode="ecmp", entropy_count=1)
+
+
 @pytest.mark.parametrize("mode", ["random", "permute"])
 def test_each_flow_counts_its_own_attempts(mode: str) -> None:
     env = simpy.Environment()
@@ -110,17 +146,21 @@ def test_replies_keep_one_spine_and_do_not_consume_turns(reply_index: int | None
         assert net.switches[path[2]].demux.packets_received == expected
 
 
-def test_sprayed_output_shares_one_buffer_across_three_stages() -> None:
+@pytest.mark.parametrize("mode, seed, values", [("permute", 0, None), ("ecmp", 3, 2)])
+def test_sprayed_output_shares_one_buffer_across_three_stages(
+    mode: str, seed: int, values: int | None
+) -> None:
     env = simpy.Environment()
     graph = rail.build(4, 2, 2, 2)
     net = Network(env, graph, rate=8e9, server="DRR", weights={7: 1}, buffer_size=2)
     paths = all_shortest_paths(graph, 1, 2)
-    net.spray(7, paths)
+    net.spray(7, paths, mode=mode, seed=seed, entropy_count=values)
     net.hosts[2].receivers[7] = sink = PacketSink(env)
 
-    # Put a FIFO before the DRR scheduler and a slower one after it, only
-    # on the uplink that the first packet takes. All share the switch buffer.
-    _, u, v, _, _ = spray(paths, 7, 0, "permute")
+    # Both seeds take path zero first and visit each spine once per round.
+    # Put a FIFO before the DRR scheduler and a slower one after it on this
+    # first uplink. All three stages share the switch buffer.
+    _, u, v, _, _ = paths[0]
     buffer = net.switches[u].egress_ports[net.port_numbers[u, v]]
     port = net.ports[u, v]
     assert isinstance(port, Scheduler)
