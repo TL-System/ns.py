@@ -1,4 +1,10 @@
-"""Forward simulated payloads to a real server and return its socket responses."""
+"""Forward simulated payloads to a real server and return its socket responses.
+
+This is the far end of the bridge that `proxy_generator.py` starts. Packets
+arrive here from the simulated network. Their bytes go to a real server over a
+real socket, once enough wall (real) time has passed to match the simulated
+delay. The server's replies become packets that go back through `out`.
+"""
 
 import socket
 
@@ -16,6 +22,24 @@ class ProxySink(_ProxyIO, PacketSink):
     retain their originating flow ID. Connect/send use a one-second timeout.
     ``close()`` releases all flows and cancels delayed sends. See docs/proxies.md
     for wall-clock timing, UDP receive limits, and TCP EOF constraints.
+
+    Parameters
+    ----------
+    env: simpy.Environment
+        the simulation environment, a plain one (not a RealtimeEnvironment).
+    element_id: str
+        the ID of this element, written into each reply packet as `src`.
+    destination: tuple of str and int
+        host name and port number of the real server.
+    packet_size: int
+        the most bytes of one TCP receive. Defaults to 40960.
+    protocol: str
+        "tcp" or "udp". Defaults to "tcp".
+    rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids: bool
+        what to record, as in `PacketSink`. All default to False, so that only
+        the counters are kept, keyed by `packet.src` rather than by flow.
+    debug: bool
+        whether to print each packet. Defaults to False.
     """
 
     def __init__(
@@ -35,19 +59,25 @@ class ProxySink(_ProxyIO, PacketSink):
             self, env, rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids, debug
         )
         self._init_io(env, element_id, packet_size, protocol, debug)
+
+        # The real server, and the number of reply packets created.
         self.destination = destination
         self._packet_id = 0
         self.action = env.process(self.run())
 
     @property
     def responses_sent(self) -> int:
+        """Reply packets created so far, TCP end-of-stream markers included."""
         return self._packet_id
 
     def _inputs(self) -> list[socket.socket]:
         return list(self.sockets.values())
 
     def on_tcp_accept(self, packet: Packet) -> None:
-        """Open a bounded server connection (also used for connected UDP)."""
+        """Open a bounded server connection (also used for connected UDP).
+
+        Called for the first packet of a flow. A failure to connect is raised.
+        """
         kind = socket.SOCK_STREAM if self.protocol == "tcp" else socket.SOCK_DGRAM
         sock = socket.socket(socket.AF_INET, kind)
         try:
@@ -64,12 +94,15 @@ class ProxySink(_ProxyIO, PacketSink):
         self._disconnect(sock)
 
     def _receive(self, sock: socket.socket) -> None:
+        """Read a reply from the server and send it back as a packet."""
         try:
             limit = self.packet_size if self.protocol == "tcp" else self.udp_receive_size
             data = sock.recv(limit)
         except OSError:
             self._disconnect(sock)
             return
+
+        # With TCP, an empty read means that the server closed the connection.
         if self.protocol == "tcp" and not data:
             self.on_tcp_close(sock)
         else:
@@ -79,9 +112,13 @@ class ProxySink(_ProxyIO, PacketSink):
         """Send all TCP bytes, or one UDP datagram, when its deadline is due."""
         if self.closed or packet.flow_id in self._retired_flows:
             return
+
+        # The client closed: close the server connection too.
         if self.protocol == "tcp" and packet.payload is None:
             self._close_flow(packet.flow_id)
             return
+
+        # Each flow connects to the server on its first packet.
         if packet.flow_id not in self.sockets:
             self.on_tcp_accept(packet)
         sock = self.sockets[packet.flow_id]
@@ -95,10 +132,18 @@ class ProxySink(_ProxyIO, PacketSink):
             # rather than silently claiming success or replaying duplicate bytes.
             self._disconnect(sock)
 
-    def put(self, packet: Packet) -> None:
-        """Record data arrival once and schedule real delivery in wall seconds."""
+    def put(self, packet: Packet) -> simpy.Event | None:
+        """Record data arrival once and schedule real delivery in wall seconds.
+
+        The simulated network calls this for each packet that arrives. Returns
+        None, which means dropped, once the proxy is closed.
+        """
         if self.closed:
-            return
+            return None
+
+        # Statistics describe arrival here, before the real delivery.
         if packet.payload is not None:  # EOF is control traffic, not application data.
             PacketSink.put(self, packet)
         self._schedule(packet)
+
+        return self._accepted
