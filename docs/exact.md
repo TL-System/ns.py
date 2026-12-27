@@ -213,6 +213,33 @@ scenario and first differing row. The count excludes inputs Days refused.
 uv run --locked python tests/exact/random_rail.py --days "$DAYS" --seed 20261227 --cases 200
 ```
 
+## Collectives, NVLink and fat-tree ECMP
+
+The [collective check](../tests/exact/random_collective.py) cycles through
+eleven collective algorithms and a case with plain flows on a fat tree.
+Some fat trees also carry flows and collectives together. The check uses
+shortest paths on a switch tree, `FatTreeEcmp` on fat trees and
+`SimAiEcmp` on rail fabrics. Transfers within a server use NVLink, with
+both the port and load models for all-to-all traffic.
+
+For each seed the check compares all three packet CSVs byte for byte.
+It also checks the endpoints, byte range, channel and start, send and
+receive times of every message in `collective.csv`. A compute step after
+each exchange reveals when each rank finishes, even for a local ring
+that Days folds into one timer per rank. Two exchanges can start together
+or the second can wait for that compute step at each rank.
+
+```sh
+uv run --locked python tests/exact/random_collective.py --days "$DAYS" --seed 20261227 --cases 400
+uv run --locked python tests/exact/random_collective.py --days "$DAYS" --algorithm nvls \
+  --seed 10 --cases 1
+```
+
+Use `--help` for the algorithm names. To replay a mismatch, use its
+algorithm and seed with `--cases 1`. The final counts separate refusals
+from matches. A tie means two or more packets reached the same switch
+output in the same nanosecond.
+
 ## Per-packet spraying
 
 The [network tests](../tests/topos/test_days_network.py) check all three
@@ -359,9 +386,10 @@ All 34 [references](../tests/reference/days/README.md) are part of
   also compare the time at which each rank finishes.
 
 Fresh runs support explicit flows on custom graphs, including per-edge
-delays and rates. When a flow has several shortest paths, `shortest_path`
-picks the same one as Days, whose choice depends on the switch IDs. So do
-collectives. Each link rounds serialization up to whole nanoseconds. A
+delays and rates. With the shortest-path policy, `shortest_path` breaks
+ties by switch ID as Days does for both flows and collectives. The
+[collective check](#collectives-nvlink-and-fat-tree-ecmp) also exercises
+ECMP. Each link rounds serialization up to whole nanoseconds. A
 queued packet has a descriptor, and a packet in flight can have a departure
 without a matching arrival.
 
