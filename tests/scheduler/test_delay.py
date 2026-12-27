@@ -14,6 +14,7 @@ from ns.scheduler.credit import Credit
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.monitor import ServerMonitor
 from ns.scheduler.sp import SPServer
+from ns.scheduler.wrr import WRRServer
 from ns.switch.fair import FairPacketSwitch
 from ns.utils.recorder import Tap
 from ns.utils.schedule import TIMER, Origin, call_at, seconds
@@ -231,10 +232,11 @@ def test_wait_for_both_the_link_and_permission_to_send(control: str, wake: int) 
     port.put(Packet(0, 10, 1))
     env.step()
 
-    # A PAUSE withdraws a pending choice. Credit was spent on the first packet.
+    # A PAUSE withdraws the booked choice, so the arrival at 40 ns comes next.
+    # A link with credits keeps the departure event at 10 ns.
     if credit is None:
         port.pause(0)
-    assert env.peek() == seconds(40)
+    assert env.peek() == seconds(40 if credit is None else 10)
     if credit is None:
         call_at(env, wake, port.resume, 0)
     else:
@@ -294,3 +296,39 @@ def test_shared_buffer_release_is_at_the_last_departure_before_propagation() -> 
     assert buffer.packet_count == 0
     env.run()
     assert sink.arrivals[0] == [seconds(130), seconds(150)]
+
+
+@pytest.mark.parametrize("function", [False, True])
+@pytest.mark.parametrize("change", ["pause", "weight"])
+def test_credits_are_counted_when_the_link_becomes_free(change: str, function: bool) -> None:
+    """A setting changes the next winner while the first packet is being sent."""
+    env = simpy.Environment()
+    credit = Credit(4, 100, reverse_delay=1e-6)
+    port = WRRServer(env, 8e9, [2, 1], credit=credit)
+    port.out = wire = Wire(env, (lambda: 1e-6) if function else 1e-6, origin=port.origin)
+    wire.out = receiver = FIFOServer(env, 8e9)
+    receiver.out = sink = PacketSink(env)
+
+    # The first packet takes two of the four credits and leaves at 200 ns. Flow
+    # 0 may send a second packet in this round. Flow 1 needs the other size.
+    sizes = {"pause": (200, 300, 100), "weight": (200, 100, 300)}[change]
+    for number, (flow, size) in enumerate(zip((0, 0, 1), sizes, strict=True)):
+        port.put(Packet(0, size, number, flow_id=flow))
+    env.run(until=100e-9)
+
+    if change == "pause":
+        # The large packet does not fit. Pausing its flow lets the small one go.
+        port.pause(0)
+        env.run(until=250e-9)
+        assert port.current_packet is not None
+        assert port.current_packet.packet_id == 2
+        port.resume(0)
+    else:
+        # The small packet fits, but now it is the turn of the large one.
+        port.weights[0] = 1
+        env.run(until=250e-9)
+        assert port.current_packet is None
+        assert port.available_credits == 2
+
+    env.run()
+    assert sum(len(times) for times in sink.arrivals.values()) == 3

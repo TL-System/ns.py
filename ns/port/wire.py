@@ -204,8 +204,11 @@ class Wire:
 
     def carry(self, packet: Packet, start_ns: int) -> None:
         """Book ahead on a fixed wire. Nothing needs to be drawn or tested."""
-        # One sender books its packets in the order in which it sends them.
-        if self._carried_ns is not None and start_ns < self._carried_ns:
+        # One sender books its packets in the order in which it sends them. Two
+        # can only tie if the second is empty, so that sending it takes no time.
+        if self._carried_ns is not None and (
+            start_ns < self._carried_ns or (start_ns == self._carried_ns and packet.size)
+        ):
             raise ValueError(_ONE_SENDER)
 
         self._received += 1

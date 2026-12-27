@@ -3,6 +3,7 @@
 from random import Random
 from typing import Any
 
+import networkx as nx
 import pytest
 import simpy
 
@@ -19,6 +20,7 @@ from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
+from ns.scheduler.wfq import WFQServer
 from ns.topos import fattree, leaf_spine, rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, shortest_path
@@ -107,7 +109,59 @@ def trace(seed: int, callable_delay: bool) -> list[tuple]:
     return records
 
 
+class Recorder:
+    """Write down the flow of each packet that arrives."""
+
+    def __init__(self) -> None:
+        self.order = ""
+
+    def put(self, packet: Packet) -> None:
+        self.order += str(packet.flow_id)
+
+
 @pytest.mark.parametrize("seed", range(45))
 def test_bookings_match_ordinary_wire_entries(seed: int) -> None:
     # Each discipline sees all three topologies, with drops, PFC and credits.
     assert trace(seed, callable_delay=False) == trace(seed, callable_delay=True)
+
+
+@pytest.mark.parametrize("function", [False, True])
+@pytest.mark.parametrize(
+    ("change", "order"),
+    [("rate", "00010101010101010101010101010111"), ("weight", "00001000100001000010111111111111")],
+)
+def test_wfq_clock_does_not_restart_in_a_busy_link(change: str, order: str, function: bool) -> None:
+    """After the change every packet still arrives just as the one before has left.
+
+    The link is then never idle, although no packet waits at that moment. A
+    clock that restarts there forgets which flow has had more than its share.
+    """
+    env = simpy.Environment()
+    graph = nx.Graph()
+    graph.add_node("switch", type="switch")
+    graph.add_nodes_from(["a", "b", "c"], type="host")
+    graph.add_edges_from([("a", "switch"), ("b", "switch"), ("c", "switch")])
+    net = Network(env, graph, 8e9, delay=1e-6, server="WFQ", weights=[1, 1])
+    if function:
+        for wire in net.wires.values():
+            wire.delay_dist = lambda: 1e-6
+
+    # Each flow sends one packet per microsecond, enough to fill the link.
+    received = Recorder()
+    for flow, (source, start) in enumerate([("a", 0), ("b", 3e-6)]):
+        net.route(flow, [source, "switch", "c"])
+        net.hosts["c"].receivers[flow] = received
+        ConstantSource(
+            net.hosts[source], 1000, 1e-6, size=16000, flow_id=flow, dst="c", initial_delay=start
+        )
+
+    # Change the output in the middle of a transmission.
+    env.run(until=4.5e-6)
+    port = net.ports["switch", "c"]
+    assert isinstance(port, WFQServer)
+    if change == "rate":
+        port.rate = 4e9
+    else:
+        port.weights[0] *= 4
+    env.run()
+    assert received.order == order

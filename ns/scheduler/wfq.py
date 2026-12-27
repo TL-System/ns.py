@@ -146,9 +146,11 @@ class WFQServer(Scheduler):
         # An unknown class raises here, before any state changes.
         weight = self.weights[class_id]
 
-        # Admission has already retired any finished transmission. A packet
-        # still crossing the link cannot keep the virtual clock busy.
-        if not self._queue and self._current is None:
+        # Only an arrival needs the clock. Between arrivals the fluid shares
+        # depend solely on finish tags, regardless of physical completions.
+        # The clock restarts after an idle time. An arrival at the very end of
+        # a transmission finds no idle time and still belongs to the busy one.
+        if not self._queue and self._free_ns < now:
             self._vtime = Fraction(0)
             self._finish.clear()
             start = self._vtime

@@ -1,27 +1,58 @@
 """Nonpreemptive service shared by the packet schedulers.
 
-A scheduler serves a link with one waiting line per class. A subclass says how
-packets join the lines (`_enqueue`) and which goes next (`_dequeue`). Service
-is nonpreemptive. Even an urgent arrival waits for the current packet to finish.
+A scheduler is the sending side of a link with several waiting lines, one per
+class of packets. Whenever the link is free, a rule (the discipline) says which
+waiting packet goes next. "Nonpreemptive" means that a packet being sent is
+never interrupted, however urgent the next arrival is.
 
-    admission          waiting            choice            service      propagation
-    put() ----------> class queue -----> _choose() ------> send -------> wire
-    _admit()           _enqueue()        _dequeue()        8 * size      delay
-    limits, marking                      _start()          / rate
+`Scheduler` does everything that the disciplines share. A subclass only says how
+a packet joins its queue (`_enqueue`) and which one goes next (`_dequeue`).
 
-At the choice we read `out`. A fixed wire can book the far end at once
-(see `ns.port.wire`). The next packet can start once the last bit has left,
-even while that bit is still crossing the link.
+The life of a packet in a scheduler, from left to right:
 
-Suppose a low and then a high priority packet reach an idle link in the same
-nanosecond. Choosing inside `put` would send the low priority one first. To see
-both, the scheduler chooses in the SERVICE phase, after arrivals and timers
-(see `ns.utils.schedule`). Within a phase the lower `Origin` number goes first.
+    admission          waiting            choice            service         departure
+    put() ----------> class queue -----> _choose() ------> on the link ---> _depart()
+    _admit():          _enqueue()        _dequeue()        8 * size / rate  out.put()
+    limits, marking                      _start()          seconds
+
+Admission, choice and departure each happen at one nanosecond. An idle
+scheduler has no event pending.
+
+Why is the choice an event of its own, and not made inside `put`? Several
+packets can arrive in the same nanosecond, and the discipline must see all of
+them before it picks. Suppose a low and then a high priority packet reach an
+idle link at the same instant. A choice made inside `put` would send the low
+one, only because its event happened to run first. The choice is therefore
+scheduled for the same nanosecond, in the SERVICE phase, which runs after all
+arrivals and timers (see `ns.utils.schedule`).
+
+Events that fall into the same nanosecond and phase are ordered by a key drawn
+from the port's `Origin`: the port with the lower number goes first, so the
+outcome comes from the wiring and can be repeated exactly.
+
+Saving the departure event
+--------------------------
+With a wire behind the scheduler, a packet would take three events per hop: the
+choice, the departure and the arrival at the far end of the wire. But once a
+packet is chosen, all later times are known. If `out` is the scheduler's own
+wire with a fixed delay, `_choose` therefore books the arrival at the far end
+right away (see `ns.port.wire`), and the next choice for the moment at which the
+link becomes free. That leaves two events per hop.
+
+No event then marks the end of the transmission. Whoever reads or changes the
+state first calls `_retire`, which clears the link if that end has passed.
+
+Any other output needs the departure event, because `out.put` must run at the
+moment when the last bit has left. So does a packet in a shared buffer, whose
+place must be released at that moment.
 
 Stages that share one buffer
 ----------------------------
-Several stages can share one buffer. A packet takes up its place once,
-keeps it through each stage, and frees it when the last stage has sent it.
+Several stages in a row, such as a port and two schedulers, can act as one
+queueing system with a single buffer. A packet then takes up its place once,
+keeps it while it moves from stage to stage, and frees it only when the last
+stage has sent it. Each stage is simple, and together they can express limits
+and disciplines that none has alone.
 
           Port                     Scheduler A               Scheduler B
     zero_downstream_buffer         zero_buffer               zero_buffer
@@ -201,6 +232,7 @@ class Scheduler:
         "_current",
         "_default_origin",
         "_end_ns",
+        "_free_ns",
         "_has_policy",
         "_monitors",
         "_paused",
@@ -288,9 +320,12 @@ class Scheduler:
         self.packets_received = 0
         self.packets_dropped = 0
 
-        # Keep the service end (ns) only for bookings without a departure event.
+        # The packet on the link with its class, or None while the link is free.
+        # `_end_ns` is when a booked transmission ends, None without a booking.
+        # `_free_ns` is when the latest transmission of any kind ends or ended.
         self._current: QueuedPacket | None = None
         self._end_ns: int | None = None
+        self._free_ns = -1
 
         # Waiting packets and bytes per class: up at admission, down when
         # service starts. A class stays listed once it has been seen.
@@ -610,10 +645,13 @@ class Scheduler:
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
-        """Choose in the SERVICE phase once the link is free and a packet can go."""
+        """Ask for a choice once the link is free, or withdraw it if nothing can go.
 
-        # Only a booking needs the next choice scheduled in advance.
-        # An ordinary departure first hands its packet to the output.
+        The choice runs in the SERVICE phase of that nanosecond.
+        """
+
+        # After a booked packet we know when the link becomes free. After any
+        # other packet, `_depart` asks for the next choice.
         if self._end_ns is not None:
             now = self._end_ns
         elif self._current is not None:
@@ -704,16 +742,20 @@ class Scheduler:
             print(f"At {self.env.now} started packet {packet.packet_id} in class {class_id}")
 
         # Convert bytes at the bit rate, rounding each transmission up to ns.
-        end = now + serialization_ns(packet.size, self.rate)
+        end = self._free_ns = now + serialization_ns(packet.size, self.rate)
 
-        # _start needs the previous sender for credits. The next hop needs us.
+        # The next hop finds the sender of this link here (for PFC and credits).
+        # `_start` above still needed the sender of the link before.
         setattr(packet, "upstream", self)
         out = self.out
 
-        # Sharing a buffer in either direction needs a departure event to
-        # hand on the release or give back the upstream place on time.
-        shared = self.zero_downstream_buffer or packet in self.upstream_stores
-        if not shared and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
+        # Some packets need their departure event even with such a wire. In a
+        # shared buffer it passes on or gives back the place on time. On a link
+        # with credits the next choice must see the credits of that moment.
+        separate = (
+            self.zero_downstream_buffer or packet in self.upstream_stores or self.credit is not None
+        )
+        if not separate and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
             self._end_ns = end
             out.carry(packet, end)
             if self._waiting._packets:
@@ -743,6 +785,7 @@ class Scheduler:
                 self.update(packet)
             out.put(packet)
 
+        # `out.put` may have handed us a new packet, which already asked.
         if self._waiting._packets:
             self._schedule_choice(end)
 

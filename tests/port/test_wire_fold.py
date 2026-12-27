@@ -162,17 +162,20 @@ def test_another_sender_cannot_enter_through_the_last_booked_instant(now: int) -
     assert sink.arrivals[0] == [seconds(t) for t in (13, 17, 18)]
 
 
-def test_a_second_port_with_the_same_origin_cannot_book_an_earlier_entry() -> None:
+@pytest.mark.parametrize("second_rate", [1e9, 8e9])
+def test_a_second_port_with_the_same_origin_cannot_book(second_rate: float) -> None:
     env = simpy.Environment()
-    slow = Port(env, 1e9)
-    slow.out = wire = Wire(env, seconds(10), origin=slow.origin)
+    port = Port(env, 1e9)
+    port.out = wire = Wire(env, seconds(10), origin=port.origin)
     wire.out = PacketSink(env)
-    fast = Port(env, 8e9, origin=slow.origin)
-    fast.out = wire
-    # The slow port sends until 8 ns, the fast one would be done at 1 ns.
-    slow.put(Packet(0, 1, 1))
+    second = Port(env, second_rate, origin=port.origin)
+    second.out = wire
+
+    # The first port sends until 8 ns. The second would be done then too, or
+    # at 1 ns if it is faster.
+    port.put(Packet(0, 1, 1))
     with pytest.raises(ValueError, match="has one sender"):
-        fast.put(Packet(0, 1, 2))
+        second.put(Packet(0, 1, 2))
 
 
 @pytest.mark.parametrize("change", ["loss", "debug", "tap"])

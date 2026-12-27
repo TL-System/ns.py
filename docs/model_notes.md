@@ -92,11 +92,10 @@ entries including losses and `wire.store.items` lists the packets in flight.
 A sender that books ahead sets `packet.current_time` to the future entry
 time immediately. Read `wire.store` afresh for a snapshot at the current time.
 
-A wire that books ahead has one sender. An ordinary `put` before or at
-the last booked entry, or a booking earlier than the previous one, raises
-`ValueError`. To share a network wire, set `wire.delay_dist = lambda: delay`
-before the run. A wire you build with its own origin already keeps both
-senders' entry events.
+A wire that books ahead has one sender. A second one gets a `ValueError`
+when its packet enters before or together with the last booked one. To share a
+network wire, set `wire.delay_dist = lambda: delay` before the run. A wire you
+build with its own origin already keeps both senders' entry events.
 
 To observe departures, insert a [tap](exact.md#record-a-link-without-days)
 before the wire. Booking ahead bypasses `wire.put`, so replacing that
@@ -258,17 +257,20 @@ refuses spraying with Go-back-N, HPCC or Swift. ns.py does not check this.
 ## Scheduling choices
 
 All six schedulers [share a service loop](../ns/scheduler/base.py). A scheduler
-chooses after arrivals and timers at that instant. It reads `out` at the
-choice, so rewiring affects packets still waiting. Once service begins, the
-packet keeps its turn. An optional `origin` orders simultaneous events within
-a phase.
+chooses after arrivals and timers at that instant, then sends the packet.
+The transmission time is rounded up to whole nanoseconds. At its end the packet
+enters the next component. Service is nonpreemptive: once it begins, the packet
+keeps its turn. An idle scheduler has no pending event. It reads `out` at the
+choice, so rewiring affects packets still waiting. An optional `origin` orders
+simultaneous events within a phase.
 
-With a dedicated fixed wire, the choice and the far-end arrival are the two
-events for a packet. The next choice can run as soon as serialization ends.
-At that instant the read-only properties `current_packet` and `current_class`
-and the method `packet_in_service()` already exclude the finished packet.
-A scheduler that must pass on or return a shared buffer place keeps a
-separate departure event to do that on time.
+With a dedicated fixed wire, a packet takes two events: the choice and the
+arrival at the far end. The next choice can run as soon as the transmission
+ends. At that instant the read-only properties `current_packet` and
+`current_class` and the method `packet_in_service()` already exclude the
+finished packet. In all other cases the departure is a third event. A shared
+buffer needs it to release its place on time, and a link with credits to count
+the credits when it becomes free.
 
 By default each flow has its own class. A `flow_classes` function assigns
 the class at admission without changing the packet's routing ID. For Days'
