@@ -148,15 +148,18 @@ class WFQServer(Scheduler):
 
         # Only an arrival needs the clock. Between arrivals the fluid shares
         # depend solely on finish tags, regardless of physical completions.
-        if not self._queue and self.current_packet is None:
+        # The clock restarts after an idle time. An arrival at the very end of
+        # a transmission finds no idle time and still belongs to the busy one.
+        if not self._queue and self._free_ns < now:
             self._vtime = Fraction(0)
             self._finish.clear()
-        elif now != self._last_update:
-            self._advance(now)
+            start = self._vtime
+        else:
+            if now != self._last_update:
+                self._advance(now)
+            # Start where the class left off, or at V if that is later.
+            start = max(self._vtime, self._finish.get(class_id, self._vtime))
         self._last_update = now
-
-        # The packet starts where its class left off, or at V if that is later.
-        start = max(self._vtime, self._finish.get(class_id, self._vtime))
 
         # Convert packet bytes to bits before sharing by class weight.
         tag = start + 8 * Fraction(float(packet.size)) / weight

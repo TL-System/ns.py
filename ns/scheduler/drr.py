@@ -148,7 +148,7 @@ class DRRServer(Scheduler):
         """Scan from the cursor for a class whose balance covers its packet."""
 
         # A short cut for a queue with a single packet.
-        if self.total_packets() == 1 and not self._paused and not peek:
+        if self._waiting.packet_count == 1 and not self._paused and not peek:
             # The only head must win, and draining it erases any new credit.
             self._cursor = self._active.pop()
             key = self._order[self._cursor]

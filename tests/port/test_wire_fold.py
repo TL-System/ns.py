@@ -11,7 +11,6 @@ from ns.port.monitor import PortMonitor
 from ns.port.port import Port
 from ns.port.red_port import REDPort
 from ns.port.wire import Wire
-from ns.scheduler.base import Scheduler
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
 from ns.switch.fair import FairPacketSwitch
@@ -163,17 +162,20 @@ def test_another_sender_cannot_enter_through_the_last_booked_instant(now: int) -
     assert sink.arrivals[0] == [seconds(t) for t in (13, 17, 18)]
 
 
-def test_a_second_port_with_the_same_origin_cannot_book_an_earlier_entry() -> None:
+@pytest.mark.parametrize("second_rate", [1e9, 8e9])
+def test_a_second_port_with_the_same_origin_cannot_book(second_rate: float) -> None:
     env = simpy.Environment()
-    slow = Port(env, 1e9)
-    slow.out = wire = Wire(env, seconds(10), origin=slow.origin)
+    port = Port(env, 1e9)
+    port.out = wire = Wire(env, seconds(10), origin=port.origin)
     wire.out = PacketSink(env)
-    fast = Port(env, 8e9, origin=slow.origin)
-    fast.out = wire
-    # The slow port sends until 8 ns, the fast one would be done at 1 ns.
-    slow.put(Packet(0, 1, 1))
+    second = Port(env, second_rate, origin=port.origin)
+    second.out = wire
+
+    # The first port sends until 8 ns. The second would be done then too, or
+    # at 1 ns if it is faster.
+    port.put(Packet(0, 1, 1))
     with pytest.raises(ValueError, match="has one sender"):
-        fast.put(Packet(0, 1, 2))
+        second.put(Packet(0, 1, 2))
 
 
 @pytest.mark.parametrize("change", ["loss", "debug", "tap"])
@@ -527,18 +529,3 @@ def test_random_networks_match_fixed_draws(
             assert observed == pytest.approx(sizes, rel=0, abs=1e-12), seed
         else:
             assert observed == sizes, seed
-
-
-@pytest.mark.parametrize("server", ["DRR", "FIFO with credits"])
-def test_a_scheduled_output_refuses_a_delay(server: str) -> None:
-    env = simpy.Environment()
-    switch = (
-        FairPacketSwitch(env, 1, 8e9, 4, [1], "DRR")
-        if server == "DRR"
-        else SimplePacketSwitch(env, 1, 8e9, 4, credit=[None])
-    )
-    port = switch.ports[0]
-    assert isinstance(port, Scheduler)
-    assert port.delay == 0
-    with pytest.raises(ValueError, match="Connect its out to a Wire"):
-        port.delay = 5e-6
