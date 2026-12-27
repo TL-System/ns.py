@@ -10,14 +10,17 @@ from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from random import Random
+from shutil import which
 from tempfile import TemporaryDirectory
 
+import networkx as nx
 import simpy
 
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
+from ns.host.host import Host
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
@@ -25,7 +28,7 @@ from ns.packet.roce_sink import RoCESink, SelectiveRoCESink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.credit import Credit
-from ns.topos import rail
+from ns.topos import fattree, rail
 from ns.topos.network import Network
 from ns.utils.recorder import Recorder
 from ns.utils.schedule import seconds, to_ns
@@ -98,6 +101,22 @@ coalesce_units = {rng.randint(1, grant)}
     return ""
 
 
+def queue_weights(rng: Random, discipline: str) -> str:
+    """Give scheduled queues three classes. FIFO needs no weights."""
+    if discipline == "FIFO":
+        return ""
+    table = "priorities" if discipline == "SP" else "weights"
+    return f"{table} = {[rng.randint(1, 5) for _ in range(3)]}\n"
+
+
+def ecn_options(mtu: int, capacity_bytes: int) -> str:
+    """With ECN the queue limit counts bytes. Leave room for in-flight traffic on lossless links."""
+    limit = capacity_bytes or 256000
+    return f"""ecn_capacity_bytes = {limit}
+ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5 }}
+"""
+
+
 def scenario(seed: int) -> str:
     """Build a SpectrumX scenario with traffic in both directions and a shared NIC."""
     rng = Random(seed)
@@ -135,19 +154,13 @@ policy = "SimAiEcmp"
     # With no link control a short queue forces drops and retransmissions.
     discipline = DISCIPLINES[seed % len(DISCIPLINES)]
     capacity = rng.randint(1, 3) if mode == "None" else 0
-    switch = ""
-    if discipline != "FIFO":
-        table = "priorities" if discipline == "SP" else "weights"
-        switch += f"{table} = {[rng.randint(1, 5) for _ in range(3)]}\n"
+    switch = queue_weights(rng, discipline)
 
     # Days excludes selective recovery and HPCC from the same scenario.
     kinds = ["TCPReno", "TCPCubic", "go_back_n", "selective" if seed % 2 else "hpcc"]
     if rng.randrange(4):
         kinds.extend(["DCTCP", "dcqcn", "cnp"])
-        limit = capacity * largest if capacity else 256000
-        switch += f"""ecn_capacity_bytes = {limit}
-ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5 }}
-"""
+        switch += ecn_options(mtu, capacity * largest)
     config = network(
         topology,
         discipline=discipline,
@@ -171,6 +184,43 @@ ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5
     return config
 
 
+def tcp_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey
+) -> tuple[TCPPacketGenerator, TCPSink]:
+    """Use the Days opening window for the configured controller."""
+    mtu = key.packet_size
+    if key.transport == Transport.RENO:
+        controller = TCPReno(mss=mtu, cwnd=2 * mtu)
+    elif key.transport == Transport.CUBIC:
+        controller = TCPCubic(mss=mtu, cwnd=mtu)
+    else:
+        controller = DCTCP(mss=mtu)
+    return TCPPacketGenerator(src.env, stream, controller, host=src), TCPSink(dst.env, host=dst)
+
+
+def roce_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey
+) -> tuple[RoCEPacketGenerator, RoCESink]:
+    """Build a Go-back-N pair for this message's byte count."""
+    pair = key.roce
+    assert pair is not None and stream.size is not None
+    cc = key.dcqcn.cc if key.dcqcn else None
+    if pair.hpcc:
+        cc = pair.hpcc.controller(src.rate)
+    sink = RoCESink(dst.env, host=dst, size=int(stream.size))
+    sender = RoCEPacketGenerator(
+        src.env,
+        stream,
+        host=src,
+        sink=sink,
+        mtu=key.packet_size,
+        rto=seconds(pair.retransmit_timeout_ns),
+        priority=key.priority,
+        cc=cc,
+    )
+    return sender, sink
+
+
 def attach(
     net: Network, rec: Recorder, fid: int, key: FlowKey, data: list[int], reply: list[int]
 ) -> None:
@@ -184,7 +234,6 @@ def attach(
     # The host creates RoCE frames only when it gives this sender a turn.
     pair = key.roce
     if pair is not None:
-        rto = seconds(pair.retransmit_timeout_ns)
         if pair.reorder_packets:
             sink = SelectiveRoCESink(
                 env, host=dst, size=size, mtu=mtu, reorder_packets=pair.reorder_packets
@@ -194,18 +243,12 @@ def attach(
                 stream,
                 host=src,
                 sink=sink,
-                rto=rto,
+                rto=seconds(pair.retransmit_timeout_ns),
                 priority=key.priority,
                 retry_limit=pair.retry_limit,
             )
         else:
-            cc = key.dcqcn.cc if key.dcqcn else None
-            if pair.hpcc:
-                cc = pair.hpcc.controller(src.rate)
-            sink = RoCESink(env, host=dst, size=size)
-            sender = RoCEPacketGenerator(
-                env, stream, host=src, sink=sink, mtu=mtu, rto=rto, priority=key.priority, cc=cc
-            )
+            sender, sink = roce_pair(stream, src, dst, key)
         sender.on_frame = rec.source(route=data).put
         sink.out = rec.source(dst.tx, route=reply)
         return
@@ -226,42 +269,59 @@ def attach(
         receiver.out = rec.source(dst.tx, route=reply)
         return
 
-    if key.transport == Transport.RENO:
-        controller = TCPReno(mss=mtu, cwnd=2 * mtu)
-    elif key.transport == Transport.CUBIC:
-        controller = TCPCubic(mss=mtu, cwnd=mtu)
-    else:
-        controller = DCTCP(mss=mtu)
-    tcp = TCPPacketGenerator(env, stream, controller, host=src)
-    dst.receivers[fid] = ack = TCPSink(env, host=dst)
+    tcp, ack = tcp_pair(stream, src, dst, key)
+    dst.receivers[fid] = ack
     tcp.out = rec.source(src.tx, route=data, kind="tcp_data")
     ack.out = rec.source(dst.tx, route=reply, kind="tcp_ack")
 
 
-def simulate(config: Table, output: Path) -> Counter[str]:
-    """Run the same input through Network, choosing routes before reading any CSV."""
-    env = simpy.Environment()
-    rec = Recorder(env)
-    fabric = config["topology"]["spectrum_x"]
-    graph = rail.build(
-        fabric["gpus"], fabric["gpus_per_server"], fabric["nics_per_asw"], fabric["psws"]
-    )
-    for _, _, edge in graph.edges(data=True):
-        if edge["type"] == "rail_spine":
-            edge["rate"] = fabric["uplink_rate_bps"]
+def fat_tree(k: int, per_edge: int) -> nx.Graph:
+    """The builder fills each rack. Keep just the hosts requested by Days."""
+    graph = fattree.build(k)
+    for node, layer in nx.get_node_attributes(graph, "layer").items():
+        if layer == "edge":
+            hosts = sorted(v for v in graph[node] if graph.nodes[v]["type"] == "host")
+            graph.remove_nodes_from(hosts[per_edge:])
+    return graph
 
-    # Days assigns IDs in sorted flow order. A scheduling class and a PFC
-    # priority need not coincide, even for packets from the same sender.
-    flows = sorted(map(flow_key, config["flow"]))
+
+def build(
+    env: simpy.Environment,
+    config: Table,
+    flows: list[FlowKey],
+    *,
+    network_type: type[Network] = Network,
+    graph: nx.Graph | None = None,
+) -> Network:
+    """Use all links, including idle ones, to reproduce Days' port numbers."""
     switch = config["switch"]
+    link = config.get("link", {})
+    topology = config.get("topology", {})
+    if "spectrum_x" in topology:
+        fabric = topology["spectrum_x"]
+        graph = rail.build(
+            fabric["gpus"], fabric["gpus_per_server"], fabric["nics_per_asw"], fabric["psws"]
+        )
+        for _, _, edge in graph.edges(data=True):
+            if edge["type"] == "rail_spine":
+                edge["rate"] = fabric["uplink_rate_bps"]
+        rate = fabric["nic_rate_bps"]
+        delay = seconds(fabric["link_delay_ns"])
+    else:
+        if graph is None:
+            tree = topology["fat_tree"]
+            graph = fat_tree(tree["k"], tree["hosts_per_edge"])
+        rate = switch["port_rate"]
+        delay = seconds(link["propagation_ns"])
+
+    # A scheduling class depends on the flow ID alone. A pause uses the
+    # priority of the flow or its feedback, which can differ from that class.
     weights = switch.get("weights") or switch.get("priorities") or [1]
 
     def classify(packet: Packet) -> int:
         assert isinstance(packet.flow_id, int)
         return packet.flow_id % len(weights)
 
-    delay = seconds(fabric["link_delay_ns"])
-    link = config.get("link", {})
     pfc = credit = None
     if "pfc" in link:
         delays = [delay] * (2 * graph.number_of_edges())
@@ -269,8 +329,7 @@ def simulate(config: Table, output: Path) -> Counter[str]:
     if "credit" in link:
         credit = Credit(**link["credit"], reverse_delay=delay)
 
-    rate = fabric["nic_rate_bps"]
-    net = Network(
+    return network_type(
         env,
         graph,
         rate,
@@ -285,8 +344,28 @@ def simulate(config: Table, output: Path) -> Counter[str]:
         telemetry=any(f.roce and f.roce.hpcc for f in flows),
     )
 
+
+def packet_counts(rec: Recorder) -> Counter[str]:
+    """Count packet kinds at creation, including packets later dropped."""
+    counts = Counter[str]()
+    counts["packets"] = len(rec.packets)
+    counts["drops"] = sum(row[2] == "dropped" for row in rec.arrivals)
+    counts["marks"] = sum(row.marked for row in rec.packets.values())
+    counts.update(row.kind for row in rec.packets.values())
+    return counts
+
+
+def simulate(config: Table, output: Path) -> Counter[str]:
+    """Run the same input through Network, choosing routes before reading any CSV."""
+    env = simpy.Environment()
+    rec = Recorder(env)
+
+    # Days assigns IDs in sorted flow order.
+    flows = sorted(map(flow_key, config["flow"]))
+    net = build(env, config, flows)
+
     # One router per run, one pair of paths per flow, including its retries.
-    router = rail.ECMP(graph)
+    router = rail.ECMP(net.graph)
     counts = Counter[str]()
     for fid, key in enumerate(flows):
         path, reply = router.routes(key.source, key.target)
@@ -299,11 +378,39 @@ def simulate(config: Table, output: Path) -> Counter[str]:
     # Days includes the last nanosecond. SimPy stops just before its deadline.
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     rec.write(output)
-    counts["packets"] = len(rec.packets)
-    counts["drops"] = sum(row[2] == "dropped" for row in rec.arrivals)
-    counts["marks"] = sum(row.marked for row in rec.packets.values())
-    counts.update(row.kind for row in rec.packets.values())
+    counts.update(packet_counts(rec))
     return counts
+
+
+def run_days(days: Path, source: Path, output: Path, seed: int) -> bool:
+    """Return False only on a compiler refusal. A crash or timeout fails the check."""
+    # Keep relative paths and commands on PATH usable from the scratch directory.
+    binary = Path(which(days) or days).resolve()
+    result = subprocess.run(
+        [
+            binary,
+            source,
+            "--engine",
+            "scalar",
+            "--observe",
+            "full",
+            "--output",
+            output,
+            "--quiet",
+        ],
+        cwd=source.parent,
+        check=False,
+        timeout=60,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 1 and result.stderr.startswith("error: failed to lower "):
+        print(f"seed={seed} refused: {result.stderr.strip()}")
+        return False
+    if result.returncode:
+        text = source.read_text(encoding="utf-8")
+        raise SystemExit(f"seed={seed}\n{text}\nDays exited {result.returncode}: {result.stderr}")
+    return True
 
 
 def compare(days: Path, seed: int) -> Counter[str] | None:
@@ -315,32 +422,8 @@ def compare(days: Path, seed: int) -> Counter[str] | None:
         text = scenario(seed)
         source.write_text(text, encoding="utf-8")
 
-        result = subprocess.run(
-            [
-                days,
-                source,
-                "--engine",
-                "scalar",
-                "--observe",
-                "full",
-                "--output",
-                expected,
-                "--quiet",
-            ],
-            check=False,
-            timeout=60,
-            capture_output=True,
-            text=True,
-        )
-
-        # Keep runtime failures separate from inputs the compiler refuses.
-        if result.returncode == 1 and result.stderr.startswith("error: failed to lower "):
-            print(f"seed={seed} refused: {result.stderr.strip()}")
+        if not run_days(days, source, expected, seed):
             return None
-        if result.returncode:
-            raise SystemExit(
-                f"seed={seed}\n{text}\nDays exited {result.returncode}: {result.stderr}"
-            )
 
         # This input is all ns.py sees. Compare only after it has written its trace.
         config = tomllib.loads(text, parse_float=Decimal)

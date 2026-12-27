@@ -5,7 +5,6 @@ Use --days BIN --seed N --cases M. Replay a failure with its mode, seed and --ca
 
 import argparse
 import re
-import subprocess
 import tomllib
 from collections import Counter
 from collections.abc import Callable
@@ -14,12 +13,8 @@ from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
 
-import networkx as nx
 import simpy
 
-from ns.flow.cc import TCPReno
-from ns.flow.cubic import TCPCubic
-from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
 from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
@@ -27,18 +22,24 @@ from ns.packet.packet import Packet
 from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink
 from ns.packet.sink import PacketSink
-from ns.packet.tcp_generator import TCPPacketGenerator
-from ns.packet.tcp_sink import TCPSink
-from ns.scheduler.credit import Credit
-from ns.topos import fattree, rail, routing
+from ns.topos import routing
 from ns.topos.network import Network
 from ns.utils.recorder import Recorder, Tap
 from ns.utils.schedule import seconds, to_ns
 from scripts.compare_days import Flow as FlowKey
-from scripts.compare_days import Table, Transport, first_difference, flow_key, marking, pause_policy
+from scripts.compare_days import Table, Transport, first_difference, flow_key
 from scripts.days_reference import flow, network, traffic
 from tests.exact.random_fabric import DISCIPLINES
-from tests.exact.random_rail import link_control, message
+from tests.exact.random_rail import (
+    build,
+    ecn_options,
+    link_control,
+    message,
+    packet_counts,
+    queue_weights,
+    run_days,
+    tcp_pair,
+)
 from tests.topos.test_days_network import observe_path, observe_spray
 
 MODES = ("random", "permute", "ecmp", "feedback")
@@ -100,18 +101,12 @@ nvlink_delay_ns = 25
     # Allow drops only when the fabric has no flow control. Marking replaces
     # the waiting limit in packets with a limit in bytes.
     capacity = rng.randint(1, 3) if control == "None" else 0
-    switch = ""
-    if discipline != "FIFO":
-        table = "priorities" if discipline == "SP" else "weights"
-        switch = f"{table} = {[rng.randint(1, 5) for _ in range(3)]}\n"
+    switch = queue_weights(rng, discipline)
 
     kinds = ["constant", "TCPReno", "TCPCubic", "selective"]
     if mode == "feedback" or rng.randrange(4):
         kinds.extend(["DCTCP", "selective-dcqcn", "cnp"])
-        limit = capacity * mtu if capacity else 256000
-        switch += f"""ecn_capacity_bytes = {limit}
-ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5 }}
-"""
+        switch += ecn_options(mtu, capacity * mtu)
     config = network(
         topology,
         seed=seed,
@@ -153,63 +148,6 @@ max_rate_gbps = {gbps}
         else:
             config += message(rng, src, dst, kind, mtu, gbps, longer)
     return config
-
-
-def build(env: simpy.Environment, config: Table, flows: list[FlowKey]) -> Network:
-    """Use all links, including idle ones, to reproduce Days' port numbers."""
-    switch = config["switch"]
-    link = config.get("link", {})
-    topology = config["topology"]
-    if "fat_tree" in topology:
-        tree = topology["fat_tree"]
-        graph = fattree.build(tree["k"])
-
-        # The builder fills each rack. Keep just the first one or two hosts.
-        for node, layer in nx.get_node_attributes(graph, "layer").items():
-            if layer == "edge":
-                hosts = sorted(v for v in graph[node] if graph.nodes[v]["type"] == "host")
-                graph.remove_nodes_from(hosts[tree["hosts_per_edge"] :])
-        rate = switch["port_rate"]
-        delay = seconds(link["propagation_ns"])
-    else:
-        fabric = topology["spectrum_x"]
-        graph = rail.build(
-            fabric["gpus"], fabric["gpus_per_server"], fabric["nics_per_asw"], fabric["psws"]
-        )
-        for _, _, edge in graph.edges(data=True):
-            if edge["type"] == "rail_spine":
-                edge["rate"] = fabric["uplink_rate_bps"]
-        rate = fabric["nic_rate_bps"]
-        delay = seconds(fabric["link_delay_ns"])
-
-    # A scheduling class depends on the flow ID alone. A pause uses the
-    # priority of the flow or its feedback, which can differ from that class.
-    weights = switch.get("weights") or switch.get("priorities") or [1]
-
-    def classify(packet: Packet) -> int:
-        assert isinstance(packet.flow_id, int)
-        return packet.flow_id % len(weights)
-
-    pfc = credit = None
-    if "pfc" in link:
-        delays = [delay] * (2 * graph.number_of_edges())
-        pfc = pause_policy(link["pfc"], flows, delays)
-    if "credit" in link:
-        credit = Credit(**link["credit"], reverse_delay=delay)
-
-    return Network(
-        env,
-        graph,
-        rate,
-        delay,
-        server=switch["discipline"],
-        weights=weights,
-        flow_classes=classify,
-        waiting_limit=switch["capacity"],
-        ecn=marking(switch, config["seed"], rate),
-        pfc=pfc,
-        credit=credit,
-    )
 
 
 def attach(
@@ -280,14 +218,8 @@ def attach(
         offsets.add(packet.packet_id)
         data.put(packet)
 
-    if key.transport == Transport.RENO:
-        cc = TCPReno(mss=mtu, cwnd=2 * mtu)
-    elif key.transport == Transport.CUBIC:
-        cc = TCPCubic(mss=mtu, cwnd=mtu)
-    else:
-        cc = DCTCP(mss=mtu)
-    tcp = TCPPacketGenerator(env, stream, cc, host=src)
-    dst.receivers[fid] = ack = TCPSink(env, host=dst)
+    tcp, ack = tcp_pair(stream, src, dst, key)
+    dst.receivers[fid] = ack
     tcp.out = Tap(send)
     ack.out = rec.source(dst.tx, route=reply, kind="tcp_ack")
 
@@ -361,10 +293,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
     rec.write(output)
     counts[mode] += 1
     counts[config["topology"]["category"]] += 1
-    counts["packets"] = len(rec.packets)
-    counts["drops"] = sum(row[2] == "dropped" for row in rec.arrivals)
-    counts["marks"] = sum(row.marked for row in rec.packets.values())
-    counts.update(row.kind for row in rec.packets.values())
+    counts.update(packet_counts(rec))
 
     # Each send uses up one position of the permutation, and so does each skip.
     if mode == "feedback":
@@ -384,32 +313,8 @@ def compare(days: Path, seed: int, mode: str) -> Counter[str] | None:
         text = scenario(seed, mode)
         source.write_text(text, encoding="utf-8")
 
-        result = subprocess.run(
-            [
-                days,
-                source,
-                "--engine",
-                "scalar",
-                "--observe",
-                "full",
-                "--output",
-                expected,
-                "--quiet",
-            ],
-            check=False,
-            timeout=60,
-            capture_output=True,
-            text=True,
-        )
-
-        # Only an input refused at compile time may be skipped.
-        if result.returncode == 1 and result.stderr.startswith("error: failed to lower "):
-            print(f"seed={seed} refused: {result.stderr.strip()}")
+        if not run_days(days, source, expected, seed):
             return None
-        if result.returncode:
-            raise SystemExit(
-                f"seed={seed}\n{text}\nDays exited {result.returncode}: {result.stderr}"
-            )
 
         # Days keeps one key per sorted flow in the spray state. No packet
         # choice or CSV row from Days enters the Python simulation.
