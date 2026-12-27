@@ -9,7 +9,7 @@ from ns.packet.packet import Packet
 from ns.scheduler.credit import refuse_loss
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
-from ns.utils.schedule import Origin, call_at, processed, serialization_ns, to_ns
+from ns.utils.schedule import Origin, call_at, processed, seconds, serialization_ns, to_ns
 
 
 class Transmissions(deque[tuple[int, Packet]]):
@@ -99,14 +99,13 @@ class PortStats(Occupancy):
 
 
 class Port(PortStats):
-    """A FIFO packet's departure time is known when it arrives
-    (``max(now, end of the previous service) + size / rate``).
+    """A FIFO packet departs at max(now, previous departure) + size / rate.
+    Size is in bits and rate in bits/s, read on admission. Rate zero skips
+    service, so switch to it only while idle. An element_id records entry
+    times in packet.perhop_time.
 
-    The formula uses size in bits and rate in bits/s. The port reads rate on
-    arrival and out on delivery. At rate 0, put() delivers immediately.
-    Set rate to 0 only while the port is idle, because later packets would
-    overtake the queue. Share the port's origin with its wire to order ties.
-    An element_id records entry times in packet.perhop_time.
+    Set delay in seconds before the first packet. The port reads out at
+    arrival, one delay after departure. A tap between port and link needs a Wire.
 
     qlimit bounds resident packets (bytes if limit_bytes), including service,
     downstream retention and departures at this instant. None is unlimited.
@@ -116,19 +115,17 @@ class Port(PortStats):
     """
 
     def __init__(
-        self,
-        env: simpy.Environment,
-        rate: float,
-        qlimit: int | None = None,
-        limit_bytes: bool = False,
+        self, env: simpy.Environment, rate: float,
+        qlimit: int | None = None, limit_bytes: bool = False,
         zero_downstream_buffer: bool = False,
-        element_id: int | str | None = None,
-        debug: bool = False,
-        origin: Origin | None = None,
-        waiting_limit: int | None = None,
+        element_id: int | str | None = None, debug: bool = False,
+        origin: Origin | None = None, waiting_limit: int | None = None,
+        delay: float = 0,
     ) -> None:
         super().__init__(env, qlimit, element_id, debug, origin)
         self.rate = rate
+        self.delay = delay
+        self._delivery = self._deliver  # Reuse the bound callback for every arrival.
         self.limit_bytes = limit_bytes
         self.waiting_limit = 0 if waiting_limit is None else waiting_limit
         if self.waiting_limit < 0:
@@ -147,28 +144,51 @@ class Port(PortStats):
         if self.packet_count:
             raise ValueError("Set zero_downstream_buffer while the port is empty.")
         self._retained = RetainedStore() if shared else None
-        self.store = self._queue if self._retained is None else self._retained
+
+    @property
+    def store(self) -> RetainedStore | Transmissions:
+        self._advance(to_ns(self.env.now))
+        return self._retained if self._retained is not None else self._queue
+
+    @property
+    def packet_count(self) -> int:
+        self._advance(to_ns(self.env.now))
+        return self._packets
+
+    @property
+    def byte_size(self) -> float:
+        self._advance(to_ns(self.env.now))
+        return self._bytes
 
     @property
     def busy(self) -> int:
+        self._advance(to_ns(self.env.now))
         return int(bool(self._queue))
 
     @property
     def busy_packet_size(self) -> float:
         return self._queue[0][1].size if self.busy else 0
 
-    def _count_waiting(self, now: int) -> None:
-        # At the first event of a new instant, only the head started earlier.
-        # Every admission then counts through this instant, even a zero-time one.
-        if now != self._instant:
+    def _advance(self, now: int) -> None:
+        """With propagation, service ends without a separate event."""
+        queue = self._queue
+        tied = 0
+        while self.delay and queue and queue[0][0] <= now:
+            end, packet = queue.popleft()
+            tied += end == now
+            if self._retained is None:
+                self.depart(packet.size, end)
+        if self.waiting_limit and now != self._instant:
             self._instant = now
-            self._waiting = max(0, len(self._queue) - 1)
+            # Only the head before this instant started service earlier.
+            self._waiting = max(0, len(queue) + tied - 1)
 
     def put(self, packet: Packet) -> simpy.Event | None:
-        """Admit and schedule one departure, or return None on a drop."""
+        """Admit and schedule one delivery, or return None on a drop."""
         now = to_ns(self.env.now)
-        if self.waiting_limit:
-            self._count_waiting(now)
+        delay = self.delay
+        if self.waiting_limit or delay:
+            self._advance(now)
         if not self.accepts(packet, now):
             return None
         self.admit(packet.size)
@@ -176,25 +196,34 @@ class Port(PortStats):
             self._retained.put(packet)
         if self.waiting_limit:
             self._waiting += 1
-        if self.rate:
-            start = self._queue[-1][0] if self._queue else now
+        rate = self.rate
+        if rate or delay:
+            queue = self._queue
+            start = queue[-1][0] if queue else now
             # Convert packet bytes to link bits and round each service up to ns.
-            end = start + serialization_ns(packet.size, self.rate)
-            self._queue.append((end, packet))
-            call_at(self.env, end, self._deliver, end, key=self.origin.draw())
+            end = start + serialization_ns(packet.size, rate) if rate else now
+            item = end, packet
+            queue.append(item)
+            arrival = end + max(0, to_ns(delay)) if delay else end
+            call_at(self.env, arrival, self._delivery, item, key=self.origin.draw())
         else:
-            self._deliver(now, packet)
+            self._deliver((now, packet), inline=True)
         return self._accepted
 
-    def _deliver(self, now: int, packet: Packet | None = None) -> None:
-        """A rate-zero port delivers inline. Timed deliveries take the FIFO head."""
-        if packet is None:
-            if self.waiting_limit:
-                self._count_waiting(now)
-            _, packet = self._queue.popleft()
-        # Finish local service before out.put() can re-enter this port.
-        if self._retained is not None:
-            self.out.put(packet, upstream_update=self.update, upstream_store=self.store)
+    def _deliver(self, transmission: tuple[int, Packet], inline: bool = False) -> None:
+        end, packet = transmission
+        retained = self._retained
+        if self.delay:
+            packet.current_time = seconds(end)
         else:
-            self.depart(packet.size, now)
+            if not inline:
+                if self.waiting_limit:
+                    self._advance(end)
+                self._queue.popleft()
+            if retained is None:
+                self.depart(packet.size, end)
+        # Sharing can be enabled while an earlier packet is still in flight.
+        if retained is None or (self.delay and packet not in retained.items):
             self.out.put(packet)
+        else:
+            self.out.put(packet, upstream_update=self.update, upstream_store=retained)

@@ -134,6 +134,17 @@ class Scheduler:
         self.upstream_stores: dict[Packet, Any] = {}
         self.upstream_updates: dict[Packet, Callable[[Packet], None]] = {}
 
+    @property
+    def delay(self) -> float:
+        """A scheduler adds no propagation. Only a plain FIFO Port can."""
+        return 0
+
+    @delay.setter
+    def delay(self, _: float) -> None:
+        raise ValueError(
+            "A scheduled output has no delay of its own. Connect its out to a Wire."
+        )
+
     def set_buffer(self, limit: int | None, name: str) -> PortStats:
         """Attach a switch's resident counters before the first arrival."""
         self.resident = PortStats(self.env, limit, name, self.debug, out=self)
