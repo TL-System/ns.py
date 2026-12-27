@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (December 27, 2026)
 
 Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 
@@ -117,3 +117,6 @@ or scheduler that sends straight into its own `Wire` (`origin=port.origin`),
 with a number as delay, [books the arrival](docs/model_notes.md#booking-ahead)
 at the far end ahead. That saves one more event per packet on each link. The
 links of a `Network` with a delay are set up this way.
+
+On a k=4 fat tree, one processor core simulates the same traffic 2.0 times as
+fast as version 0.5.0 with UDP, 2.1 times with TCP CUBIC and 3.5 times with DRR.

@@ -10,7 +10,7 @@ second and sizes in bytes. The models deliberately omit some production
 protocol mechanisms; read the [model notes](docs/model_notes.md) before
 interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/protocols.md) shows what is here, and the
-[changelog](CHANGELOG.md) what changed since version 0.5.0.
+[changelog](CHANGELOG.md) what changed in version 0.6.0.
 
 ## A first simulation
 
@@ -63,21 +63,17 @@ The `0` in `route`, `receivers`, `Flow` and `arrivals` is the flow ID.
 
 ## Installation
 
-This page describes the current code on GitHub. Install it with:
-
-```shell
-pip install git+https://github.com/TL-System/ns.py
-```
-
-### From PyPI
+Install the latest release from PyPI:
 
 ```shell
 pip install ns.py
 ```
 
-This installs the latest release, 0.5.0 (October 2026), which lacks most of
-what this page describes, including `Network`. The program above does not run
-on it.
+Or install the current code from GitHub:
+
+```shell
+pip install git+https://github.com/TL-System/ns.py
+```
 
 Both need Python 3.14 or later, except 3.14.1.
 
