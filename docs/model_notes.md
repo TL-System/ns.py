@@ -4,10 +4,11 @@ ns.py teaches network behavior through small SimPy components. A source calls
 `out.put(packet)`. A port or scheduler serializes packets, a wire adds propagation
 delay, and a sink records arrivals.
 
-The [test suite](../tests/) groups checks by component. The TCP CPU fixtures
-use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
-`9ff20eac`. Ordinary pytest runs read the recorded fixtures without Rust or Days.
-[Reference instructions](../tests/reference/README.md) describe regeneration.
+The [test suite](../tests/) groups checks by component. The TCP CPU fixtures and
+the [packet records](../tests/reference/days/README.md) use Days `fa99eb32`. The
+older FIFO and scheduler CPU fixtures use `9ff20eac`. Ordinary pytest runs read
+the recorded fixtures without Rust or Days. [Reference
+instructions](../tests/reference/README.md) describe regeneration.
 
 ## Time, size, and observation
 
@@ -15,7 +16,7 @@ use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
 | --- | --- |
 | Simulation clocks, arrival distributions, RTT/RTO | Seconds at the API. TCP senders schedule on whole nanoseconds. |
 | `Packet.size`, buffer byte limits, token capacities | Bytes; generic packets may have fractional size for analytical queue models. Payload is opaque and does not determine serialization size. |
-| Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers assume a positive rate. |
+| Port/scheduler/shaper link rates | Bits/second. Service takes `8 * packet.size / rate` seconds. FIFO ports and schedulers round each transmission up to a whole nanosecond. Port rate zero means unlimited service. Schedulers raise a `ValueError` for a rate that is not positive. |
 | `StackDelayer.speed` | Bytes/second. |
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
@@ -304,20 +305,21 @@ service, the monitors report one waiting and two resident packets.
 A switch output can be extended in the same way, and `buffer_size` then covers
 all its stages. To add a scheduler before the one in the switch, give it both
 flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs
-an output with a scheduler, as in `FairPacketSwitch`. To add one
-after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives
-and `ports[i].out` to a scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
-to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must
-forward `upstream_update` and `upstream_store` with the packet.
+an output with a scheduler, as in `FairPacketSwitch`. To add one after it, set
+`ports[i].zero_downstream_buffer = True` before any packet arrives and
+`ports[i].out` to a scheduler with `zero_buffer=True`. A tap that only watches
+the packets admitted to a scheduled output can also take the place of
+`egress_ports[i].out`. Its `put` must forward `upstream_update` and
+`upstream_store` with the packet.
 
 ## Marking and link control
 
 Each scheduler accepts `ecn` and either `pfc` or `credit`. With any of these
-options, `SimplePacketSwitch` uses a `FIFOServer` per output with the same
-counters as `FairPacketSwitch`. Otherwise each output is a one-event `Port`.
-A queue rejection takes no buffer slot. Each control message adds one
-arrival event, outside the data queue. A stopped link finishes its current
-transmission, then schedules nothing until a packet can go.
+options, or `telemetry=True` for [HPCC](#hpcc), `SimplePacketSwitch` uses a
+`FIFOServer` per output with the same counters as `FairPacketSwitch`. Otherwise
+each output is a one-event `Port`. A queue rejection takes no buffer slot. Each
+control message adds one arrival event, outside the data queue. A stopped link
+finishes its current transmission, then schedules nothing until a packet can go.
 
 ### ECN
 
@@ -333,8 +335,8 @@ ports take successive draws from the ramp, so give each run a new `ECNRamp`
 to repeat its marks.
 
 As in Days, every data packet can acquire `ce`, including data from senders
-that ignore ECN. This differs from RFC 3168 §5. ACKs consume space and
-never acquire a mark. An earlier mark survives every downstream hop.
+that ignore ECN. This differs from RFC 3168 §5. ACKs, NACKs and CNPs consume
+space and never acquire a mark. An earlier mark survives every downstream hop.
 
 ### Priority flow control
 
@@ -403,12 +405,13 @@ must also fit the contributions of all incoming links. ns.py checks
 
 ### Link credits
 
-Set [`Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`](../ns/scheduler/credit.py)
-on the transmitter of each link **into a switch**. For a switch with mixed
-outputs use a list such as `credit=[Credit(8, 512), None]`. The output
-to a host returns input credits but spends none. Each transmitter gets
-its own pool shared by its classes. Pass `credit=Credit(8, 512)` to
-`Host` for the first link. Use a scheduler as the receiver.
+Set [`Credit(initial_credits, unit_bytes, coalesce_units=1,
+reverse_delay=0)`](../ns/scheduler/credit.py) on the transmitter of each link
+**into a switch**. For a switch with mixed outputs use a list such as
+`credit=[Credit(8, 512), None]`. The output to a host returns input credits but
+spends none. Each transmitter gets its own pool shared by its classes. Pass
+`credit=Credit(8, 512)` to `Host` for the first link. Use a scheduler as the
+receiver.
 
 Service spends `ceil(size / unit_bytes)` whole units. If the winner cannot
 fit, the scheduler waits without spending a grant or searching for a
@@ -428,44 +431,55 @@ deadlock. The simulator does not detect them.
 
 ## Congestion control and transport
 
-TCP sends directly on a start, an application write or an ACK. An
-immediate ACK can return inside `out.put()`. The sender finishes the current
-send before handling another request to transmit. A future application write
-has one wakeup, and a due write needs none. New data stops at the exclusive
-`finish_time`. The plain SimPy event `sender.action` signals the last new send
-or the deadline. Outstanding bytes can still recover and drain afterward.
+A [`TCPPacketGenerator`](../ns/packet/tcp_generator.py) sends a `Flow` to a
+`TCPSink`. It takes its congestion control as an object, one per flow: `TCPReno`
+from `ns.flow.cc`, `TCPCubic` from `ns.flow.cubic` or `DCTCP` from
+`ns.flow.dctcp`. Their `mss` and `cwnd` are in bytes. `mss` defaults to 512 and
+so does the `cwnd` of Reno, which does not follow `mss`, so give both, as in
+`TCPReno(mss=1000, cwnd=2000)`. CUBIC starts with at least one segment, and DCTCP
+with two by default. `ssthresh` defaults to 65,535 bytes.
 
-Each `TCPSink` tracks one byte stream starting at zero. Every arrival gets
-an immediate 40-byte cumulative ACK. The sink merges overlapping ranges and
-acknowledges the contiguous prefix. `bytes_delivered` measures this prefix.
-Inherited statistics include duplicate arrivals. A standalone sink adds
-10000 to the data flow ID for ACK routing. With a [host](exact.md#tcp-flows)
-at each endpoint, ACKs keep the data flow ID and share the transmit queue.
-`Packet.packet_id` remains the byte offset. The host assigns a distinct
-`uid` to every attempt and ACK.
+```python
+import simpy
 
-Each connection has one timer for the oldest unacknowledged byte. A timeout
-or three duplicate ACKs record the end of the current flight. An advancing
-ACK below this point retries the next hole first. During fast recovery a
-partial ACK or an extra duplicate ACK may release one fresh segment.
-Retransmissions add no new bytes to flight. Reno, CUBIC and DCTCP measure RTT
-from the echoed `sent_time` of the received attempt, even on a retry. They
-use at least one nanosecond and floor each RFC 6298 average. A hand-built
-ACK without that echo supplies a sample only for a single unambiguous range.
+from ns.flow.cubic import TCPCubic
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
 
-Reno counts newly acknowledged bytes and halves actual flight on loss.
-Reno and DCTCP can spend a small amount of remaining credit on a short
-segment. CUBIC saves credit until the whole next segment fits. It uses a
-billion units per MSS, floors K to integer nanoseconds and retains
-`beta=0.7` of flight by default, with a two-segment threshold floor.
-It uses Reno slow start without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
+env = simpy.Environment()
+a, b = Host(env, 8e9), Host(env, 8e9)
+port = Port(env, 1e9, qlimit=20)
+a.out, port.out, b.out = port, b, a
+
+b.receivers[0] = sink = TCPSink(env, host=b)
+TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), TCPCubic(mss=1000, cwnd=2000), host=a)
+env.run()
+print(sink.bytes_delivered, port.packets_dropped)
+```
+
+By default all data is ready at the start. To let the application write over
+time, give the `Flow` an `arrival_dist`, which returns the seconds between writes,
+and a `size_dist`, which returns the bytes per write.
+
+Reno counts newly acknowledged bytes and halves actual flight on loss. CUBIC uses
+a billion units per MSS, floors K to integer nanoseconds and retains `beta=0.7`
+of flight by default, with a two-segment threshold floor. It uses Reno slow start
+without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
 compare seven Days runs, including loss recovery, with integer equality.
 
-DCTCP sets `ect` on data and retries. A queue can mark `ce`. The sink copies
-that packet's mark to `ece` on its ACK, even for duplicates and out-of-order
-arrivals. ACKs have `ect` clear. DCTCP tracks the marked byte fraction and
-can cut its window once when an observation window closes. Reno and CUBIC
-ignore marks. The models omit handshakes, SACK, receive windows and delayed ACKs.
+DCTCP sets `ect` on data and retries. A queue with an [`ECNRamp`](#ecn) can
+mark `ce`; give it equal thresholds and `pmax=1` for the step that DCTCP
+expects. The sink copies that packet's mark to `ece` on its ACK, even for
+duplicates and out-of-order arrivals. ACKs have `ect` clear. DCTCP tracks the
+marked byte fraction and can cut its window once when an observation window
+closes. Reno and CUBIC ignore marks.
+
+The [TCP timing contract](tcp_timing.md) explains when a sender transmits, what
+the receiver acknowledges, loss recovery, RTT and RTO, and what the models leave
+out.
 
 ### RoCE Go-back-N
 
@@ -478,7 +492,7 @@ links for data and returning ACKs. Yield `sender.action` to wait until the
 last byte is acknowledged.
 
 The card finishes its current frame, then considers arrivals and timers
-at that instant before choosing again. Eligible RoCE ACKs and NACKs go first
+at that instant before choosing again. Eligible RoCE ACKs, NACKs and CNPs go first
 in order of enqueue time, flow ID and transmission ID. The remaining turns
 go to waiting senders in registration order, skipping paused priorities.
 All ordinary packets, including TCP ACKs, take one place after the senders.
@@ -580,7 +594,9 @@ and the window count payload bytes.
 HPCC sets `sender.window` and `sender.rate` from the busiest link, following
 Li et al. (SIGCOMM 2019, Algorithm 1). ECN marks play no part in this
 calculation. Use Go-back-N and leave `window`, `variable_window` and `rate`
-unset. The additive step defaults to one MTU.
+unset. The additive step defaults to one MTU. `min_rate` defaults to 100 Mbit/s,
+or to `max_rate` if that is lower. On slower links set a smaller one, or the
+window cannot shrink.
 With `rto=0`, even the minimum window must reach the next ACK. As in Days,
 a tick stays fixed up to one base RTT ahead. It checks the rate again
 when it fires. A pause consumes pacing time, so a sender can resume
@@ -627,7 +643,8 @@ assert sender.snd_una == sink.bytes_delivered == 256_000
 Give each flow its own controller and sink. The target counts the links on
 the way to the receiver. After `net.route` on a `Network` the sender knows
 their number. Without it, include both hosts in `flow.path`, or set
-`Swift(hops=...)`. With none of these, it assumes one link. A small window can earn up to
+`Swift(hops=...)`. With none of these, it assumes one link. `base_target_ns`
+defaults to 25,000, and `flow_scale_ns` to 0, which is off. A small window can earn up to
 `flow_scale_ns` extra delay. Read the current target in `cc.target_delay`.
 
 Both cards stamp the start of transmission. On each reply the sender
@@ -717,7 +734,9 @@ repairs that actually started transmission.
 
 Give each sender its own [controller](../ns/flow/dcqcn.py) with
 `cc=DCQCN(max_rate=host.rate)`. Switch ports need `ecn=ECNRamp(...)` to
-mark packets, or DCQCN never slows down.
+mark packets, or DCQCN never slows down. Its rate never falls below `min_rate`,
+100 Mbit/s by default. On slower links set a smaller `min_rate`, or marks cannot
+slow the flow.
 
 In this incast, two 8 Gbit/s senders share one 8 Gbit/s switch port. At
 4,000 queued bytes the port starts marking packets. The sink returns a
@@ -771,16 +790,76 @@ timer fires. With `variable_window=True`, the sender scales a positive
 `window` by the current rate divided by the maximum rate, rounding down
 to whole bytes with a minimum of one.
 
+## Topologies and routes
+
+Each of these modules in [`ns/topos`](../ns/topos/) has a `build` function that
+returns a NetworkX graph for [`Network`](../ns/topos/network.py).
+
+| Call | Shape |
+| --- | --- |
+| `fattree.build(k)` | Three layers of `k`-port switches, with `k**3 / 4` hosts. |
+| `leaf_spine.build(leaves, spines, hosts_per_leaf=1)` | Every leaf links to every spine. |
+| `rail.build(gpus, gpus_per_server, nics_per_asw, psws)` | A rail-optimized GPU fabric. |
+| `dragonfly.build(routers_per_group, global_ports_per_router, hosts_per_router=1)` | Fully meshed groups, one link between each pair of groups. |
+| `torus.build(dim, n)` | A ring, grid or cube that wraps around, one host per switch. |
+
+Every node has a `type`, "host" or "switch", and a `layer`. The builders set no
+rate or delay, so `rate` (bits/s) and `delay` (seconds) of `Network` apply to
+every link. Set the `rate` or `delay` attribute of an edge to override them in
+both directions. You can also pass your own graph if each node has a `type` and
+each host has one link.
+
+A path is a list of node names from one host to another.
+[`ns.topos.routing`](../ns/topos/routing.py) finds them:
+
+- `shortest_path(graph, src, dst)` returns one shortest path.
+- `all_shortest_paths(graph, src, dst)` returns all of them, for nodes whose
+  names can be sorted, such as all integers or all strings.
+- `ecmp(paths, flow_id, seed=0)` picks one of them by a hash of the flow ID.
+  This hash is not that of Days. To compare with Days use `fat_tree_ecmp` or
+  `rail.ECMP`.
+- `fat_tree_ecmp(paths, flow_hash)` picks one on a fat tree as Days does, with
+  the hash from `fat_tree_flow_hash`.
+
+Here two spines give two paths between hosts on different leaves, and the
+uplinks are faster than the host links.
+
+```python
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import leaf_spine
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+env = simpy.Environment()
+graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "leaf_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+paths = all_shortest_paths(graph, 4, 6)
+net.route(0, ecmp(paths, 0))
+net.hosts[6].receivers[0] = sink = PacketSink(env)
+ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
+env.run()
+print(paths, sink.packets_received[0])
+# [[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
+```
+
 ## Collective transfers
 
-The [AllReduce example](../examples/allreduce.py) runs a
-[message schedule](../ns/collectives/) with
-[`Collective(net, messages, hosts)`](../ns/collectives/runner.py). List the
-network's host labels in rank order. Each message takes a shortest path and
-its replies follow the reverse path. Use distinct ranges of flow IDs for
-successive or concurrent calls. Each ID is `first_flow + message.id`, with
-`first_flow=0` by default. For a Days replay, create the collectives in
-flow order so each host reserves packet IDs in the same order.
+The [AllReduce example](../examples/allreduce.py) runs a [message
+schedule](../ns/collectives/) with [`Collective(net, messages,
+hosts)`](../ns/collectives/runner.py). List the network's host labels in rank
+order. Every message between two hosts takes the same shortest path, and its
+replies follow the reverse path. A collective uses neither ECMP nor spraying.
+Use distinct ranges of flow IDs for successive or concurrent calls. Each ID is
+`first_flow + message.id`, with `first_flow=0` by default. For a Days replay,
+create the collectives in flow order so each host reserves packet IDs in the
+same order.
 
 As in Days, a rank waits for the final ACK of each send in `message.after`
 and the last in-order byte of each incoming message in that list. It can
@@ -854,15 +933,44 @@ seconds in ns.py. For a Days replay, pass its positive `reduce_ns` in seconds.
 
 ## RED, shaping, sources, and real traffic
 
-On every arrival, `REDPort` updates its exponentially weighted average of
-resident packets or bytes, including departures at that instant. A capacity
+### Sources
+
+`ConstantSource(host, packet_size, interval)` sends packets of one size at a
+fixed interval through a host. It stops once at least `size` bytes are sent. Every
+packet has the full `packet_size`, so `size=2500` with 1,000-byte packets sends
+3,000 bytes. Its `finish` is exclusive.
+
+`DistPacketGenerator` draws sizes and intervals from functions that you supply.
+
+Distribution sources emit first at their initial delay; subsequent intervals
+are finite and nonnegative, and zero permits same-time bursts. A finite byte
+budget shortens the final packet exactly. Its `finish` is exclusive.
+[`TracePacketGenerator`](../ns/packet/trace_generator.py) reads lines of
+`flow_id packet_id time size`, or `packet_id time size` if you pass `flow_id`.
+Its times are relative to the start of the source, nondecreasing, and keep file
+order on ties. Its `finish` is exclusive too.
+An unbounded callable source must eventually advance time and bytes as needed.
+Flow streaming helpers retain future arrivals across polls. MAP/BMAP helpers
+validate balanced transition tables and use stationary-time initialization;
+Pareto on/off helpers use seconds and a bit-budget endpoint for packet bursts.
+The [Pareto iterator](../ns/utils/generators/pareto_onoff_generator.py) starts
+with an off interval. `DistPacketGenerator` sends its first packet before
+drawing that interval, so the initial off period delays the second packet.
+
+### RED and shapers
+
+On every arrival, [`REDPort`](../ns/port/red_port.py) updates its exponentially
+weighted average of resident packets or bytes, including departures at that
+instant. A capacity
 drop updates the average without consuming a random draw. RED drops at or
 above the maximum threshold and draws independently between thresholds.
 There is no count correction, ECN marking, or continuous idle decay. The
 [RED tests](../tests/port/test_red_port.py) use explicit draws to check
 thresholds and capacity limits.
 
-Token buckets begin full, refill byte credit at `rate_bps / 8`, and cap idle
+The token buckets in [`TokenBucketShaper`](../ns/shaper/token_bucket.py) and
+[`TwoRateTokenBucketShaper`](../ns/shaper/two_rate_token_bucket.py) begin full,
+refill byte credit at their rate in bits/s divided by 8, and cap idle
 credit. Single-rate tokens gate departures unless optional peak serialization
 is enabled, when they gate serialization starts. Completed-packet windows can
 then bunch and require a packetization allowance. Oversized packets wait for
@@ -877,25 +985,24 @@ drops. The [shaper tests](../tests/shaper/test_token_buckets.py) check burst
 and rate limits as well as color decisions. The
 [meter tests](../tests/utils/test_trtcm.py) check colors on arrival.
 
-Distribution sources emit first at their initial delay; subsequent intervals
-are finite and nonnegative, and zero permits same-time bursts. A finite byte
-budget shortens the final packet exactly. Trace times are source-relative,
-nondecreasing, and retain file order on ties. Both use exclusive finish times.
-An unbounded callable source must eventually advance time and bytes as needed.
-Flow streaming helpers retain future arrivals across polls. MAP/BMAP helpers
-validate balanced transition tables and use stationary-time initialization;
-Pareto on/off helpers use seconds and a bit-budget endpoint for packet bursts.
-The [Pareto iterator](../ns/utils/generators/pareto_onoff_generator.py) starts
-with an off interval. `DistPacketGenerator` sends its first packet before
-drawing that interval, so the initial off period delays the second packet.
+### Splitting, choosing and delaying
 
-Socket proxies count actual payload bytes, keep distinct TCP connections/UDP
-clients, and preserve whole UDP datagrams. They use positive cooperative polls
-and monotonic wall deadlines within plain SimPy. EOF closes an entire TCP flow;
-late simulated packets cannot reopen its ID. Explicit `close()` releases owned
-sockets and queued sends. They omit half-close and simulated TCP loss repair,
-and have no current CPU counterpart. [Proxy notes](proxies.md) explain setup,
-timeouts, polling latency, statistics, and resource lifetime.
+- [`Splitter`](../ns/utils/splitter.py) sends each packet to `out1` and a copy to
+  `out2`.
+- `NWaySplitter(N)` does the same for the `N` places of its list `outs`.
+- [`RandomDemux`](../ns/demux/random_demux.py) picks an output for each packet at
+  random, in proportion to the weights you give.
+- [`FlowDemux`](../ns/demux/flow_demux.py) sends a packet to the output whose
+  index is its flow ID, or else to `default`.
+- [`Delayer`](../ns/utils/delayer.py) holds each packet for a uniform random time
+  up to `max_delay` seconds, without letting one overtake another.
+
+### Real traffic
+
+`ProxyPacketGenerator` and `ProxySink` carry the payloads of real TCP and UDP
+sockets through a simulated network, in a plain `simpy.Environment`. Call
+`close()` on both when the run ends. The [proxy notes](proxies.md) explain flow
+identity, timing, statistics and limits.
 
 For a finite teaching experiment, run
 `uv run --locked python examples/composed_network.py`. Change one rate,

@@ -7,6 +7,11 @@ traffic. Compare these files byte for byte, preserving row order at ties.
 `csv_sha256` records their digests. The Python test needs neither Rust nor a
 Days checkout.
 
+`nvlink_times.csv` lists, for each transfer of the NVLink, NVLS and hierarchical
+cases, when it starts, when the send completes and when the last byte arrives, in
+nanoseconds, as Days reports them in `collective.csv`. The
+[extraction script](../../collectives/nvlink_reference.py) rewrites it.
+
 ## Regeneration
 
 Build the `days` executable once from a clean Days checkout at
