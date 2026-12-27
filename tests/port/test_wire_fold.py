@@ -15,6 +15,7 @@ from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
 from ns.switch.fair import FairPacketSwitch
 from ns.switch.switch import SimplePacketSwitch
+from ns.utils.recorder import Recorder
 from ns.utils.schedule import Origin, call_at, seconds
 
 
@@ -159,6 +160,48 @@ def test_another_sender_cannot_enter_through_the_last_booked_instant(now: int) -
     env.run()
     assert sink.packet_sizes[0] == [3, 4, 1]
     assert sink.arrivals[0] == [seconds(t) for t in (13, 17, 18)]
+
+
+def test_a_second_port_with_the_same_origin_cannot_book_an_earlier_entry() -> None:
+    env = simpy.Environment()
+    slow = Port(env, 1e9)
+    slow.out = wire = Wire(env, seconds(10), origin=slow.origin)
+    wire.out = PacketSink(env)
+    fast = Port(env, 8e9, origin=slow.origin)
+    fast.out = wire
+    # The slow port sends until 8 ns, the fast one would be done at 1 ns.
+    slow.put(Packet(0, 1, 1))
+    with pytest.raises(ValueError, match="has one sender"):
+        fast.put(Packet(0, 1, 2))
+
+
+@pytest.mark.parametrize("change", ["loss", "debug", "tap"])
+def test_a_port_books_only_behind_booked_packets(change: str) -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    port.out = wire = Wire(env, seconds(10), origin=port.origin)
+    wire.out = sink = PacketSink(env)
+
+    # Each of these gives a packet an event of its own when it enters the wire.
+    if change == "loss":
+        wire.loss_dist = lambda packet_id: 1
+    elif change == "debug":
+        wire.debug = True
+    else:
+        port.out = Recorder(env).departure(wire, link=0, source=0, target=1)
+    for packet_id in range(3):
+        port.put(Packet(0, 2, packet_id))
+
+    # It ends at 3 ns, with two packets still in the port. The next one, at
+    # 5 ns, must not book ahead of them. The last one finds the port idle.
+    env.run(until=seconds(3))
+    wire.loss_dist, wire.debug, port.out = None, False, wire
+    call_at(env, 5, port.put, Packet(0, 2, 3))
+    call_at(env, 20, port.put, Packet(0, 2, 4))
+    env.run()
+    lost = 1 if change == "loss" else 0
+    assert sink.arrivals[0] == [seconds(t) for t in (12, 14, 16, 18, 32)[lost:]]
+    assert port.packet_count == 0 and wire.packets_rec == 5
 
 
 def test_can_change_wire_settings_only_after_all_booked_entries() -> None:
