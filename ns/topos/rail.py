@@ -168,10 +168,14 @@ class ECMP:
         Call once per routed message in flow order for data and feedback. Both
         paths are lists of node IDs that start at their sender: the first runs
         from `src` to `dst`, the second from `dst` back to `src`. Feedback means
-        the ACKs and NACKs that the receiver returns.
+        ACKs, NACKs and congestion notifications.
 
         The two paths may cross different spines, because the receiver's rail
-        switch hashes the feedback header on its own.
+        switch hashes the feedback header on its own. Give a `Network` both
+        paths from one call. A second call would allocate the next source port.
+
+            path, reply = router.routes(src, dst)
+            net.route(flow_id, path, reply_path=reply)
         """
 
         if src == dst or src not in self._asw or dst not in self._asw:

@@ -14,7 +14,7 @@ from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.ecn import ECNRamp
-from ns.topos import fattree, routing
+from ns.topos import fattree, rail, routing
 from ns.topos.network import Network
 from ns.utils.recorder import Recorder
 from scripts.days_reference import FIXTURES, PACKET_FILES
@@ -86,6 +86,38 @@ def test_days_fat_tree_ecmp(tmp_path: Path) -> None:
 
     env.run()
     check_trace(rec, tmp_path, "ecmp_fat_tree")
+
+
+def test_days_rail_ecmp(tmp_path: Path) -> None:
+    """The first message crosses spine 9, the second spine 8. Both replies use 8."""
+    env = simpy.Environment()
+    rec = Recorder(env)
+    graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
+
+    # NICs run at 8 Gbit/s. The links between switches run twice as fast.
+    for _, _, edge in graph.edges(data=True):
+        if edge["type"] == "rail_spine":
+            edge["rate"] = 16e9
+    net = Network(env, graph, rate=8e9, delay=100e-9, waiting_limit=32)
+    router = rail.ECMP(graph)
+
+    # Reuse the router so the second message gets the next source port.
+    left, right = net.hosts[1], net.hosts[2]
+    for fid, start in enumerate([0, 10e-6]):
+        path, reply = router.routes(1, 2)
+        net.route(fid, path, reply)
+        forward = observe_path(net, rec, fid, path)
+        reverse = observe_path(net, rec, fid, reply, feedback=True)
+
+        stream = Flow(fid, 1, 2, size=2000, start_time=start)
+        cc = TCPReno(mss=1000, cwnd=2000)
+        sender = TCPPacketGenerator(env, stream, cc, host=left)
+        right.receivers[fid] = sink = TCPSink(env, host=right)
+        sender.out = rec.source(left.tx, route=forward, kind="tcp_data")
+        sink.out = rec.source(right.tx, route=reverse, kind="tcp_ack")
+
+    env.run()
+    check_trace(rec, tmp_path, "ecmp_rail")
 
 
 def test_days_dcqcn_notifications_retrace_the_data_path(tmp_path: Path) -> None:

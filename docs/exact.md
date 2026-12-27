@@ -157,6 +157,32 @@ window and rate at every ACK. The `hpcc-mixed` runs add fixed-rate RoCE,
 both forms of DCQCN, TCP and constant sources in both directions.
 See the [incast example](model_notes.md#hpcc).
 
+## Rail ECMP
+
+The [network tests](../tests/topos/test_days_network.py) run the two ECMP
+references through `Network` and compare the same three CSVs. In
+[`ecmp_rail`](../tests/reference/days/ecmp_rail.json) the first TCP message
+crosses spine 9 and the second crosses spine 8. ACKs for both cross spine 8.
+Days numbers the switches from zero. The [Python example](model_notes.md#rail-ecmp)
+adds six to each switch ID to leave room for four GPUs and two reserved
+NVSwitch IDs.
+
+```sh
+uv run --locked pytest -q tests/topos/test_days_network.py -k ecmp
+```
+
+With a Days binary, the [rail check](../tests/exact/random_rail.py) generates
+SpectrumX fabrics and uses `SimAiEcmp`. It sorts the explicit flows before
+assigning one source port per message, starting at 10000 independently for
+each ordered GPU pair. NIC and uplink rates differ. Days uses a single
+`link_delay_ns` for both tiers, varied between runs. The mixes cover TCP,
+RoCE, ECN, short queues, PFC and credits. A mismatch prints the seed,
+scenario and first differing row. The count excludes inputs Days refused.
+
+```sh
+uv run --locked python tests/exact/random_rail.py --days "$DAYS" --seed 20261227 --cases 200
+```
+
 ## Switch settings
 
 Each directed switch link has its own queue. The scenario's `[switch]`
@@ -244,10 +270,10 @@ serialization up to whole nanoseconds. The run includes the final nanosecond
 of the scenario. A queued packet has a descriptor, and a packet in flight
 can have a departure without a matching arrival.
 
-The remaining references are outside this end-to-end check.
+The [ECMP checks](#rail-ecmp) run `ecmp_fat_tree` and `ecmp_rail` separately
+from `scripts/compare_days.py`. The remaining references are outside these checks.
 
-- Transport and routing include `swift`,
-  `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
+- Transport and routing include `swift`, `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
   `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.

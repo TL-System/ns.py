@@ -156,10 +156,10 @@ class Network:
 
     Traffic
     -------
-    Call `route(flow_id, path)` for every flow. Send via `hosts[src].tx` (make it
-    the `out` of a source) and register receivers on the destination, as
-    `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints
-    `host=hosts[node]`.
+    Call `route(flow_id, path)` for every flow. Replies retrace the path unless
+    you supply a separate `reply_path`. Send via `hosts[src].tx` (make it the
+    `out` of a source) and register receivers on the destination, as
+    `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints `host=hosts[node]`.
 
     Measuring
     ---------
@@ -449,46 +449,69 @@ class Network:
             else:
                 tx.out = self.wires.add((u, v), tx, latency, node)
 
-    def route(self, flow_id: Hashable, path: Sequence[Hashable]) -> None:
-        """Install one host-to-host path and the reverse route for its replies.
+    def _check_path(self, path: Sequence[Hashable]) -> None:
+        """Check a route in either direction before installing it on any switch."""
+
+        # Name a missing node before looking for its links.
+        for node in path:
+            if node not in self.hosts and node not in self.switches:
+                raise ValueError(f"Unknown node {node!r}.")
+
+        # Visiting a switch twice would require two next hops for the same flow.
+        if len(path) < 2 or path[0] not in self.hosts or path[-1] not in self.hosts:
+            raise ValueError("A path must start and end at distinct hosts.")
+        if len(set(path)) != len(path):
+            raise ValueError("A path cannot repeat a node.")
+
+        for u, v in pairwise(path):
+            if (u, v) not in self.ports:
+                raise ValueError(f"No link from {u!r} to {v!r}.")
+
+    def route(
+        self,
+        flow_id: Hashable,
+        path: Sequence[Hashable],
+        reply_path: Sequence[Hashable] | None = None,
+    ) -> None:
+        """Install a flow's data path and the path for its replies.
 
         `path` lists node names from the sending host to the receiving host, such
         as `["a", "s", "b"]`. `ns.topos.routing.shortest_path` returns one.
+        Replies retrace it by default. An explicit `reply_path` runs from the
+        receiving host back to the sender and may cross different switches.
+        For rail ECMP, use `net.route(flow_id, *router.routes(src, dst))`.
 
-        Each switch on the path gets two entries for `flow_id`: data goes to the
-        next node, and replies go to the previous one, so they retrace the path.
         A reply is a packet with an acknowledgment number (TCP or RoCE ACKs and
-        NACKs) or a RoCE control packet, and carries the same flow ID as the
-        data. Hosts need no entry, as they have only one link.
+        NACKs) or a RoCE control packet, such as a congestion notification (CNP).
+        It carries the same flow ID as the data. PAUSE frames and link credits are
+        not replies: on either path they go back one link, to the previous
+        transmitter. HPCC ACKs return the data path's stamps and collect no new ones.
 
         This only fills forwarding tables. Attaching the source and the sink to
         the two hosts is up to the script. A flow can be routed once. Call this
         before creating an HPCC sender, which needs the number of switches.
         """
 
-        # Check everything before changing any table, so that a refused call
-        # leaves no half-installed route behind.
+        # Check both paths before changing either table. On an undirected graph
+        # the reverse of a valid path is always valid too.
         if flow_id in self._routed:
             raise ValueError(f"Flow {flow_id!r} is already routed.")
-        for node in path:
-            if node not in self.hosts and node not in self.switches:
-                raise ValueError(f"Unknown node {node!r}.")
-        if len(path) < 2 or path[0] not in self.hosts or path[-1] not in self.hosts:
-            raise ValueError("A path must start and end at distinct hosts.")
-        if len(set(path)) != len(path):
-            raise ValueError("A path cannot repeat a node.")
-        for u, v in pairwise(path):
-            if (u, v) not in self.ports:
-                raise ValueError(f"No link from {u!r} to {v!r}.")
+        self._check_path(path)
+        if reply_path is None:
+            reply_path = path[::-1]
+        else:
+            self._check_path(reply_path)
+            if reply_path[0] != path[-1] or reply_path[-1] != path[0]:
+                raise ValueError(f"The reply path must go from {path[-1]!r} back to {path[0]!r}.")
 
-        # Visit every switch, that is, every node with a neighbor on both sides.
-        for previous, u, v in zip(path, path[1:], path[2:]):
-            demux = self.switches[u].demux
-            fib = cast(dict[Hashable, int], demux.fib)
-
-            # The forwarding table for data, and the one for replies.
+        # Skip the first link of each path, since a host has only one way out.
+        # A switch visited in just one direction needs only that table entry.
+        for u, v in pairwise(path[1:]):
+            fib = cast(dict[Hashable, int], self.switches[u].demux.fib)
             fib[flow_id] = self.port_numbers[u, v]
-            demux.feedback[flow_id] = self.port_numbers[u, previous]
+
+        for u, v in pairwise(reply_path[1:]):
+            self.switches[u].demux.feedback[flow_id] = self.port_numbers[u, v]
 
         # Each switch adds a stamp to an HPCC packet, which makes it longer on
         # the wire. The sending host keeps the number of switches, so that an

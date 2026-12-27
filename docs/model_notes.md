@@ -115,6 +115,63 @@ time. An ACK that arrives at the retransmission deadline cancels the timeout
 regardless of which event was scheduled first.
 See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
 
+## Rail ECMP
+
+By default, replies retrace the data path. Pass `reply_path` to
+[`net.route`](../ns/topos/network.py) to send them another way. Both paths
+must join the same two hosts in opposite directions, following existing
+links without visiting a node twice.
+
+On a [rail fabric](../ns/topos/rail.py), a GPU sends through its rail switch.
+When the destination is on another rail switch, each switch independently
+hashes the outgoing packet header to choose a spine. This is equal-cost
+multipath routing (ECMP). Keep one `rail.ECMP` per run and call `routes` once
+per message in flow order. Each new message from GPU 1 to GPU 2 gets the
+next source port, so it can take a different path. Retries keep the same paths.
+
+```python
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
+
+# Use the network default for the 8 Gbit/s NIC links and override the uplinks.
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "rail_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+router = rail.ECMP(graph)
+
+for fid, start in enumerate([0, 10e-6]):
+    path, reply = router.routes(1, 2)
+    net.route(fid, path, reply_path=reply)
+    stream = Flow(fid, 1, 2, size=2000, start_time=start)
+    net.hosts[2].receivers[fid] = TCPSink(env, host=net.hosts[2])
+    cc = TCPReno(mss=1000, cwnd=2000)
+    TCPPacketGenerator(env, stream, cc, host=net.hosts[1])
+
+env.run()
+print(net.switches[9].demux.packets_received, net.switches[8].demux.packets_received)
+```
+
+This prints `2 6`. Spine 9 carries the first two data packets. Spine 8 carries
+the next two and all four ACKs. ACKs and NACKs, with any ECN echo they carry,
+and congestion notifications (CNPs) follow the reply path with the data flow's
+ID.
+
+[Priority flow control](#priority-flow-control) and [credit returns](#link-credits)
+travel one link back to the transmitter that sent the packet, on either path.
+Set `reverse_delay` to the link's propagation delay. [HPCC](#hpcc) reserves
+space for one stamp per data switch. ACKs and NACKs carry those stamps
+unchanged, even when they visit more or fewer switches on the way back.
+
 ## Scheduling choices
 
 All six schedulers [share a service loop](../ns/scheduler/base.py). Each
