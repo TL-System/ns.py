@@ -481,6 +481,7 @@ class SelectiveRoCESink(PacketSink):
         )
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
+        reply.spray_value = packet.spray_value
 
         # Report 64 frame positions, from the first missing byte on. If this
         # frame lies further ahead, slide the range so that it ends with it.

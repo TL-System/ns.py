@@ -52,8 +52,12 @@ class Packet:
     # keep the default. RoCE data, replies and CNPs set their own.
     kind: str = "data"
 
-    # A sprayed packet carries the first switch's choice to every later switch.
+    # A sprayed packet carries its path number to every switch on the way.
     spray_index: int | None = None
+
+    # With feedback, replies echo the data packet's entropy value. Several
+    # values can choose the same path, so the index alone cannot identify it.
+    spray_value: int | None = None
 
     # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
     # about its output queue into the packet. Switches append to HPCC data. Its
