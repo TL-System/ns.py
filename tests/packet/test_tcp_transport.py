@@ -283,14 +283,14 @@ def test_zero_rtt_is_an_initialized_sample_not_a_sentinel():
 
 def test_start_time_is_absolute_when_environment_already_advanced():
     env = simpy.Environment(initial_time=5)
-    sender, output = sender_for(env, 512, start_time=6, finish_time=7)
+    _sender, output = sender_for(env, 512, start_time=6, finish_time=7)
     env.run(until=6.1)
     assert [(t, p.packet_id) for t, p in output.records] == [(6, 0)]
 
 
 def test_missing_finish_time_allows_finite_flow_to_complete():
     env = simpy.Environment()
-    sender, output = sender_for(env, 257, finish_time=None)
+    _sender, output = sender_for(env, 257, finish_time=None)
     env.run(until=0.01)
     assert [p.size for _, p in output.records] == [257]
 

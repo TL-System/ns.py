@@ -108,7 +108,7 @@ class TokenBucketShaper:
         if self.debug:
             print(f"Sent packet {packet.packet_id} from flow {packet.flow_id}.")
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait for FIFO work, missing byte tokens, and optional peak service."""
         while True:
             if self.zero_downstream_buffer:

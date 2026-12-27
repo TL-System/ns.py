@@ -21,7 +21,7 @@ class Sink:
 
 
 def port(env, **kwargs):
-    settings: dict[str, Any] = dict(max_threshold=100, min_threshold=50, max_probability=0.5)
+    settings: dict[str, Any] = {"max_threshold": 100, "min_threshold": 50, "max_probability": 0.5}
     settings.update(kwargs)
     result = REDPort(env, settings.pop("rate", 800), **settings)
     result.out = Sink(env)

@@ -370,7 +370,7 @@ def test_tcp_failed_write_terminates_flow_without_replaying_prefix(proxy_type):
 
         def sendall(self, payload):
             self.sock.sendall(payload[:1])
-            raise socket.timeout("Injected timeout after a partial write")
+            raise TimeoutError("Injected timeout after a partial write")
 
         def close(self):
             self.sock.close()
@@ -415,7 +415,7 @@ def test_tcp_retired_flow_does_not_open_a_second_server_connection(
             class FailedSend(socket.socket):
                 def sendall(self, data, flags=0):
                     if data == b"fail":
-                        raise socket.timeout("Injected write failure")
+                        raise TimeoutError("Injected write failure")
                     return super().sendall(data, flags)
 
             monkeypatch.setattr(socket, "socket", FailedSend)

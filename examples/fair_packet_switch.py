@@ -4,6 +4,7 @@ It shows a bug in packet dropping process.
 """
 
 import simpy
+
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
 from ns.switch.switch import FairPacketSwitch

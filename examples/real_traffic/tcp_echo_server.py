@@ -15,7 +15,7 @@ if __name__ == "__main__":
 
     # Bind the socket to the port
     server_address = ("localhost", int(args.listen_port))
-    print("starting up on %s port %s" % server_address)
+    print("starting up on {} port {}".format(*server_address))
     sock.bind(server_address)
 
     # Listen for incoming connections
@@ -36,9 +36,7 @@ if __name__ == "__main__":
                 print(f'received "{data}" at time {(time.time() - init_time):.2f}.')
                 if data:
                     print(
-                        'sending "{}" back to the client at time {:.2f}'.format(
-                            data, time.time() - init_time
-                        )
+                        f'sending "{data}" back to the client at time {time.time() - init_time:.2f}'
                     )
                     connection.sendall(data)
                 else:

@@ -232,7 +232,7 @@ def incast_send_times(monitored: bool) -> list[list[float]]:
 
     samples: list[int] = []
 
-    def monitor() -> Generator[simpy.Event, None, None]:
+    def monitor() -> Generator[simpy.Event]:
         """Read each active sender's rate every 10 µs."""
         while any(not s.action.triggered for s in sources):
             yield env.timeout(10e-6)

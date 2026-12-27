@@ -37,8 +37,8 @@ to match NetworkX's supported interpreter versions.
 
 `uv sync --locked` installs `ns.py` in editable mode along with its runtime
 dependencies, pytest, ruff, and ty. Format the code with
-`uv run --locked ruff format`, and check the package, examples, scripts, and
-tests with `uv run --locked ty check`; CI checks both. Every simulator
+`uv run --locked ruff format`, then check it with `uv run --locked ruff check`
+and `uv run --locked ty check`; CI runs all three. Every simulator
 function has typed parameters and a return type. The `out.put(packet)` links
 and a few caller-supplied adapters remain dynamic so components can still be
 composed without a shared class hierarchy. Use `uv run --locked` for tests and

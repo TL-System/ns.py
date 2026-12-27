@@ -1,7 +1,7 @@
 """Public host paths, independent of graph construction and flow order."""
 
 from collections import Counter
-from itertools import combinations, permutations
+from itertools import combinations, pairwise, permutations
 
 import networkx as nx
 import pytest
@@ -73,7 +73,7 @@ def test_rail_routes_follow_gpu_attachments_and_work_with_the_fib() -> None:
     assert paths == [[0, 12, 16, 14, 4], [0, 12, 17, 14, 4]]
     path = ecmp(paths, flow_id=17, seed=7)
     generate_fib(graph, {17: Flow(17, 0, 4, path=path)}, tcp=True)
-    for a, b in zip(path, path[1:]):
+    for a, b in pairwise(path):
         assert graph.nodes[a]["flow_to_nexthop"][17] == b
         assert graph.nodes[b]["flow_to_nexthop"][10017] == a
 

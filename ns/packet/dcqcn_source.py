@@ -131,7 +131,7 @@ class DCQCNSource:
             self._finish_ns is None or self._next_ns < self._finish_ns
         )
 
-    def run(self) -> Generator[ScheduledEvent, None, None]:
+    def run(self) -> Generator[ScheduledEvent]:
         """Spend credit after same-time CNPs and before the host chooses a frame."""
         cc = self.congestion_control
         while self._pending():

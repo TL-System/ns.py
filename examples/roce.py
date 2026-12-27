@@ -48,7 +48,7 @@ def incast(
     return senders
 
 
-def report(sender: RoCEPacketGenerator) -> Generator[simpy.Event, None, None]:
+def report(sender: RoCEPacketGenerator) -> Generator[simpy.Event]:
     """Measure from the common start at zero through the last returning ACK."""
     yield sender.action
     elapsed = sender.env.now

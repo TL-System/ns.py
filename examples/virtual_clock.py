@@ -7,6 +7,7 @@ from random import expovariate
 
 import matplotlib.pyplot as plt
 import simpy
+
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
 from ns.scheduler.monitor import ServerMonitor

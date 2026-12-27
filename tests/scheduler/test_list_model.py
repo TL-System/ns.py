@@ -15,7 +15,6 @@ from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 from ns.utils.schedule import call_at, seconds, to_ns
 
-
 # At this bit rate one nanosecond transmits exactly 1000 bytes.
 RATE = 8_000_000_000_000
 SERVERS = {
