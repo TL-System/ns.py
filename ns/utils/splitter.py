@@ -28,20 +28,25 @@ class Splitter:
 
     def __init__(self) -> None:
         # Connect these to the two downstream elements.
-        self.out1 = None
-        self.out2 = None
+        self.out1: Any = None
+        self.out2: Any = None
 
-    def put(self, packet: Packet) -> None:
-        """Sends a packet to this element."""
+    def put(self, packet: Packet) -> Any:
+        """Sends a packet to this element.
+
+        Returns what `out1` returns, because it gets the original packet: None
+        if it drops the packet or is not connected.
+        """
         # Snapshot before calling any downstream put(): it can synchronously
         # update priorities, per-hop times, or other scalar packet attributes.
         duplicate = _copy_packet(packet) if self.out2 is not None else None
 
-        if self.out1 is not None:
-            self.out1.put(packet)
+        result = self.out1.put(packet) if self.out1 is not None else None
 
         if self.out2 is not None:
             self.out2.put(duplicate)
+
+        return result
 
 
 class NWaySplitter:
@@ -61,12 +66,19 @@ class NWaySplitter:
         else:
             raise TypeError("N should be an integer larger than 1.")
 
-    def put(self, packet: Packet) -> None:
-        """Sends a packet to this element."""
+    def put(self, packet: Packet) -> Any:
+        """Sends a packet to this element.
+
+        Returns what the first branch returns, because it gets the original
+        packet: None if it drops the packet or is not connected.
+        """
         # Every branch starts with the arrival's metadata, even if the first
         # branch mutates its packet inside put(). Disconnected branches are unused.
         packets = [packet] + [_copy_packet(packet) for _ in range(self.N - 1)]
 
-        for out, branch_packet in zip(self.outs, packets):
-            if out is not None:
-                out.put(branch_packet)
+        results = [
+            out.put(branch_packet) if out is not None else None
+            for out, branch_packet in zip(self.outs, packets)
+        ]
+
+        return results[0]
