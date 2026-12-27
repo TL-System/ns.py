@@ -49,7 +49,7 @@ class TracePacketGenerator:
 
         self.debug = debug
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait to each trace timestamp, stopping at finish or end of file."""
         start = self.env.now + self.initial_delay
         delay = min(self.initial_delay, max(0, self.finish - self.env.now))
@@ -82,9 +82,7 @@ class TracePacketGenerator:
                 last_packet_time = time
 
                 self.packets_sent += 1
-                packet = Packet(
-                    self.env.now, size, packet_id, src=self.element_id, flow_id=flow_id
-                )
+                packet = Packet(self.env.now, size, packet_id, src=self.element_id, flow_id=flow_id)
                 if self.rec_flow:
                     self.time_rec.append(packet.time)
                     self.size_rec.append(packet.size)

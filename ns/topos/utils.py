@@ -1,4 +1,4 @@
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from random import sample
 from typing import Any
 
@@ -27,7 +27,7 @@ def generate_flows(
     size_dist: Callable[[], float] | None = None,
 ) -> dict[int, Flow]:
     """Choose host pairs and one shortest path for each configured flow."""
-    all_flows = dict()
+    all_flows = {}
     for flow_id in range(nflows):
         src, dst = sample(sorted(hosts), 2)
         all_flows[flow_id] = Flow(
@@ -45,7 +45,9 @@ def generate_flows(
 
 
 def generate_fib(
-    G: nx.Graph, all_flows: Mapping[int, Flow], tcp: bool = False,
+    G: nx.Graph,
+    all_flows: Mapping[int, Flow],
+    tcp: bool = False,
 ) -> nx.Graph:
     """Map each path's next hop to a local port, optionally adding reverse ACKs."""
     if tcp:
@@ -62,15 +64,15 @@ def generate_fib(
     for n in G.nodes():
         node = G.nodes[n]
 
-        node["port_to_nexthop"] = dict()
-        node["nexthop_to_port"] = dict()
+        node["port_to_nexthop"] = {}
+        node["nexthop_to_port"] = {}
 
         for port, nh in enumerate(nx.neighbors(G, n)):
             node["nexthop_to_port"][nh] = port
             node["port_to_nexthop"][port] = nh
 
-        node["flow_to_port"] = dict()
-        node["flow_to_nexthop"] = dict()
+        node["flow_to_port"] = {}
+        node["flow_to_nexthop"] = {}
 
     for f in all_flows:
         flow = all_flows[f]
@@ -85,9 +87,7 @@ def generate_fib(
             # ACKs retrace the data path through each destination's local port.
             if tcp:
                 assert isinstance(flow.fid, int)  # Validated above for ACK IDs.
-                G.nodes[z]["flow_to_port"][flow.fid + 10000] = G.nodes[z][
-                    "nexthop_to_port"
-                ][a]
+                G.nodes[z]["flow_to_port"][flow.fid + 10000] = G.nodes[z]["nexthop_to_port"][a]
                 G.nodes[z]["flow_to_nexthop"][flow.fid + 10000] = a
 
     return G

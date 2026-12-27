@@ -15,9 +15,14 @@ def test_stationary_solvers_satisfy_independent_balance_equations():
     np.testing.assert_allclose(map_generator.solve_DTMC(p), pi)
 
 
-@pytest.mark.parametrize("q", [
-    [[1, -1], [-1, 1]], [[-1, 1, 0]], [[float("nan")]],
-])
+@pytest.mark.parametrize(
+    "q",
+    [
+        [[1, -1], [-1, 1]],
+        [[-1, 1, 0]],
+        [[float("nan")]],
+    ],
+)
 def test_ctmc_rejects_invalid_rates_or_shapes(q):
     with pytest.raises(ValueError):
         map_generator.solve_CTMC(np.array(q))
@@ -34,7 +39,8 @@ def test_map_transition_accumulates_silent_sojourns(monkeypatch):
     draws = iter([math.exp(-1), 0.5, math.exp(-2), 0.5])
     monkeypatch.setattr(map_generator, "rand", lambda: next(draws))
     process = map_generator.BMAP_generator(
-        [np.array([[-2, 2], [0, -4]]), np.array([[0, 0], [4, 0]])], initial=0,
+        [np.array([[-2, 2], [0, -4]]), np.array([[0, 0], [4, 0]])],
+        initial=0,
     )
     assert next(process) == pytest.approx(1)
 
@@ -43,20 +49,27 @@ def test_bmap_batch_choice_and_stationary_initial_state(monkeypatch):
     # One state: total rate 4, rate-1 singleton arrivals, rate-3 batches of two.
     draws = iter([0.5, math.exp(-2), 0.25, math.exp(-4), 0.1])
     monkeypatch.setattr(map_generator, "rand", lambda: next(draws))
-    process = map_generator.BMAP_generator([
-        np.array([[-4.0]]), np.array([[1.0]]), np.array([[3.0]]),
-    ])
+    process = map_generator.BMAP_generator(
+        [
+            np.array([[-4.0]]),
+            np.array([[1.0]]),
+            np.array([[3.0]]),
+        ]
+    )
     assert next(process) == pytest.approx([0.5, 2])
     assert next(process) == pytest.approx([1, 1])
 
 
-@pytest.mark.parametrize("matrices", [
-    [np.array([[-1, -1], [0, -1]]), np.array([[2, 0], [0, 1]])],
-    [np.array([[1.0]]), np.array([[-1.0]])],
-    [np.array([[0.0]]), np.array([[0.0]])],
-    [np.array([[-1, 1], [1, -1]]), np.zeros((2, 2))],
-    [np.array([[float("nan")]]), np.array([[1.0]])],
-])
+@pytest.mark.parametrize(
+    "matrices",
+    [
+        [np.array([[-1, -1], [0, -1]]), np.array([[2, 0], [0, 1]])],
+        [np.array([[1.0]]), np.array([[-1.0]])],
+        [np.array([[0.0]]), np.array([[0.0]])],
+        [np.array([[-1, 1], [1, -1]]), np.zeros((2, 2))],
+        [np.array([[float("nan")]]), np.array([[1.0]])],
+    ],
+)
 def test_invalid_or_nonabsorbing_map_fails_without_sampling(matrices):
     assert not map_generator.check_BMAP_representation(matrices)
 
@@ -64,9 +77,7 @@ def test_invalid_or_nonabsorbing_map_fails_without_sampling(matrices):
 @pytest.mark.parametrize("initial", [-1, 2, 0.5])
 def test_initial_state_must_index_a_phase(initial):
     with pytest.raises(ValueError, match="initial"):
-        next(map_generator.BMAP_generator([
-            np.array([[-1.0]]), np.array([[1.0]])
-        ], initial=initial))
+        next(map_generator.BMAP_generator([np.array([[-1.0]]), np.array([[1.0]])], initial=initial))
 
 
 def test_zero_uniform_endpoint_still_gives_finite_holding_time(monkeypatch):
@@ -77,9 +88,13 @@ def test_zero_uniform_endpoint_still_gives_finite_holding_time(monkeypatch):
 
 
 def test_ctmc_rounding_rebalances_diagonals_without_negative_stationarity():
-    q = np.array([
-        [-1e-4, 1e-4, 0], [0, -1e-4, 1e-4], [0, 1e-4, -0.95e-4],
-    ])
+    q = np.array(
+        [
+            [-1e-4, 1e-4, 0],
+            [0, -1e-4, 1e-4],
+            [0, 1e-4, -0.95e-4],
+        ]
+    )
     original = q.copy()
     pi = map_generator.solve_CTMC(q)
     # State 0 is transient; states 1 and 2 exchange at equal rate 1e-4.
@@ -111,11 +126,17 @@ def test_rounded_one_phase_map_initializes_and_keeps_its_holding_rate(monkeypatc
 
 @pytest.mark.parametrize("initial_draw,phase", [(0.49, 1), (0.4999998, 2)])
 def test_rounded_map_stationarity_matches_sampled_phase_rates(
-    monkeypatch, initial_draw, phase,
+    monkeypatch,
+    initial_draw,
+    phase,
 ):
-    q = np.array([
-        [-1e-4, 1e-4, 0], [0, -1e-4, 1e-4], [0, 1e-4, -0.95e-4],
-    ])
+    q = np.array(
+        [
+            [-1e-4, 1e-4, 0],
+            [0, -1e-4, 1e-4],
+            [0, 1e-4, -0.95e-4],
+        ]
+    )
     arrivals = np.diag([1, 2, 3])
     matrices = [q - arrivals, arrivals]
     assert map_generator.check_BMAP_representation(matrices)
@@ -131,7 +152,8 @@ def test_rounded_map_stationarity_matches_sampled_phase_rates(
         pi = solver(generator)
         assert np.all(pi >= 0)
         np.testing.assert_allclose(
-            pi, [[0, phase_one_probability, 1 - phase_one_probability]],
+            pi,
+            [[0, phase_one_probability, 1 - phase_one_probability]],
             atol=1e-14,
         )
         return pi

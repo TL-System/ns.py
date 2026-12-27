@@ -45,28 +45,33 @@ def test_only_a_served_sender_has_a_frame_at_the_cutoff(tmp_path: Path) -> None:
     # Reno then both pairs (feedback priority breaks the tie), then plain
     # data. Each pair reserves a token, 6 and 12, outside the packet CSV.
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,tcp_data,100,0;3;4,0,0", "18,3,data,100,0;3;4,0,0",
-        "24,0,tcp_data,100,0;3;4,0,0", "30,1,roce_data,100,0;3;4,0,0",
+        "0,0,tcp_data,100,0;3;4,0,0",
+        "18,3,data,100,0;3;4,0,0",
+        "24,0,tcp_data,100,0;3;4,0,0",
+        "30,1,roce_data,100,0;3;4,0,0",
         "36,2,roce_data,100,0;3;4,0,0",
     ]
-    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == [
-        "30,100,0,0,3"
-    ]
+    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == ["30,100,0,0,3"]
 
 
 def test_marked_pair_uses_the_reverse_route_and_a_short_ack(tmp_path: Path) -> None:
-    topology = line(switch="""ecn_capacity_bytes = 1100
-ecn = { kmin_bytes = 1, kmax_bytes = 1, pmax = 1 }""")
+    topology = line(
+        switch="""ecn_capacity_bytes = 1100
+ecn = { kmin_bytes = 1, kmax_bytes = 1, pmax = 1 }"""
+    )
     source = pair("ack_every_packets = 2\nack_size_bytes = 30\nwindow_bytes = 101")
     simulate(tomllib.loads(topology + source), tmp_path)
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "1,0,roce_ack,30,1;5;2,3,0", "6,0,roce_data,100,0;3;4,3,1",
-        "7,0,roce_ack,30,1;5;2,3,0", "12,0,roce_data,100,0;3;4,3,1",
+        "1,0,roce_ack,30,1;5;2,3,0",
+        "6,0,roce_data,100,0;3;4,3,1",
+        "7,0,roce_ack,30,1;5;2,3,0",
+        "12,0,roce_data,100,0;3;4,3,1",
         "18,0,roce_data,100,0;3;4,3,1",
     ]
     arrivals = (tmp_path / "arrivals.csv").read_text().splitlines()
     assert [row for row in arrivals if "feedback" in row] == [
-        "1,1320,feedback,0,2", "7,2440,feedback,0,2",
+        "1,1320,feedback,0,2",
+        "7,2440,feedback,0,2",
     ]
 
 
@@ -83,7 +88,9 @@ ecn = { kmin_bytes = 1, kmax_bytes = 1, pmax = 1 }""")
     ],
 )
 def test_invalid_or_unsupported_options(
-    tmp_path: Path, options: str, message: str,
+    tmp_path: Path,
+    options: str,
+    message: str,
 ) -> None:
     with pytest.raises(ValueError, match=message):
         simulate(tomllib.loads(line() + pair(options)), tmp_path)
@@ -92,14 +99,19 @@ def test_invalid_or_unsupported_options(
 @pytest.mark.parametrize(
     ("setting", "value"),
     [
-        ("reorder_packets", None), ("retry_limit", None),
-        ("reorder_packets", 0), ("retry_limit", 0),
-        ("ack_every_packets", 2), ("duplicate_ack", False),
+        ("reorder_packets", None),
+        ("retry_limit", None),
+        ("reorder_packets", 0),
+        ("retry_limit", 0),
+        ("ack_every_packets", 2),
+        ("duplicate_ack", False),
         ("ack_size_bytes", 31),
     ],
 )
 def test_selective_needs_a_window_retries_and_one_ack_per_frame(
-    tmp_path: Path, setting: str, value: int | None,
+    tmp_path: Path,
+    setting: str,
+    value: int | None,
 ) -> None:
     options = 'recovery = "selective"\nreorder_packets = 2\nretry_limit = 3'
     scenario = tomllib.loads(line() + pair(options))

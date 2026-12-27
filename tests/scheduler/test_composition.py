@@ -57,7 +57,8 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     env = simpy.Environment()
     buffer = Port(env, 0, qlimit=3, zero_downstream_buffer=True)
     upstream = server(
-        env, upstream_kind,
+        env,
+        upstream_kind,
         {"group": 1 / 800 if upstream_kind == "VirtualClock" else 1},
         rate=800000,
         flow_classes=lambda p: "group",
@@ -73,7 +74,9 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     elif downstream_kind == "VirtualClock":
         classes = {"blocker": 1 / 800, "low": 1 / 800, "high": 1 / 8000}
     downstream = server(
-        env, downstream_kind, classes,
+        env,
+        downstream_kind,
+        classes,
         flow_classes=lambda p: ["blocker", "low", "high"][p.flow_id],
         zero_buffer=True,
     )
@@ -88,8 +91,7 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     def release(item):
         original_update(item)
         releases.append(
-            (item, env.now, list(buffer.store.items), retained(upstream),
-             buffer.byte_size)
+            (item, env.now, list(buffer.store.items), retained(upstream), buffer.byte_size)
         )
         # Hooks must disappear before a callback can synchronously revisit them.
         assert item not in upstream.upstream_stores
@@ -113,17 +115,11 @@ def test_hierarchy_releases_selected_identity_through_different_class_maps(
     expected = [first, high, low]
     assert [item for item, _ in sink.observed] == expected
     # Upstream's first packet takes .001 s; downstream takes 1, 1, and 20 s.
-    assert [time for _, time in sink.observed] == pytest.approx(
-        [1.001, 2.001, 22.001]
-    )
+    assert [time for _, time in sink.observed] == pytest.approx([1.001, 2.001, 22.001])
     assert [item for item, *_ in releases] == expected
-    assert [time for _, time, *_ in releases] == pytest.approx(
-        [1.001, 2.001, 22.001]
-    )
+    assert [time for _, time, *_ in releases] == pytest.approx([1.001, 2.001, 22.001])
     assert [items for _, _, items, _, _ in releases] == [[low, high], [low], []]
-    assert [items for _, _, _, items, _ in releases] == [
-        {low, high}, {low}, set()
-    ]
+    assert [items for _, _, _, items, _ in releases] == [{low, high}, {low}, set()]
     assert [size for *_, size in releases] == [2100, 2000, 0]
     assert buffer._packets_removed == 3
     assert buffer.packets_received == 4
@@ -147,9 +143,7 @@ def test_release_preserves_other_objects_and_wakes_bounded_pending_put(kind, tag
         upstream.put((tag, item) if tagged else item)
         for tag, item in [(1, first), (1, selected), (1, third), (0, pending)]
     ]
-    element = server(
-        env, kind, {0: 1}, zero_buffer=True, zero_downstream_buffer=True
-    )
+    element = server(env, kind, {0: 1}, zero_buffer=True, zero_downstream_buffer=True)
     element.out = CaptureSink(env)
     callbacks = []
 
@@ -205,9 +199,7 @@ def test_zero_buffer_accepts_direct_input_without_upstream_hooks(kind):
 @pytest.mark.parametrize("kind", KINDS)
 def test_monitor_includes_service_once_under_mapped_classes(kind):
     env = simpy.Environment()
-    element = server(
-        env, kind, {"shared": 1}, flow_classes=lambda p: "shared"
-    )
+    element = server(env, kind, {"shared": 1}, flow_classes=lambda p: "shared")
     element.out = CaptureSink(env)
     waiting = ServerMonitor(env, element, lambda: 0.25)
     inclusive = ServerMonitor(env, element, lambda: 0.25, True)
@@ -227,8 +219,14 @@ def test_monitor_includes_service_once_under_mapped_classes(kind):
 def test_fair_switch_selects_scheduler_and_retains_egress_capacity(kind):
     env = simpy.Environment()
     switch = FairPacketSwitch(
-        env, 2, 800, 2, {"shared": 1}, kind,
-        flow_classes=lambda p: "shared", element_id="switch",
+        env,
+        2,
+        800,
+        2,
+        {"shared": 1},
+        kind,
+        flow_classes=lambda p: "shared",
+        element_id="switch",
     )
     sinks = [CaptureSink(env), CaptureSink(env)]
     for index, scheduler in enumerate(switch.ports):
@@ -239,7 +237,10 @@ def test_fair_switch_selects_scheduler_and_retains_egress_capacity(kind):
         scheduler.out = sinks[index]
     switch.demux.fib = {10: 0, 11: 1}
     first, second, dropped, other = [
-        packet(0, 10), packet(1, 10, 40), packet(2, 10), packet(3, 11, 50)
+        packet(0, 10),
+        packet(1, 10, 40),
+        packet(2, 10),
+        packet(3, 11, 50),
     ]
     for item in [first, second, dropped, other]:
         switch.put(item)
@@ -281,8 +282,7 @@ def test_fair_switch_rejects_unknown_scheduler():
 def test_switch_returns_egress_admission_or_drop(fair: bool) -> None:
     env = simpy.Environment()
     switch = (
-        FairPacketSwitch(env, 1, 800, 1, [1], "WRR")
-        if fair else SimplePacketSwitch(env, 1, 800, 1)
+        FairPacketSwitch(env, 1, 800, 1, [1], "WRR") if fair else SimplePacketSwitch(env, 1, 800, 1)
     )
     switch.demux.fib = {0: 0}
     switch.ports[0].out = sink = CaptureSink(env)
@@ -300,7 +300,12 @@ def test_wrr_switch_groups_flows_and_preserves_fifo_within_class() -> None:
     assert FairSwitch is FairPacketSwitch
     env = simpy.Environment()
     switch = FairSwitch(
-        env, 1, 8_000_000_000, 4, {"a": 2, "b": 1}, "WRR",
+        env,
+        1,
+        8_000_000_000,
+        4,
+        {"a": 2, "b": 1},
+        "WRR",
         flow_classes=lambda p: "b" if p.flow_id == 7 else "a",
     )
     switch.demux.fib = {7: 0, 8: 0, 9: 0}

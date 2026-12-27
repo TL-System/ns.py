@@ -15,9 +15,7 @@ if __name__ == "__main__":
 
     # Unlike TCP, there is is no connect() call; UDP has no connections.
     # Instead, data is directly sent to the recipient via sendto().
-    sock.sendto(
-        bytes(message + "\n", "utf-8"), (args.server_host, int(args.server_port))
-    )
+    sock.sendto(bytes(message + "\n", "utf-8"), (args.server_host, int(args.server_port)))
     received = str(sock.recv(1024), "utf-8")
 
     print(f"Sent:     {message}")

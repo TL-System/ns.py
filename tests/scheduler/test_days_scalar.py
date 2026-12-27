@@ -14,12 +14,9 @@ from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 from ns.utils.schedule import Origin, call_at, seconds, to_ns
 
-
 DAYS = Path(__file__).resolve().parents[1] / "reference" / "days"
 SERVERS = {"sp": SPServer, "drr": DRRServer, "wrr": WRRServer, "wfq": WFQServer}
-FIXTURES = {
-    name: json.loads((DAYS / f"{name}.json").read_text()) for name in SERVERS
-}
+FIXTURES = {name: json.loads((DAYS / f"{name}.json").read_text()) for name in SERVERS}
 
 
 @pytest.mark.parametrize(
@@ -46,8 +43,12 @@ def test_switch_port_matches_days(name: str, node: int) -> None:
         return packet.flow_id % len(classes)
 
     server = SERVERS[name](
-        env, links[link]["rate_bps"], classes, flow_classes=classify,
-        origin=Origin(node), waiting_limit=switch["capacity"],
+        env,
+        links[link]["rate_bps"],
+        classes,
+        flow_classes=classify,
+        origin=Origin(node),
+        waiting_limit=switch["capacity"],
     )
     departures: list[tuple[int, ...]] = []
 
@@ -58,8 +59,7 @@ def test_switch_port_matches_days(name: str, node: int) -> None:
             route = packets[packet.packet_id]["route"]
             hop = route.index(link) + 1
             target = (
-                links[route[hop]]["source_lp"]
-                if hop < len(route) else links[link]["target_lp"]
+                links[route[hop]]["source_lp"] if hop < len(route) else links[link]["target_lp"]
             )
             departures.append((packet.packet_id, to_ns(env.now), link, node, target))
 

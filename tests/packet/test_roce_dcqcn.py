@@ -29,7 +29,12 @@ def test_stale_echo_changes_rate_but_keeps_the_deadline(ack: int, nack: bool) ->
     host.out = PacketSink(env)
     cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=34)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=500), host=host, mtu=100, rto=seconds(150), cc=cc,
+        env,
+        Flow(0, 0, 1, size=500),
+        host=host,
+        mtu=100,
+        rto=seconds(150),
+        cc=cc,
     )
     frames: list[Packet] = []
     sender.on_frame = frames.append
@@ -41,7 +46,10 @@ def test_stale_echo_changes_rate_but_keeps_the_deadline(ack: int, nack: bool) ->
     assert cc.rate == sender.rate == 4_000_000_000
     env.run(until=seconds(401))
     assert [(to_ns(p.time), p.packet_id) for p in frames] == [
-        (0, 0), (100, 100), (200, 200), (400, 100),
+        (0, 0),
+        (100, 100),
+        (200, 200),
+        (400, 100),
     ]
 
 
@@ -50,7 +58,11 @@ def test_nack_at_the_frontier_requests_replay_and_feeds_the_controller() -> None
     host = Host(env, 8e9)
     host.out = sink = PacketSink(env)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=300), host=host, mtu=100, rto=0,
+        env,
+        Flow(0, 0, 1, size=300),
+        host=host,
+        mtu=100,
+        rto=0,
         cc=DCQCN(8e9, g=0, rate_decrease_interval_ns=89),
     )
     call_at(env, 110, sender.put, reply(0, nack=True))
@@ -73,7 +85,13 @@ def test_echo_precedes_tied_alpha_cut_and_service() -> None:
     a.out, b.out = Tap(mark_first_two), a
     cc = DCQCN(8e9, g=1, alpha_resume_interval_ns=100, rate_decrease_interval_ns=99)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=500), host=a, mtu=100, rto=0, sink=sink, cc=cc,
+        env,
+        Flow(0, 0, 1, size=500),
+        host=a,
+        mtu=100,
+        rto=0,
+        sink=sink,
+        cc=cc,
     )
     env.run(until=sender.action)
     # The first echo at 200 arms both timers for 300. The second at 300
@@ -85,14 +103,20 @@ def test_echo_precedes_tied_alpha_cut_and_service() -> None:
 
 @pytest.mark.parametrize(("interval", "gbps"), [(98, 4), (99, 8), (100, 8)])
 def test_final_ack_freezes_before_tied_timers_and_late_echoes(
-    interval: int, gbps: int,
+    interval: int,
+    gbps: int,
 ) -> None:
     env = simpy.Environment()
     host = Host(env, 8e9)
     host.out = PacketSink(env)
     cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=interval, rp_timer_ns=50)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=200), host=host, mtu=100, rto=0, cc=cc,
+        env,
+        Flow(0, 0, 1, size=200),
+        host=host,
+        mtu=100,
+        rto=0,
+        cc=cc,
     )
     call_at(env, 164, sender.put, reply(100))
     call_at(env, 264, sender.put, reply(200))
@@ -109,8 +133,14 @@ def test_scaled_window_rounds_down_and_a_cut_delays_the_next_turn() -> None:
     host.out = sink = PacketSink(env)
     cc = DCQCN(8e9, rate=4e9, g=0, rate_decrease_interval_ns=99)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=300), host=host, mtu=100, rto=0,
-        cc=cc, window=201, variable_window=True,
+        env,
+        Flow(0, 0, 1, size=300),
+        host=host,
+        mtu=100,
+        rto=0,
+        cc=cc,
+        window=201,
+        variable_window=True,
     )
     # At half rate a 201-byte window holds just one 100-byte frame.
     call_at(env, 300, sender.put, reply(100))
@@ -128,8 +158,15 @@ def test_variable_window_checks_first_and_later_ack_groups_at_different_rates() 
         cc = DCQCN(8e9, rate=4e9, min_rate=4_000_000_000)
         sink = RoCESink(env, host=b, size=size, ack_every_packets=2)
         return RoCEPacketGenerator(
-            env, Flow(size, 0, 1, size=size), host=a, mtu=100, rto=0, sink=sink,
-            cc=cc, window=window, variable_window=True,
+            env,
+            Flow(size, 0, 1, size=size),
+            host=a,
+            mtu=100,
+            rto=0,
+            sink=sink,
+            cc=cc,
+            window=window,
+            variable_window=True,
         )
 
     with pytest.raises(ValueError, match="window"):
@@ -147,14 +184,32 @@ def test_variable_window_requires_a_controller_and_a_positive_window() -> None:
     flow = Flow(0, 0, 1, size=300)
     with pytest.raises(ValueError, match="variable_window"):
         RoCEPacketGenerator(
-            env, flow, host=host, mtu=100, rto=0, window=100, variable_window=True,
+            env,
+            flow,
+            host=host,
+            mtu=100,
+            rto=0,
+            window=100,
+            variable_window=True,
         )
     with pytest.raises(ValueError, match="window"):
         RoCEPacketGenerator(
-            env, flow, host=host, mtu=100, rto=0, cc=DCQCN(8e9), variable_window=True,
+            env,
+            flow,
+            host=host,
+            mtu=100,
+            rto=0,
+            cc=DCQCN(8e9),
+            variable_window=True,
         )
     with pytest.raises(ValueError, match="rate"):
         RoCEPacketGenerator(
-            env, flow, host=host, mtu=100, rto=0, cc=DCQCN(8e9), rate=8e9,
+            env,
+            flow,
+            host=host,
+            mtu=100,
+            rto=0,
+            cc=DCQCN(8e9),
+            rate=8e9,
         )
     assert env.peek() == float("inf")

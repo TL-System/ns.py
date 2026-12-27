@@ -44,9 +44,18 @@ def ecmp(paths: Sequence[list[int]], flow_id: int, seed: int = 0) -> list[int]:
 
 
 def fat_tree_flow_hash(
-    src: int, dst: int, *, packet_size: int, size: int | None = None,
-    duration: float | None = None, initial_delay: float = 0, interval: float = 0,
-    transport: str = "constant", seed: int = 0, priority: int = 0, duplicate: int = 0,
+    src: int,
+    dst: int,
+    *,
+    packet_size: int,
+    size: int | None = None,
+    duration: float | None = None,
+    initial_delay: float = 0,
+    interval: float = 0,
+    transport: str = "constant",
+    seed: int = 0,
+    priority: int = 0,
+    duplicate: int = 0,
 ) -> int:
     """Days' fat-tree ECMP hash for one explicit constant or TCP flow.
 
@@ -110,8 +119,11 @@ def _permutation(seed: int, key: int, epoch: int) -> tuple[int, int]:
 
 
 def spray(
-    paths: Sequence[list[int]], flow_key: int, packet_number: int,
-    mode: str = "round_robin", seed: int = 0,
+    paths: Sequence[list[int]],
+    flow_key: int,
+    packet_number: int,
+    mode: str = "round_robin",
+    seed: int = 0,
 ) -> list[int]:
     """Choose a path for a zero-based send, including retransmissions.
 

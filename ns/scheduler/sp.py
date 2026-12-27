@@ -1,13 +1,18 @@
 """Static priority with FIFO ties, as in Days' scalar/sp.rs."""
 
-from collections.abc import Hashable
 import uuid
+from collections.abc import Hashable
 
 import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import (
-    FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_values,
+    FIFO,
+    Classifier,
+    QueuedPacket,
+    Scheduler,
+    by_flow,
+    class_values,
 )
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
@@ -39,8 +44,17 @@ class SPServer(Scheduler):
         credit: Credit | None = None,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
         )
         self.element_id = uuid.uuid1()
         self.prio = class_values(priorities, "priorities", positive=False)

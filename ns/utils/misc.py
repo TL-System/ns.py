@@ -26,8 +26,12 @@ class TrTCM:
     """
 
     def __init__(
-        self, env: simpy.Environment, pir: float, pbs: float,
-        cir: float, cbs: float,
+        self,
+        env: simpy.Environment,
+        pir: float,
+        pbs: float,
+        cir: float,
+        cbs: float,
     ) -> None:
         if (
             not all(math.isfinite(value) for value in (pir, pbs, cir, cbs))
@@ -52,9 +56,7 @@ class TrTCM:
         self.last_time = self.env.now
         # Rate is bits/s, so divide by 8 to refill byte-denominated buckets.
         self.peak_bucket = min(self.pbs, self.peak_bucket + self.pir * elapsed / 8)
-        self.committed_bucket = min(
-            self.cbs, self.committed_bucket + self.cir * elapsed / 8
-        )
+        self.committed_bucket = min(self.cbs, self.committed_bucket + self.cir * elapsed / 8)
         if packet.size > self.peak_bucket:
             packet.color = "red"
         elif packet.size > self.committed_bucket:

@@ -7,6 +7,7 @@ from random import expovariate
 
 import matplotlib.pyplot as plt
 import simpy
+
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
 from ns.scheduler.monitor import ServerMonitor
@@ -35,9 +36,7 @@ sink_2 = PacketSink(env)
 
 source_rate = 4600
 wfq_server = WFQServer(env, source_rate, [1, 2], debug=True)
-monitor = ServerMonitor(
-    env, wfq_server, partial(expovariate, 0.1), pkt_in_service_included=True
-)
+monitor = ServerMonitor(env, wfq_server, partial(expovariate, 0.1), pkt_in_service_included=True)
 splitter_1 = Splitter()
 splitter_2 = Splitter()
 

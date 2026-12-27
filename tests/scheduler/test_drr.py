@@ -25,9 +25,7 @@ class RetainingSink:
         self.received = []
 
     def put(self, packet, upstream_update, upstream_store):
-        self.received.append(
-            (self.env.now, packet, upstream_update, upstream_store)
-        )
+        self.received.append((self.env.now, packet, upstream_update, upstream_store))
 
     def release(self, index: int) -> None:
         _, packet, update, store = self.received[index]
@@ -87,8 +85,9 @@ def test_deficit_carries_only_while_class_remains_backlogged():
     env.run()
 
     # Each first visit leaves 500 bytes. The second has 2000, enough for two.
-    assert_departures(server, [a[0], b[0], a[1], a[2], b[1], b[2]],
-                      [2 / 3, 4 / 3, 2, 8 / 3, 10 / 3, 4])
+    assert_departures(
+        server, [a[0], b[0], a[1], a[2], b[1], b[2]], [2 / 3, 4 / 3, 2, 8 / 3, 10 / 3, 4]
+    )
     assert server.deficit == {0: 0, 1: 0}
 
 
@@ -105,8 +104,9 @@ def test_empty_at_selection_resets_credit_before_arrival_during_service():
 
     # Selecting first empties A: its unused 500 bytes cannot reach later arrivals.
     # A's fresh 1500-byte visit sends only one 900-byte packet before B's turn.
-    assert_departures(server, [first, b[0], later[0], b[1], later[1]],
-                      [2 / 3, 5 / 3, 34 / 15, 49 / 15, 58 / 15])
+    assert_departures(
+        server, [first, b[0], later[0], b[1], later[1]], [2 / 3, 5 / 3, 34 / 15, 49 / 15, 58 / 15]
+    )
 
 
 def test_arrival_to_current_backlogged_class_does_not_move_its_next_turn():
@@ -126,8 +126,7 @@ def test_arrival_to_current_backlogged_class_does_not_move_its_next_turn():
 
     # B and C missed the first refill. When the cursor wraps, all three
     # receive credit and A can send a1 first with its 2000 bytes.
-    assert_departures(server, [a0, a1, b, c, a2],
-                      [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
+    assert_departures(server, [a0, a1, b, c, a2], [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
 
 
 def test_numeric_rotation_even_for_reverse_activation_order() -> None:
@@ -173,7 +172,9 @@ def test_sparse_class_numbers_keep_the_cursor_when_a_queue_drains() -> None:
 def test_weights_are_byte_quanta_and_fifo_holds_within_a_mapped_class(capsys):
     env = simpy.Environment()
     server = DRRServer(
-        env, 12000, {"a": 1, "b": 2},
+        env,
+        12000,
+        {"a": 1, "b": 2},
         flow_classes=lambda p: "a" if p.flow_id in (10, 11) else "b",
         debug=True,
     )
@@ -184,8 +185,7 @@ def test_weights_are_byte_quanta_and_fifo_holds_within_a_mapped_class(capsys):
         server.put(item)
     env.run()
 
-    assert_departures(server, [a[0], b[0], b[1], a[1], b[2], b[3]],
-                      [1, 2, 3, 4, 5, 6])
+    assert_departures(server, [a[0], b[0], b[1], a[1], b[2], b[3]], [1, 2, 3, 4, 5, 6])
     assert "class a" in capsys.readouterr().out
 
 
@@ -260,8 +260,7 @@ def test_explicit_mtu_sets_quantum_once_instead_of_observing_packet_sizes():
 
 def test_zero_buffer_handoff_preserves_identity_and_releases_upstream_once():
     env = simpy.Environment()
-    server = make_server(env, weights=(1,), zero_buffer=True,
-                         zero_downstream_buffer=True)
+    server = make_server(env, weights=(1,), zero_buffer=True, zero_downstream_buffer=True)
     server.out = RetainingSink(env)
     upstream = simpy.Store(env)
     released = []
@@ -355,8 +354,7 @@ def test_none_class_keeps_normal_deficit_visits_while_backlogged():
     env.run()
 
     # None is a class key, so its 500-byte residual carries to a 2000-byte visit.
-    assert_departures(server, [a[0], b[0], a[1], a[2], b[1]],
-                      [2 / 3, 5 / 3, 7 / 3, 3, 4])
+    assert_departures(server, [a[0], b[0], a[1], a[2], b[1]], [2 / 3, 5 / 3, 7 / 3, 3, 4])
 
 
 def test_last_waiting_packet_clears_credit_before_the_next_burst() -> None:

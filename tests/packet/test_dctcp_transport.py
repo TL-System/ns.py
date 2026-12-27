@@ -32,7 +32,10 @@ def test_echo_is_per_arrival_even_on_duplicates_and_gap_closure() -> None:
         data.ce = mark
         sink.put(data)
     assert [(p.ack, p.ece) for p in acks.packets] == [
-        (0, True), (0, False), (200, True), (200, False),
+        (0, True),
+        (0, False),
+        (200, True),
+        (200, False),
     ]
     assert all(p.flow_id == 10007 and not p.ect and not p.ce for p in acks.packets)
     assert sink.bytes_delivered == 200
@@ -98,7 +101,8 @@ def test_plain_tcp_ignores_echoed_marks(controller: type[TCPReno | TCPCubic]) ->
 
 @pytest.mark.parametrize("window,losses", [(5, 2), (3, 3)])
 def test_dctcp_retries_holes_and_keeps_ect_on_every_attempt(
-    window: int, losses: int,
+    window: int,
+    losses: int,
 ) -> None:
     env = simpy.Environment()
     cc = DCTCP(mss=100, cwnd=window * 100)

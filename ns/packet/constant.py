@@ -60,14 +60,18 @@ class ConstantSource:
         tick = ScheduledEvent(self.env, when, ARRIVAL, self.host.origin.draw())
         return tick, self.host.next_packet_id()
 
-    def run(self) -> Generator[ScheduledEvent, None, None]:
+    def run(self) -> Generator[ScheduledEvent]:
         """Advance from one absolute emission time to the next, even if busy."""
         while self._next is not None:
             tick, packet_id = self._next
             yield tick
             packet = Packet(
-                self.env.now, self.packet_size, packet_id,
-                src=self.host.origin.number, dst=self.dst, flow_id=self.flow_id,
+                self.env.now,
+                self.packet_size,
+                packet_id,
+                src=self.host.origin.number,
+                dst=self.dst,
+                flow_id=self.flow_id,
             )
             packet.uid = packet_id
             self.packets_sent += 1

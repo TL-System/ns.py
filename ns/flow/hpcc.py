@@ -38,9 +38,7 @@ class HPCC:
     ) -> None:
         self.base_rtt_ns = base_rtt_ns
         self.max_rate = int(max_rate)
-        self.min_rate = (
-            min(100_000_000, self.max_rate) if min_rate is None else min_rate
-        )
+        self.min_rate = min(100_000_000, self.max_rate) if min_rate is None else min_rate
         self.target_q32 = target_ppm * Q32_ONE // 1_000_000
         self.ai_bytes = mtu if ai_bytes is None else ai_bytes
         self.max_stage = max_stage
@@ -66,7 +64,12 @@ class HPCC:
         return min(self.max_rate, max(self.min_rate, rate))
 
     def on_ack(
-        self, ack: int, next_seq: int, hops: Sequence[Hop], *, nack: bool = False,
+        self,
+        ack: int,
+        next_seq: int,
+        hops: Sequence[Hop],
+        *,
+        nack: bool = False,
     ) -> None:
         """Read a cumulative ACK or NACK. Sequences are bytes.
 

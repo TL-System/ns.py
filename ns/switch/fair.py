@@ -17,7 +17,6 @@ from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 
-
 SERVERS = {
     "SP": SPServer,
     "DRR": DRRServer,
@@ -75,8 +74,15 @@ class FairPacketSwitch:
         self.egress_ports: list[PortStats] = []
         for port, pool in enumerate(port_credits(credit, nports)):
             scheduler = server_type(
-                env, port_rate, weights, flow_classes, zero_buffer=True, debug=debug,
-                ecn=ecn, pfc=pfc, credit=pool,
+                env,
+                port_rate,
+                weights,
+                flow_classes,
+                zero_buffer=True,
+                debug=debug,
+                ecn=ecn,
+                pfc=pfc,
+                credit=pool,
             )
             self.ports.append(scheduler)
             name = f"{element_id}_{port}"

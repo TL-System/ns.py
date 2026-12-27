@@ -1,7 +1,7 @@
 """Public host paths, independent of graph construction and flow order."""
 
 from collections import Counter
-from itertools import combinations, permutations
+from itertools import combinations, pairwise, permutations
 
 import networkx as nx
 import pytest
@@ -51,8 +51,7 @@ def test_fattree_search_matches_paths_through_each_switch_at_k4() -> None:
             expected = [[src, left, dst]]
         elif graph.nodes[left]["pod"] == graph.nodes[right]["pod"]:
             expected = [
-                [src, left, agg, right, dst]
-                for agg in nx.common_neighbors(graph, left, right)
+                [src, left, agg, right, dst] for agg in nx.common_neighbors(graph, left, right)
             ]
             assert len(expected) == 2
         else:
@@ -74,7 +73,7 @@ def test_rail_routes_follow_gpu_attachments_and_work_with_the_fib() -> None:
     assert paths == [[0, 12, 16, 14, 4], [0, 12, 17, 14, 4]]
     path = ecmp(paths, flow_id=17, seed=7)
     generate_fib(graph, {17: Flow(17, 0, 4, path=path)}, tcp=True)
-    for a, b in zip(path, path[1:]):
+    for a, b in pairwise(path):
         assert graph.nodes[a]["flow_to_nexthop"][17] == b
         assert graph.nodes[b]["flow_to_nexthop"][10017] == a
 
@@ -110,9 +109,7 @@ def test_ecmp_spreads_flows_across_all_paths(
 ) -> None:
     paths = all_shortest_paths(graph, src, dst)
     expected = 4096
-    loads = Counter(
-        tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count)
-    )
+    loads = Counter(tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count))
     assert len(loads) == count
     for path in paths:
         assert loads[tuple(path)] == pytest.approx(expected, rel=0.06)

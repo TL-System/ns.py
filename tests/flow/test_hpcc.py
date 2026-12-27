@@ -199,9 +199,7 @@ def test_days_scalar_hpcc_telemetry() -> None:
     cc = HPCC(5000, LINK, total_bytes=8000, ai_bytes=100, target_ppm=900000)
     for row in observed["feedback"]:
         now = row["time_ns"]
-        nxt = max(
-            p["psn"] + p["payload_bytes"] for p in data if p["sent_time_ns"] < now
-        )
+        nxt = max(p["psn"] + p["payload_bytes"] for p in data if p["sent_time_ns"] < now)
         hops = [
             (h["qlen_bytes"], h["ts_ns"], h["tx_bytes"], rate)
             for h, rate in zip(row["hops"], rates, strict=True)

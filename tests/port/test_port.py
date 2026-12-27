@@ -26,7 +26,9 @@ class RetainingSink:
         self.received: list[tuple[Packet, Callable[[Packet], None], RetainedStore]] = []
 
     def put(
-        self, packet: Packet, upstream_update: Callable[[Packet], None],
+        self,
+        packet: Packet,
+        upstream_update: Callable[[Packet], None],
         upstream_store: RetainedStore,
     ) -> None:
         self.received.append((packet, upstream_update, upstream_store))

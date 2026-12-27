@@ -33,7 +33,7 @@ class Delayer:
         self.out: Any = None
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait for a packet, then for its arrival-based deadline if still ahead."""
         while True:
             packet, scheduled_time = yield self.queue.get()
@@ -70,7 +70,7 @@ class StackDelayer:
         self.out: Any = None
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait for each packet, then serialize its stack processing in seconds."""
         while True:
             packet = yield self.queue.get()

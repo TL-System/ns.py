@@ -102,15 +102,15 @@ def test_udp_sink_keeps_flow_identity_including_empty_datagram():
         sink.out = collector
         try:
             for flow, payload in [(11, b"first"), (22, b"")]:
-                sink.put(Packet(env.now, len(payload), flow, flow_id=flow,
-                                payload=payload))
+                sink.put(Packet(env.now, len(payload), flow, flow_id=flow, payload=payload))
             requests = [server.recvfrom(100) for _ in range(2)]
             assert requests[0][1] != requests[1][1]
             for payload, address in reversed(requests):
                 server.sendto(payload, address)
             drive(env, lambda: len(collector.packets) == 2)
             assert {(p.flow_id, p.payload, p.size) for p in collector.packets} == {
-                (11, b"first", 5), (22, b"", 0)
+                (11, b"first", 5),
+                (22, b"", 0),
             }
         finally:
             cleanup(sink)
@@ -122,8 +122,7 @@ def test_tcp_sink_closes_connection_on_close_marker_and_counts_bytes():
         server.bind(("127.0.0.1", 0))
         server.listen()
         server.settimeout(1)
-        sink = ProxySink(env, "sink", server.getsockname(), rec_waits=True,
-                         rec_flow_ids=True)
+        sink = ProxySink(env, "sink", server.getsockname(), rec_waits=True, rec_flow_ids=True)
         try:
             packet = Packet(0, 5, 1, flow_id=8, payload=b"hello")
             packet.perhop_time["wire"] = 0
@@ -144,9 +143,11 @@ def test_tcp_sink_closes_connection_on_close_marker_and_counts_bytes():
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
 def test_polling_yields_when_simulation_starts_ahead_of_wall_clock(proxy_type):
     env = simpy.Environment(initial_time=10)
-    proxy = (ProxyPacketGenerator(env, "source", 0) if
-             proxy_type is ProxyPacketGenerator else
-             ProxySink(env, "sink", ("127.0.0.1", 1)))
+    proxy = (
+        ProxyPacketGenerator(env, "source", 0)
+        if proxy_type is ProxyPacketGenerator
+        else ProxySink(env, "sink", ("127.0.0.1", 1))
+    )
     try:
         env.run(until=10.02)
         assert env.now == 10.02
@@ -158,6 +159,7 @@ def test_polling_yields_when_simulation_starts_ahead_of_wall_clock(proxy_type):
 def test_tcp_partial_writes_deliver_all_bytes(proxy_type):
     class PartialTransport:
         """A socket-like stream where a single send accepts only one byte."""
+
         def __init__(self):
             self.received = b""
 
@@ -172,9 +174,11 @@ def test_tcp_partial_writes_deliver_all_bytes(proxy_type):
             pass
 
     env = simpy.Environment()
-    proxy = (ProxyPacketGenerator(env, "source", 0) if
-             proxy_type is ProxyPacketGenerator else
-             ProxySink(env, "sink", ("127.0.0.1", 1)))
+    proxy = (
+        ProxyPacketGenerator(env, "source", 0)
+        if proxy_type is ProxyPacketGenerator
+        else ProxySink(env, "sink", ("127.0.0.1", 1))
+    )
     transport = PartialTransport()
     proxy.sockets[7] = transport
     proxy.flow_ids[transport] = 7
@@ -206,10 +210,15 @@ def test_tcp_sink_returns_payloads_and_eof_for_each_connection():
                 connection.shutdown(socket.SHUT_WR)
             drive(env, lambda: sum(p.payload is None for p in collector.packets) == 2)
             for flow, expected in [(11, b"one reply"), (22, b"two reply")]:
-                assert b"".join(p.payload for p in collector.packets
-                                if p.flow_id == flow and p.payload is not None) == expected
-                assert sum(p.size for p in collector.packets
-                           if p.flow_id == flow) == len(expected)
+                assert (
+                    b"".join(
+                        p.payload
+                        for p in collector.packets
+                        if p.flow_id == flow and p.payload is not None
+                    )
+                    == expected
+                )
+                assert sum(p.size for p in collector.packets if p.flow_id == flow) == len(expected)
             assert len({p.packet_id for p in collector.packets}) == len(collector.packets)
             assert not sink.sockets
         finally:
@@ -220,21 +229,29 @@ def test_tcp_sink_returns_payloads_and_eof_for_each_connection():
 
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
 def test_delayed_data_precedes_eof_and_explicit_close_cancels_work(
-    proxy_type, monkeypatch,
+    proxy_type,
+    monkeypatch,
 ):
     from types import SimpleNamespace
 
     import ns.packet.proxy_generator as proxy_module
 
     clock = [100.0]
-    monkeypatch.setattr(proxy_module, "time", SimpleNamespace(
-        monotonic=lambda: clock[0], sleep=lambda _: None,
-    ))
+    monkeypatch.setattr(
+        proxy_module,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock[0],
+            sleep=lambda _: None,
+        ),
+    )
     monkeypatch.setattr(proxy_module, "select", lambda *args: ([], [], []))
     env = simpy.Environment(initial_time=10)
-    proxy = (ProxyPacketGenerator(env, "source", 0) if
-             proxy_type is ProxyPacketGenerator else
-             ProxySink(env, "sink", ("127.0.0.1", 1)))
+    proxy = (
+        ProxyPacketGenerator(env, "source", 0)
+        if proxy_type is ProxyPacketGenerator
+        else ProxySink(env, "sink", ("127.0.0.1", 1))
+    )
     left, right = socket.socketpair()
     right.settimeout(1)
     proxy.sockets[7] = left
@@ -291,11 +308,11 @@ def test_udp_preserves_datagram_larger_than_tcp_receive_limit(proxy_type):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.bind(("127.0.0.1", 0))
         peer.settimeout(1)
-        proxy = (ProxyPacketGenerator(env, "source", 0, packet_size=3,
-                                      protocol="udp") if
-                 proxy_type is ProxyPacketGenerator else
-                 ProxySink(env, "sink", peer.getsockname(), packet_size=3,
-                           protocol="udp"))
+        proxy = (
+            ProxyPacketGenerator(env, "source", 0, packet_size=3, protocol="udp")
+            if proxy_type is ProxyPacketGenerator
+            else ProxySink(env, "sink", peer.getsockname(), packet_size=3, protocol="udp")
+        )
         collector = Collector()
         proxy.out = collector
         try:
@@ -323,6 +340,7 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
 
     class FailedConnection(original_socket):
         """A real descriptor with a deterministic connection failure."""
+
         def connect(self, destination):
             raise error("Injected connect failure")
 
@@ -352,15 +370,17 @@ def test_tcp_failed_write_terminates_flow_without_replaying_prefix(proxy_type):
 
         def sendall(self, payload):
             self.sock.sendall(payload[:1])
-            raise socket.timeout("Injected timeout after a partial write")
+            raise TimeoutError("Injected timeout after a partial write")
 
         def close(self):
             self.sock.close()
 
     env = simpy.Environment()
-    proxy = (ProxyPacketGenerator(env, "source", 0) if
-             proxy_type is ProxyPacketGenerator else
-             ProxySink(env, "sink", ("127.0.0.1", 1)))
+    proxy = (
+        ProxyPacketGenerator(env, "source", 0)
+        if proxy_type is ProxyPacketGenerator
+        else ProxySink(env, "sink", ("127.0.0.1", 1))
+    )
     collector = Collector()
     proxy.out = collector
     left, right = socket.socketpair()
@@ -382,7 +402,8 @@ def test_tcp_failed_write_terminates_flow_without_replaying_prefix(proxy_type):
 
 @pytest.mark.parametrize("close_path", ["server_eof", "close_marker", "send_error"])
 def test_tcp_retired_flow_does_not_open_a_second_server_connection(
-    close_path, monkeypatch,
+    close_path,
+    monkeypatch,
 ):
     env = simpy.Environment()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
@@ -390,10 +411,11 @@ def test_tcp_retired_flow_does_not_open_a_second_server_connection(
         server.listen()
         server.settimeout(1)
         if close_path == "send_error":
+
             class FailedSend(socket.socket):
                 def sendall(self, data, flags=0):
                     if data == b"fail":
-                        raise socket.timeout("Injected write failure")
+                        raise TimeoutError("Injected write failure")
                     return super().sendall(data, flags)
 
             monkeypatch.setattr(socket, "socket", FailedSend)

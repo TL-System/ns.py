@@ -71,7 +71,8 @@ def sum_matrix_list(mat_list: Sequence[ArrayLike]) -> NDArray[np.float64]:
 
 
 def check_BMAP_representation(
-    D_list: Sequence[ArrayLike], prec: float = PRECISION_VALUE,
+    D_list: Sequence[ArrayLike],
+    prec: float = PRECISION_VALUE,
 ) -> bool:
     """Check rate signs, row balance, and eventual arrival from every phase.
 
@@ -107,7 +108,8 @@ def check_BMAP_representation(
 
 
 def BMAP_generator(
-    D_list: Sequence[ArrayLike], initial: int | None = None,
+    D_list: Sequence[ArrayLike],
+    initial: int | None = None,
 ) -> Iterator[float | list[float]]:
     """Yield MAP intervals in seconds, or BMAP [interval, batch_size] pairs.
 

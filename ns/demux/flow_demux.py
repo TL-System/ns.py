@@ -16,9 +16,7 @@ class FlowDemux:
     ``packets_dropped`` counts packets with no connected output or default.
     """
 
-    def __init__(
-        self, outs: Sequence[Any] | None = None, default: Any = None
-    ) -> None:
+    def __init__(self, outs: Sequence[Any] | None = None, default: Any = None) -> None:
         self.outs = outs if outs is not None else []
         self.default = default
         self.packets_received = 0

@@ -15,12 +15,14 @@ from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 from ns.utils.schedule import call_at, seconds, to_ns
 
-
 # At this bit rate one nanosecond transmits exactly 1000 bytes.
 RATE = 8_000_000_000_000
 SERVERS = {
-    "sp": SPServer, "drr": DRRServer, "wrr": WRRServer,
-    "wfq": WFQServer, "vc": VirtualClockServer,
+    "sp": SPServer,
+    "drr": DRRServer,
+    "wrr": WRRServer,
+    "wfq": WFQServer,
+    "vc": VirtualClockServer,
 }
 
 
@@ -57,7 +59,10 @@ class Fluid:
 
 
 def model(
-    name: str, arrivals: list[Arrival], weights: list[int], limit: int,
+    name: str,
+    arrivals: list[Arrival],
+    weights: list[int],
+    limit: int,
 ) -> tuple[list[bool], list[tuple[int, int]]]:
     pending = arrivals.copy()
     waiting: list[Arrival] = []
@@ -104,10 +109,7 @@ def model(
             # heads from the cursor onward before any new round of grants.
             heads = {p.cls: p for p in reversed(waiting)}
             while True:
-                ready = [
-                    c for c, p in heads.items()
-                    if c >= cursor and p.size <= credit[c]
-                ]
+                ready = [c for c, p in heads.items() if c >= cursor and p.size <= credit[c]]
                 if ready:
                     cursor = min(ready)
                     break

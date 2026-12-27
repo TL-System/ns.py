@@ -45,10 +45,7 @@ def test_switch_override_forwards_to_the_current_demux(kind: str) -> None:
             return None if packet.packet_id % 2 else super().put(packet)
 
     env = simpy.Environment()
-    switch = (
-        EvenFIFO(env, 1, 8e9, 2) if kind == "FIFO"
-        else EvenDRR(env, 1, 8e9, 2, [1], "DRR")
-    )
+    switch = EvenFIFO(env, 1, 8e9, 2) if kind == "FIFO" else EvenDRR(env, 1, 8e9, 2, [1], "DRR")
     sink = PacketSink(env)
     switch.demux = FIBDemux(ends={0: sink})
     assert switch.put(Packet(0, 10, 0)) is not None
@@ -145,7 +142,9 @@ def test_plain_fair_switch_preserves_the_egress_port_hooks(return_event: bool) -
 
     class Tap:
         def put(
-            self, packet: Packet, upstream_update: Callable[[Packet], None],
+            self,
+            packet: Packet,
+            upstream_update: Callable[[Packet], None],
             upstream_store: Any,
         ) -> simpy.Event | None:
             seen.append(packet)

@@ -1,7 +1,7 @@
 """Check absolute callbacks alongside ordinary SimPy processes."""
 
-from collections.abc import Generator
 import math
+from collections.abc import Generator
 from random import Random
 from weakref import ref
 
@@ -11,8 +11,15 @@ from simpy.events import NORMAL
 
 from ns.packet.packet import Packet
 from ns.utils.schedule import (
-    ARRIVAL, SERVICE, TIMER, Origin, call_at, processed, seconds,
-    serialization_ns, to_ns,
+    ARRIVAL,
+    SERVICE,
+    TIMER,
+    Origin,
+    call_at,
+    processed,
+    seconds,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -76,7 +83,7 @@ def test_shuffled_events_follow_days_keys_after_ordinary_user_arrivals() -> None
     for row, key in events:
         call_at(env, row[0], record, row, row[1], key)
 
-    def user() -> Generator[simpy.Event, None, None]:
+    def user() -> Generator[simpy.Event]:
         """Join the third nanosecond with SimPy's own arrival counter."""
         yield env.timeout(seconds(3))
         observed.append((to_ns(env.now), ARRIVAL, -1, 0))
@@ -172,7 +179,7 @@ def test_same_time_phases_include_user_processes_and_preserve_order() -> None:
     first = call_at(env, 1, order.append, "delivery", ARRIVAL)
     call_at(env, 1, order.append, "next delivery", ARRIVAL)
 
-    def user() -> Generator[simpy.Event, None, None]:
+    def user() -> Generator[simpy.Event]:
         """Resume on delivery, then wait another turn at the same instant."""
         yield first
         order.append("resumed")
@@ -181,9 +188,7 @@ def test_same_time_phases_include_user_processes_and_preserve_order() -> None:
 
     env.process(user())
     env.run()
-    assert order == [
-        "delivery", "resumed", "next delivery", "arrival", "timer", "service"
-    ]
+    assert order == ["delivery", "resumed", "next delivery", "arrival", "timer", "service"]
 
 
 def test_cancel_removes_only_that_call_and_is_safe_to_repeat() -> None:
@@ -214,7 +219,7 @@ def test_yielding_the_same_processed_event_twice_needs_no_extra_step() -> None:
     assert env.peek() == math.inf
     times: list[float] = []
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Both admissions should complete in the process's initial turn."""
         for _ in range(2):
             yield admitted

@@ -3,11 +3,12 @@ A basic example that connects two packet generators to a network wire with
 a propagation delay distribution, and then to a packet sink.
 """
 
-from functools import partial
 import random
+from functools import partial
 from random import expovariate
 
 import simpy
+
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
 from ns.port.wire import Wire
@@ -48,21 +49,9 @@ wire2.out = ps
 
 env.run(until=100)
 
-print(
-    "Flow 1 packet delays: "
-    + ", ".join(["{:.2f}".format(x) for x in ps.waits["flow_1"]])
-)
-print(
-    "Flow 2 packet delays: "
-    + ", ".join(["{:.2f}".format(x) for x in ps.waits["flow_2"]])
-)
+print("Flow 1 packet delays: " + ", ".join([f"{x:.2f}" for x in ps.waits["flow_1"]]))
+print("Flow 2 packet delays: " + ", ".join([f"{x:.2f}" for x in ps.waits["flow_2"]]))
 
-print(
-    "Packet arrival times in flow 1: "
-    + ", ".join(["{:.2f}".format(x) for x in ps.arrivals["flow_1"]])
-)
+print("Packet arrival times in flow 1: " + ", ".join([f"{x:.2f}" for x in ps.arrivals["flow_1"]]))
 
-print(
-    "Packet arrival times in flow 2: "
-    + ", ".join(["{:.2f}".format(x) for x in ps.arrivals["flow_2"]])
-)
+print("Packet arrival times in flow 2: " + ", ".join([f"{x:.2f}" for x in ps.arrivals["flow_2"]]))

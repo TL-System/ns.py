@@ -114,7 +114,16 @@ def test_fast_link_feeding_a_slow_link(controlled: bool) -> None:
         # 64 bytes at 8 Gb/s take 64 ns. With 36 ns propagation, PAUSE
         # arrives at 3,100 ns and RESUME at 9,100 ns. Packet four finishes.
         assert departures == [
-            1000, 2000, 3000, 4000, 10100, 11100, 18100, 19100, 26100, 27100,
+            1000,
+            2000,
+            3000,
+            4000,
+            10100,
+            11100,
+            18100,
+            19100,
+            26100,
+            27100,
         ]
         assert slow.packets_dropped == 0
         assert sink.bytes_received[0] == 10000
@@ -165,7 +174,10 @@ def test_invalid_thresholds(xoff: int, xon: int, capacity: int) -> None:
     ],
 )
 def test_round_robin_after_a_pause(
-    kind: str, weights: list[int], sizes: list[int], expected: list[int],
+    kind: str,
+    weights: list[int],
+    sizes: list[int],
+    expected: list[int],
 ) -> None:
     env = simpy.Environment()
     port = SERVERS[kind](env, 8e9, weights)
@@ -222,10 +234,11 @@ def test_mapped_classes_need_a_priority_that_the_sender_can_apply() -> None:
         return packet.packet_id % 2
 
     with pytest.raises(ValueError, match="priority="):
-        SERVERS["DRR"](
-            env, 8e9, [1, 1], flow_classes=by_parity, pfc=PFC(3000, 1000, 9000)
-        )
+        SERVERS["DRR"](env, 8e9, [1, 1], flow_classes=by_parity, pfc=PFC(3000, 1000, 9000))
     SERVERS["DRR"](
-        env, 8e9, [1, 1], flow_classes=by_parity,
+        env,
+        8e9,
+        [1, 1],
+        flow_classes=by_parity,
         pfc=PFC(3000, 1000, 9000, priority=by_parity),
     )

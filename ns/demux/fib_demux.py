@@ -51,11 +51,7 @@ class FIBDemux:
             port = self.fib.get(flow_id)
             if self.feedback and (packet.ack is not None or packet.is_roce_control):
                 port = self.feedback.get(flow_id, port)
-            out = (
-                self.outs[port]
-                if isinstance(port, int) and 0 <= port < len(self.outs)
-                else None
-            )
+            out = self.outs[port] if isinstance(port, int) and 0 <= port < len(self.outs) else None
         if out is None:
             out = self.default
         if out is None:

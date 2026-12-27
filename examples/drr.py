@@ -2,13 +2,13 @@
 An example of using the Deficit Round Robin (DRR) server.
 """
 
-import simpy
 import matplotlib.pyplot as plt
+import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
-from ns.utils.splitter import Splitter
 from ns.scheduler.drr import DRRServer
+from ns.utils.splitter import Splitter
 
 
 def packet_arrival():

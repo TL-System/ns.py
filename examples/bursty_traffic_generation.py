@@ -1,9 +1,9 @@
-import simpy
-import numpy as np
-import matplotlib.pyplot as plt
-
 from functools import partial
 from random import randint, seed
+
+import matplotlib.pyplot as plt
+import numpy as np
+import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
