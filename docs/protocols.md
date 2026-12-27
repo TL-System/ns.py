@@ -44,9 +44,9 @@ says how to check that yourself.
 | Protocol | In ns.py | Read more |
 | --- | --- | --- |
 | Shortest paths | `routing.shortest_path` | [Coverage](exact.md#coverage) |
-| ECMP on fat trees | `routing.fat_tree_ecmp` | [ECMP](model_notes.md#rail-ecmp) |
+| ECMP on fat trees | `routing.fat_tree_ecmp` | [Spraying and ECMP](model_notes.md#per-packet-spraying) |
 | ECMP on rail fabrics | `rail.ECMP` | [Rail ECMP](model_notes.md#rail-ecmp) |
-| Per-packet spraying | | |
+| Per-packet spraying | `Network.spray`, random or permuted | [Spraying](model_notes.md#per-packet-spraying) |
 
 ## Collectives
 
