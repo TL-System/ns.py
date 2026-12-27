@@ -272,7 +272,10 @@ class SelectiveRoCE(RoCEPacketGenerator):
             raise ValueError("retry_limit must be a positive integer.")
         for endpoint in (host, sink.host):
             if flow.fid in endpoint.senders or flow.fid in endpoint.receivers:
-                raise ValueError(f"Host already has a flow with flow ID {flow.fid}.")
+                raise ValueError(
+                    f"Host already has a flow with flow ID {flow.fid}. "
+                    "Do not register the sink yourself: sink= does it."
+                )
         if sink._bound:
             raise ValueError("Use a fresh selective sink for each flow.")
         super().__init__(
