@@ -146,7 +146,11 @@ class FIFO[T](deque[T]):
 
 
 class _Buffer(PortStats):
-    """A switch buffer counts the packet in service until its last bit leaves."""
+    """A switch buffer counts the packet in service until its last bit leaves.
+
+    With a booked transmission no event fires at that moment, so every read of
+    the counts first lets the scheduler retire a finished packet.
+    """
 
     def put(self, packet: Packet) -> simpy.Event | None:
         # Usually the scheduler admits and counts the packet itself.
@@ -384,7 +388,12 @@ class Scheduler:
         return self._waiting.packet_count
 
     def _retire(self, now: int) -> None:
-        """Retire a transmission that ended without an event of its own."""
+        """Retire a transmission that ended without an event of its own.
+
+        `now` is in nanoseconds. This clears the link and frees the packet's
+        place in the buffer, dated at the end of the transmission. It does
+        nothing for an ordinary transmission, which `_depart` ends.
+        """
         if self._end_ns is not None and self._end_ns <= now:
             # Only a local buffer can be held by a booked transmission.
             if self.resident is not None:
@@ -398,10 +407,12 @@ class Scheduler:
         self._retire(to_ns(self.env.now))
         return self._current[1] if self._current else None
 
+    # The same answer as an attribute, `scheduler.current_packet`.
     current_packet = property(packet_in_service)
 
     @property
     def current_class(self) -> Hashable:
+        """The class of the packet being sent, or None."""
         self._retire(to_ns(self.env.now))
         return self._current[0] if self._current else None
 
@@ -749,18 +760,31 @@ class Scheduler:
         setattr(packet, "upstream", self)
         out = self.out
 
-        # Some packets need their departure event even with such a wire. In a
-        # shared buffer it passes on or gives back the place on time. On a link
-        # with credits the next choice must see the credits of that moment.
+        # Some packets need their departure event even with a wire of our own.
         separate = (
-            self.zero_downstream_buffer or packet in self.upstream_stores or self.credit is not None
+            # A later stage shares our buffer: it must get the packet, with the
+            # means to release its place, at `end`.
+            self.zero_downstream_buffer
+            # An earlier stage holds the packet's place: it is given back at
+            # `end`.
+            or packet in self.upstream_stores
+            # The link uses credits: the next choice must see the credits of
+            # that moment.
+            or self.credit is not None
         )
+
+        # The short way also needs a plain wire that has our origin, so that we
+        # are its only sender, and a fixed delay (see `ns.port.wire`).
         if not separate and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
+            # Book the arrival now. `_retire` will free the link at `end`.
             self._end_ns = end
             out.carry(packet, end)
+
+            # No departure event will ask for the next choice, so ask now.
             if self._waiting._packets:
                 self._schedule_choice(end)
         else:
+            # Ordinary way: `_depart` runs when the last bit has left.
             call_at(self.env, end, self._on_departure, (end, out), key=self.origin.draw())
 
     def _depart(self, departure: tuple[int, Any]) -> None:

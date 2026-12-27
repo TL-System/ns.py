@@ -1,14 +1,40 @@
-"""Overlapping propagation delays on a FIFO link.
+"""The link between two components: propagation delay, and optionally loss.
 
-A wire is the link itself. It takes no time to put a packet onto it (a port does
-that), but each packet needs a while to travel to the other end, and may be lost
-on the way. Many packets can be on their way at the same time, and they arrive
-in the order in which they entered.
+The picture, from left to right:
 
-With a fixed delay a sender can book the arrival as soon as it knows when
-the last bit will leave. `carry` schedules that arrival without an event at
-the near end. The packet already carries its future entry time, but the
-wire's counters and store show it only once it has entered the link.
+    sender ----------------------> wire ----------------------> receiver
+    puts the bits onto the link    carries them for `delay`     `wire.out`
+    (serialization time)           (propagation time)
+                                  ^                            ^
+                                  entry: the last bit is sent  arrival: entry + delay
+
+The sender, such as a port, a host's network card or a scheduler, takes the time to put a packet
+onto the link. The wire takes no time for that. It only takes each packet to the other end, and may
+lose it on the way. Many packets can be on their way at the same time, and they arrive in the order
+in which they entered.
+
+Booking ahead
+-------------
+The ordinary way takes two events: one at the entry, where the sender calls `wire.put`, and one at
+the arrival. But with a fixed delay, a sender that knows when the last bit will leave also knows
+when the packet will arrive. It can call `carry` right away, which "books" the arrival: it puts that
+one event on the calendar, and there is no event at the entry.
+
+For example, at 8 Gbit/s a packet of 1000 bytes (8000 bits) takes 1 us to send. With a delay of
+5 us, a port that starts to send it at time 0 knows at once that the packet enters the wire at
+1000 ns and arrives at 6000 ns. It books both facts. The wire then has `fixed_ns` = 5000 (its delay
+in ns), `_booked` = [(1000, 6000, packet)] (entry, arrival, packet) and `_carried_ns` = 1000 (the
+latest entry booked ahead). The packet already carries 1000 ns as its entry time, but the wire's
+counters and store show it only once the clock has reached that entry.
+
+This needs a fixed delay, because the other things that can happen on a wire happen at the entry.
+A delay function is called, and a packet is tested for loss, at the moment of entry and in the
+order of entry. Both may draw random numbers or look at the state of the simulation at that time.
+A debug message is printed then too. So a wire with any of these needs an event at the entry.
+
+It also needs a single sender. The arrivals wait in one first-in, first-out line, so bookings must
+be made in the order of entry. A second sender has no way to know of an entry that the first one
+booked for the future, and would end up behind it in the line although it entered first.
 """
 
 import random
@@ -45,10 +71,7 @@ class Wire:
     """Propagate each surviving packet without letting it overtake another.
 
     At entry, test loss using loss_dist(packet_id=...) if supplied, then use
-    the fixed delay or draw delay_dist() for survivors. Earlier versions drew
-    these when the wire's process reached each packet. A seeded run with random
-    loss or delay can differ from v0.5.0 when components share Python's random
-    generator.
+    the fixed delay or draw delay_dist() for survivors.
 
     Pass origin=port.origin for a dedicated link. For several senders give
     the wire its own origin or a delay function, so all entries have events.
@@ -93,11 +116,20 @@ class Wire:
         # Orders this wire's events among others at the same nanosecond.
         self.origin = origin or Origin()
 
-        # Each booking holds the entry and arrival times in ns and the packet.
-        # Keep the times here since a packet can travel along two paths.
+        # Every packet that is on the wire or booked to enter it, oldest first:
+        # (entry time in ns, arrival time in ns, packet). Packets from `put` are
+        # here too. The times stay here, not on the packet, since the same
+        # packet object can travel along two paths.
         self._booked: deque[tuple[int, int, Packet]] = deque()
-        self._carried_ns: int | None = None  # Last entry booked by the sender.
-        self._received = 0  # Includes future entries and losses.
+
+        # The entry time, in ns, of the latest packet booked ahead by `carry`.
+        # None if no sender has ever booked. It may still lie in the future.
+        self._carried_ns: int | None = None
+
+        # How many packets came in, including future entries and losses.
+        self._received = 0
+
+        # Reuse the bound callback for every arrival.
         self._delivery = self._deliver
 
         # What happens at wire entry.
@@ -153,7 +185,14 @@ class Wire:
 
     @property
     def fixed_ns(self) -> int:
-        """Positive delay in ns if the sender can book ahead, zero otherwise."""
+        """Positive delay in ns if the sender can book ahead, zero otherwise.
+
+        Zero stands for any of these: the delay is zero or a function, the wire
+        can lose packets, or it prints debug messages.
+        """
+
+        # A delay function leaves `_delay_ns` at zero. Loss and debug messages
+        # both need an event at the entry.
         return self._delay_ns if self._loss_dist is None and not self._debug else 0
 
     @property
@@ -175,8 +214,10 @@ class Wire:
 
     def put(self, packet: Packet) -> simpy.Event | None:
         """Schedule one FIFO delivery, or return None for a lost packet."""
-        # An entry before or tied with a booking needs both senders' events
-        # to determine the FIFO order. The booked sender has no such event.
+
+        # A call to `put` while a booked entry is still ahead, or at the same
+        # nanosecond, comes from a second sender. To put the two in order would
+        # take an event at each entry, and the booked packet has none.
         now = to_ns(self.env.now)
         if self._carried_ns is not None and now <= self._carried_ns:
             raise ValueError(_ONE_SENDER)
@@ -203,14 +244,26 @@ class Wire:
         return self._accepted
 
     def carry(self, packet: Packet, start_ns: int) -> None:
-        """Book ahead on a fixed wire. Nothing needs to be drawn or tested."""
-        # One sender books its packets in the order in which it sends them. Two
-        # can only tie if the second is empty, so that sending it takes no time.
+        """Book ahead on a fixed wire. Nothing needs to be drawn or tested.
+
+        `start_ns` is the nanosecond at which the packet enters the wire, that
+        is, when its last bit has left the sender. The caller must have checked
+        that `fixed_ns` is positive.
+        """
+
+        # One sender books its packets in the order in which it sends them, so
+        # entry times only grow. A booking that goes against that is a second
+        # sender's.
         if self._carried_ns is not None and (
-            start_ns < self._carried_ns or (start_ns == self._carried_ns and packet.size)
+            # It enters before the latest booked packet.
+            start_ns < self._carried_ns
+            # It enters together with it. One sender can only do that with an
+            # empty packet, which takes no time to send.
+            or (start_ns == self._carried_ns and packet.size)
         ):
             raise ValueError(_ONE_SENDER)
 
+        # Count the packet and stamp it with its entry time, which may be ahead.
         self._received += 1
         packet.current_time = seconds(start_ns)
         self._carried_ns = start_ns
@@ -218,6 +271,7 @@ class Wire:
 
     def _book(self, packet: Packet, start_ns: int) -> None:
         """Schedule the arrival of a packet that enters at `start_ns`."""
+
         # Delays overlap. Each packet starts its own trip at the near end.
         delay = self._delay_ns
         if self._draw is not None:

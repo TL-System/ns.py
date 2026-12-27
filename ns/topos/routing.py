@@ -14,6 +14,17 @@ Compute all_shortest_paths once per host pair, and pass the list to `ecmp` or
 The function `spray` here answers a single question: which path would packet
 number n of this flow take?
 
+Entropy values
+--------------
+A sender does not have to know the paths to spray. It can write a small number
+into each packet, the entropy value, and let each switch hash that number to
+pick one of its outputs. The same value always leads down the same path, and
+another value may lead down another one. A flow uses the values 0 to
+`entropy_count` - 1, each once per round, in a shuffled order. When a reply
+reports congestion, `SprayFeedback` leaves out the value concerned for a while.
+ns.py works out the switches' answers ahead (`entropy_paths`), and the packet
+carries the number of the resulting path.
+
 Every draw depends only on its arguments. With feedback, congestion marks
 also decide which values to skip. The code does not use Python's
 built-in `hash`, which gives different values for strings and bytes in
@@ -358,30 +369,64 @@ def entropy_paths(
 
 @dataclass
 class SprayFeedback:
-    """One flow's entropy permutation and holds (Ultra Ethernet 1.0.2 §3.6.16.4)."""
+    """One flow's entropy permutation and holds (Ultra Ethernet 1.0.2 §3.6.16.4).
 
-    path_of: Callable[[int], int]  # Entropy value to path index.
+    The sending host keeps one of these for each flow that avoids marked values.
+    The values are used round by round. One round has `entropy_count` positions
+    and visits every value once, starting at some offset and going up or down by
+    one, wrapping around. Offset and direction are drawn anew for every round.
+
+    A "hold" bans a value for `hold_ns` nanoseconds after a reply reports that a
+    packet with that value met congestion. Holds are ignored while at least
+    `saturated_pct` percent of the values are held. With most values held, the
+    few others would get all the traffic, and with all held there would be no
+    value left to send.
+
+    A small example with 4 values, a round that goes 2, 3, 0, 1, and
+    `saturated_pct` 75. With value 3 held, the sends use 2, 0 and 1: position 1
+    is skipped. With 3, 0 and 1 held, 75 percent of the values are held, so the
+    holds are ignored and the sends use 2, 3, 0 and 1 again.
+    """
+
+    # From an entropy value to the index of the path it takes.
+    path_of: Callable[[int], int]
+
+    # How many values there are.
     entropy_count: int
+
+    # The flow key and the seed, which fix the order of every round.
     key: int
     seed: int
+
+    # How long a hold lasts, in ns, and the share of held values, in percent,
+    # from which holds are ignored.
     hold_ns: int
     saturated_pct: int
-    cursor: int = 0  # Positions used, including skips.
+
+    # Positions used so far, including skipped ones. Divided by
+    # `entropy_count`, it gives the round and the place within the round.
+    cursor: int = 0
+
+    # Held value to the nanosecond at which its hold ends, earliest end first.
     held: OrderedDict[int, int] = field(default_factory=OrderedDict)
 
     def penalize(self, value: int, now_ns: int) -> None:
         """A marked reply starts a fresh hold, even for an already held value."""
+
         # All holds last equally long, so the latest mark expires last.
         self.held[value] = now_ns + self.hold_ns
         self.held.move_to_end(value)
 
     def choose(self, now_ns: int) -> tuple[int, int]:
         """Return the entropy value and path index at the time of this send."""
+
         # Expire holds only when the sender needs them. A value is free
-        # again at the exact nanosecond its hold ends.
+        # again at the exact nanosecond its hold ends. The earliest end is in
+        # front, so stop at the first hold that is still running.
         while self.held and next(iter(self.held.values())) <= now_ns:
             self.held.popitem(last=False)
 
+        # Find the value at the cursor: which round, and where in it.
         size = self.entropy_count
         epoch, position = divmod(self.cursor, size)
         offset, stride = _permutation(self.seed, self.key, epoch)
@@ -389,7 +434,11 @@ class SprayFeedback:
         self.cursor += 1
 
         # At saturation, use the original choice. Otherwise Days searches
-        # within this round's permutation, even when the search wraps.
+        # within this round's permutation, even when the search wraps: step on
+        # by the same stride until a value is free, and count each skipped
+        # position as used. Below saturation at least one value is free, so the
+        # search ends. The comparison is in whole numbers: held / size is less
+        # than saturated_pct / 100.
         if len(self.held) * 100 < size * self.saturated_pct:
             while value in self.held:
                 value = (value + stride) % size

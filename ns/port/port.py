@@ -10,6 +10,13 @@ sending as soon as it admits it. It therefore schedules a single event per
 packet, instead of running a process that waits for one transmission after
 another.
 
+That one event comes in one of two forms. The ordinary one fires when the last
+bit has left, and the port then calls `out.put(packet)`. The short way is taken
+when `out` is the port's own `Wire` with a fixed delay: the port books the
+arrival at the far end of the wire at once (see `ns.port.wire`), and no event
+marks the end of the transmission. The port then removes finished packets from
+its books the next time someone looks.
+
 Two classes follow. `PortStats` only keeps the books of a buffer: what is
 inside, and what was received and dropped. `Port` is the FIFO built on it.
 """
@@ -103,6 +110,7 @@ class PortStats(Occupancy):
 
         Returns None if the packet is dropped.
         """
+
         # Usual wiring: `out` is the scheduler, which admits and counts itself.
         if self.out is self._scheduler:
             return self.out.put(packet)
@@ -139,6 +147,7 @@ class PortStats(Occupancy):
         `depth` is what the buffer holds and `increment` what the packet adds,
         both in bytes if `limit_bytes` and in packets otherwise.
         """
+
         # The waiting limit always counts packets, whatever `qlimit` counts.
         if self.waiting_limit and self._waiting >= self.waiting_limit:
             return True
@@ -152,6 +161,7 @@ class PortStats(Occupancy):
         `now` is in nanoseconds. This counts the arrival and any drop, but the
         caller must still call `admit` for an accepted packet.
         """
+
         # Record the arrival, even if the packet turns out not to fit.
         self.packets_received += 1
         if self.element_id is not None:
@@ -377,19 +387,32 @@ class Port(PortStats):
         start = queue[-1][0] if queue else now
         end = start + serialization_ns(packet.size, rate)
 
-        # Only a dedicated fixed wire can book ahead (see ns.port.wire).
-        # A downstream stage sharing this buffer needs the release callback.
-        # Packets that will enter the wire with their own event must go first.
+        # Choose between the two ways. The short one books the arrival on the
+        # wire now, so no event is needed at `end`. It is taken only if every
+        # one of the following holds.
         if (
+            # The buffer is not shared. A later stage that shares it must get
+            # the packet with the means to release its place, at `end`.
             self._retained is None
+            # No packet ahead still waits for its own event. It would enter the
+            # wire after this booking, although it left the port before.
             and (not queue or queue[-1][2] is _BOOKED)
+            # The next component is a plain wire, not a tap or another stage,
+            # which would expect the packet at `end`.
             and type(out) is Wire
+            # The wire is this port's own link: it was given the port's origin,
+            # so no other sender feeds it.
             and out.origin is self.origin
+            # Its delay is a positive number, with no loss and no debug output.
             and out.fixed_ns
         ):
+            # Short way: keep the packet on the books until `end`, and let the
+            # wire schedule its arrival.
             queue.append((end, packet, _BOOKED))
             out.carry(packet, end)
         else:
+            # Ordinary way: an event at `end` finishes the transmission and
+            # hands the packet to `out`.
             item = end, packet, out
             queue.append(item)
             call_at(self.env, end, self._delivery, item, key=self.origin.draw())
