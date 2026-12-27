@@ -65,11 +65,12 @@ next hole. The guarded send loop finishes the current put before retrying and
 checks that the requested range is still missing.
 
 TCP samples the echoed attempt time in `sent_time`, with a one-nanosecond floor.
-Without an echo, Karn's rule applies. Only an ACK for one
-complete, never-retransmitted, never-partially-ACKed outstanding segment supplies
-an RTT sample. An ACK spanning multiple segments is ambiguous even when its
-echoed timestamp looks plausible. Ambiguous ACKs retain the current backed-off
-RTO. Zero-delay direct composition can legitimately measure RTT zero.
+`TCPSink` always sets
+this echo. For an ACK without it, such as a hand-built one, Karn's rule applies.
+Only an ACK for one complete, never-retransmitted, never-partially-ACKed
+outstanding segment then supplies an RTT sample. An ACK spanning multiple
+segments is ambiguous. Ambiguous ACKs retain the current backed-off RTO. With
+zero delay between sender and receiver, a sample is the one-nanosecond floor.
 
 The estimator follows RFC 6298: the first sample initializes SRTT to RTT and
 RTTVAR to RTT/2; later samples update RTTVAR using the previous SRTT before
