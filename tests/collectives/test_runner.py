@@ -72,13 +72,13 @@ def test_concurrent_and_sequential_calls() -> None:
     assert net.hosts["b"].receivers[0].bytes_delivered == 300
 
 
-def test_equal_length_routes_follow_port_order() -> None:
+def test_equal_length_routes_follow_days() -> None:
     env = simpy.Environment()
     graph = nx.Graph()
     graph.add_nodes_from([0, 1], type="host")
     graph.add_nodes_from([2, 3, 4, 5], type="switch")
-    # The graph lists 4 first, but the network numbers the port to 3 first.
-    graph.add_edges_from([(0, 2), (1, 5), (2, 4), (4, 5), (2, 3), (3, 5)])
+    # The graph lists 3 first, but Days visits the largest switch ID first.
+    graph.add_edges_from([(0, 2), (1, 5), (2, 3), (3, 5), (2, 4), (4, 5)])
     net = Network(env, graph, rate=8e9)
     via_three = net.wires[2, 3]
     via_four = net.wires[2, 4]
@@ -86,8 +86,8 @@ def test_equal_length_routes_follow_port_order() -> None:
     run = Collective(net, send_recv(2, 100), [0, 1])
     env.run(until=run.done)
 
-    assert via_three.packets_rec == 1
-    assert via_four.packets_rec == 0
+    assert via_three.packets_rec == 0
+    assert via_four.packets_rec == 1
 
 
 def data_ids(net: Network, host: str) -> list[int]:

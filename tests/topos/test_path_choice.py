@@ -9,6 +9,7 @@ import pytest
 
 from ns.flow.flow import Flow
 from ns.topos import dragonfly, fattree, leaf_spine, rail, torus
+from ns.topos.order import switch_key
 from ns.topos.routing import all_shortest_paths, ecmp, shortest_path
 from ns.topos.utils import generate_fib
 from scripts.days_reference import FIXTURES
@@ -60,6 +61,21 @@ def test_attached_hosts_do_not_change_the_path_between_switches() -> None:
             *between,
             17 + 2 * dst,
         ]
+
+
+def test_fat_tree_paths_do_not_depend_on_its_own_numbering() -> None:
+    """Days numbers a fat tree from the edge up, `fattree.build` from the core down."""
+    graph = fattree.build(4)
+    switches = graph.subgraph(v for v, kind in graph.nodes(data="type") if kind == "switch")
+    edge_up = sorted(switches, key=lambda s: switch_key(graph, s))
+    assert [graph.nodes[s]["layer"] for s in edge_up[::8]] == ["edge", "aggregation", "core"]
+
+    numbers = {switch: i for i, switch in enumerate(edge_up)}
+    plain = nx.Graph((numbers[a], numbers[b]) for a, b in switches.edges)
+    for src, dst in permutations(hosts(graph), 2):
+        path = shortest_path(graph, src, dst)
+        inner = [numbers[s] for s in path[1:-1]]
+        assert inner == shortest_path(plain, inner[0], inner[-1])
 
 
 def test_fattree_search_matches_paths_through_each_switch_at_k4() -> None:

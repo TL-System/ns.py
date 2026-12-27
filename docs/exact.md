@@ -239,7 +239,7 @@ CUBIC, DCTCP, DCQCN, HPCC, fixed-rate RoCE with Go-back-N or selective recovery,
 marking and link control with TailDrop. Fresh runs support explicit flows
 on custom graphs, including per-edge delays and rates. When a flow has
 several shortest paths, `shortest_path` picks the same one as Days, whose
-choice depends on the switch IDs. Each link rounds
+choice depends on the switch IDs. So do collectives. Each link rounds
 serialization up to whole nanoseconds. The run includes the final nanosecond
 of the scenario. A queued packet has a descriptor, and a packet in flight
 can have a departure without a matching arrival.

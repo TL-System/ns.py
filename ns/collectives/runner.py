@@ -31,7 +31,6 @@ them, so several passages below care about who asks first.
 from collections.abc import Callable, Generator, Hashable, Sequence
 from graphlib import TopologicalSorter
 
-import networkx as nx
 import simpy
 
 from ns.collectives.message import Message
@@ -45,6 +44,7 @@ from ns.packet.roce_sink import RoCESink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.topos.network import Network
+from ns.topos.routing import shortest_path
 from ns.utils.recorder import Tap
 from ns.utils.schedule import ARRIVAL, TIMER, ScheduledEvent, call_at, seconds, to_ns
 
@@ -200,16 +200,13 @@ class Collective:
             completions.extend(self._compute_done.values())
         self.done = env.all_of(completions)
 
-        # Only routed messages need paths. Use the network's port order to
-        # break ties between shortest paths, regardless of graph insertion order.
-        routes = nx.Graph()
-        if len(local) < len(self._messages):
-            routes.add_edges_from(net.ports)
+        # At each rank TCP opens one window at a time. Local timers
+        # take their packet IDs in this same order in a mixed schedule.
+        if len(local) < len(self._messages) and self._roce is None:
+            self._tcp_turns = [simpy.Resource(env) for _ in hosts]
 
-            # At each rank TCP opens one window at a time. Local timers
-            # take their packet IDs in this same order in a mixed schedule.
-            if self._roce is None:
-                self._tcp_turns = [simpy.Resource(env) for _ in hosts]
+        # The path of each pair of ranks, found when it is first needed.
+        paths: dict[tuple[int, int], list[Hashable]] = {}
 
         # One process per message. A routed one also gets its flow and path now.
         for m in self._messages:
@@ -219,7 +216,10 @@ class Collective:
 
             src = hosts[m.src]
             dst = hosts[m.dst]
-            path = nx.shortest_path(routes, src, dst)
+            pair = m.src, m.dst
+            if pair not in paths:
+                paths[pair] = shortest_path(net.graph, src, dst)
+            path = paths[pair]
             fid = first_flow + m.id
             net.route(fid, path)
             flow = Flow(fid, src, dst, size=m.size, path=path)
