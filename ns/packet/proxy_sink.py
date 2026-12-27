@@ -7,6 +7,7 @@ delay. The server's replies become packets that go back through `out`.
 """
 
 import socket
+import warnings
 
 import simpy
 
@@ -78,14 +79,18 @@ class ProxySink(_ProxyIO, PacketSink):
 
         Called for the first packet of a flow. A failure to connect is raised.
         """
-        kind = socket.SOCK_STREAM if self.protocol == "tcp" else socket.SOCK_DGRAM
-        sock = socket.socket(socket.AF_INET, kind)
-        try:
-            sock.settimeout(self.socket_timeout)
-            sock.connect(self.destination)
-        except OSError:
-            sock.close()
-            raise
+        if self.protocol == "tcp":
+            # This tries every address of the name. A server may listen on the IPv6
+            # address of "localhost" only.
+            sock = socket.create_connection(self.destination, self.socket_timeout)
+        else:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.settimeout(self.socket_timeout)
+                sock.connect(self.destination)
+            except OSError:
+                sock.close()
+                raise
         self.flow_ids[sock] = packet.flow_id
         self.sockets[packet.flow_id] = sock
 
@@ -120,7 +125,16 @@ class ProxySink(_ProxyIO, PacketSink):
 
         # Each flow connects to the server on its first packet.
         if packet.flow_id not in self.sockets:
-            self.on_tcp_accept(packet)
+            try:
+                self.on_tcp_accept(packet)
+            except OSError as error:
+                # Only this client is affected: close its connection, as the server
+                # would have, and keep the simulation running for the others.
+                warnings.warn(f"{self.element_id} cannot reach {self.destination}: {error}")
+                if self.protocol == "tcp":
+                    self._close_flow(packet.flow_id)
+                    self._emit(packet.flow_id, None)
+                return
         sock = self.sockets[packet.flow_id]
         try:
             if self.protocol == "tcp":

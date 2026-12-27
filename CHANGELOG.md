@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- In emulation mode, a real server that cannot be reached costs only the client that
+  asked for it its connection, with a warning. Old: the whole simulation ended with an
+  exception. A TCP server that listens on an IPv6 address only is found too.
 - Emulation mode keeps simulated links at their rate again. Old, since 0.5.0: each
   proxy read one chunk or datagram per 10 ms, so real traffic was held to that pace,
   and with both proxies busy the simulated clock could run ahead of the real one.
