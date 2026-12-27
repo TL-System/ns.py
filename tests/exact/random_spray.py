@@ -1,6 +1,6 @@
 """Compare sprayed fat trees and rail fabrics with Days scalar, outside pytest.
 
-Use --days BIN --seed N --cases M. Replay a failure with its seed and --cases 1.
+Use --days BIN --seed N --cases M. Replay a failure with its mode, seed and --cases 1.
 """
 
 import argparse
@@ -40,11 +40,12 @@ from tests.exact.random_fabric import DISCIPLINES
 from tests.exact.random_rail import link_control, message
 from tests.topos.test_days_network import observe_path, observe_spray
 
+MODES = ("random", "permute", "ecmp")
 
-def scenario(seed: int) -> str:
+
+def scenario(seed: int, mode: str) -> str:
     """Make several flows in each direction and an extra source of contention."""
     rng = Random(seed)
-    mode = ("random", "permute")[(seed // 2) % 2]
     discipline = DISCIPLINES[seed % len(DISCIPLINES)]
     control = ("None", "Pfc", "Credit")[seed % 3]
     mtu = rng.choice([256, 512, 1000, 1500])
@@ -84,6 +85,9 @@ link_delay_ns = {delay}
 nvlink_delay_ns = 25
 """
     topology += f'[routing]\npolicy = "Spray"\nspray = "{mode}"\n'
+    if mode == "ecmp":
+        # Sometimes there are fewer entropy values than paths.
+        topology += f"entropy_count = {rng.randint(1, 64)}\n"
 
     # Allow drops only when the fabric has no flow control. Marking replaces
     # the waiting limit in packets with a limit in bytes.
@@ -287,6 +291,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
     flows = sorted(map(flow_key, config["flow"]))
     net = build(env, config, flows)
     mode = config["routing"]["spray"]
+    entropy_count = config["routing"].get("entropy_count")
     seed = config["seed"]
     counts = Counter[str]()
 
@@ -297,7 +302,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
         src, dst = hosts[stream.source], hosts[stream.target]
         assert isinstance(src, int) and isinstance(dst, int)
         paths = routing.all_shortest_paths(net.graph, src, dst)
-        net.spray(fid, paths, mode=mode, seed=seed, flow_key=key)
+        net.spray(fid, paths, mode=mode, seed=seed, flow_key=key, entropy_count=entropy_count)
 
         # Observe the real switch outputs. Replies always take path zero
         # from receiver to sender, even after a retransmission.
@@ -310,6 +315,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
             key,
             mode,
             seed,
+            entropy_count=entropy_count,
             kind="tcp_data" if tcp else None,
             card=stream.roce is not None,
         )
@@ -329,13 +335,13 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
     return counts
 
 
-def compare(days: Path, seed: int) -> Counter[str] | None:
+def compare(days: Path, seed: int, mode: str) -> Counter[str] | None:
     """Count a scenario only after all three files agree byte for byte."""
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         source = folder / "spray.toml"
         expected, actual = folder / "days", folder / "ns"
-        text = scenario(seed)
+        text = scenario(seed, mode)
         source.write_text(text, encoding="utf-8")
 
         result = subprocess.run(
@@ -387,6 +393,7 @@ def main() -> None:
     parser.add_argument("--days", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=20261227)
     parser.add_argument("--cases", type=int, default=200)
+    parser.add_argument("--mode", choices=MODES, help="Use just this mode (default: cycle).")
     args = parser.parse_args()
     if args.cases <= 0:
         parser.error("--cases must be positive")
@@ -394,7 +401,9 @@ def main() -> None:
     totals = Counter[str]()
     refused = 0
     for seed in range(args.seed, args.seed + args.cases):
-        counts = compare(args.days, seed)
+        # Six consecutive seeds cover both topologies and all three link controls.
+        mode = args.mode or MODES[(seed // 6) % len(MODES)]
+        counts = compare(args.days, seed, mode)
         if counts is None:
             refused += 1
         else:
@@ -403,7 +412,7 @@ def main() -> None:
     print(
         f"{args.cases - refused} sprayed networks equal byte for byte, {refused} refused. "
         f"{totals['FatTree']} fat trees, {totals['SpectrumX']} rail fabrics, "
-        f"{totals['random']} random, {totals['permute']} permute. "
+        f"{totals['random']} random, {totals['permute']} permute, {totals['ecmp']} ecmp. "
         f"{totals['packets']} packets, {totals['drops']} drops, "
         f"{totals['marks']} marks or echoes, {totals['tcp retries']} TCP retries, "
         f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."

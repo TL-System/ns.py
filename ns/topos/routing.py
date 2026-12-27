@@ -24,9 +24,10 @@ The functions that follow Days, a simulator written in Rust, reproduce its
 numbers bit by bit, so that both simulators send a flow the same way.
 """
 
-from collections.abc import Hashable, Iterator, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cache, lru_cache
 from hashlib import blake2b
 from heapq import heappop, heappush
 from itertools import count
@@ -307,11 +308,52 @@ def spray_indices(path_count: int, flow_key: int, mode: str, seed: int) -> Itera
     if path_count < 1:
         raise ValueError("Give at least one path for spraying.")
     if mode not in ("random", "permute"):
-        raise ValueError("Choose 'random' or 'permute' as the spray mode.")
+        raise ValueError("Choose 'random', 'permute' or 'ecmp' as the spray mode.")
     if not isinstance(seed, int):
         raise ValueError("Give an integer seed for spraying.")
 
     return (_spray_index(path_count, flow_key, n, mode, seed) for n in count())
+
+
+def entropy_paths(
+    paths: Sequence[Sequence[Hashable]],
+    switches: Iterable[Hashable],
+    flow_key: int,
+    seed: int,
+) -> Callable[[int], int]:
+    """Return a function from entropy value to path index, as in Days' ecmp_rank.
+
+    Ultra Ethernet 1.0.2 §§3.6.16.1 and 3.6.16.3 vary the entropy value
+    between packets. A fixed value always leads down the same path, so the
+    switches' work is done just once, when the flow first uses the value.
+    """
+    if not isinstance(seed, int):
+        raise ValueError("Give an integer seed for spraying.")
+
+    # Network creates switches in Days' order. For example, in a fat tree
+    # the edge switches come first, even though the graph numbers cores first.
+    number = {switch: i for i, switch in enumerate(switches)}
+    tagged_seed = seed ^ int.from_bytes(b"SPRAY_HP")
+
+    @cache
+    def choose(value: int) -> int:
+        candidates = list(range(len(paths)))
+        for hop in range(len(paths[0]) - 2):
+            if len(candidates) == 1:
+                break
+
+            # Keep only paths through the chosen output. In a fat tree the
+            # edge chooses an aggregation switch, then that switch picks a core.
+            switch = paths[candidates[0]][hop + 1]
+            outputs: defaultdict[Hashable, list[int]] = defaultdict(list)
+            for index in candidates:
+                outputs[paths[index][hop + 2]].append(index)
+            if len(outputs) > 1:
+                draw = mix(tagged_seed, flow_key, value, number[switch], hop)
+                candidates = list(outputs.values())[draw % len(outputs)]
+        return candidates[0]
+
+    return choose
 
 
 def spray(

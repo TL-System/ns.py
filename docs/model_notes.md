@@ -187,10 +187,10 @@ unchanged, even when they visit more or fewer switches on the way back.
 
 ## Per-packet spraying
 
-ECMP chooses a path once per flow. [`net.spray`](../ns/topos/network.py)
-chooses again for every data packet. Here the same eight packets cross a
-fat tree three times. Each of the four paths passes through a different
-core switch, numbered 0 to 3.
+Ordinary ECMP chooses a path once per flow. [`net.spray`](../ns/topos/network.py)
+chooses again for every data packet. Try each policy on the same eight packets
+in a fat tree. Each of the four paths passes through a different core switch,
+numbered 0 to 3.
 
 ```python
 import simpy
@@ -204,11 +204,13 @@ from ns.topos.routing import all_shortest_paths, ecmp
 graph = fattree.build(4)
 paths = all_shortest_paths(graph, 20, 32)
 
-for policy in ("ECMP", "random", "permute"):
+for policy in ("per-flow", "random", "permute", "ecmp"):
     env = simpy.Environment()
     net = Network(env, graph, rate=8e9)
-    if policy == "ECMP":
+    if policy == "per-flow":
         net.route(0, ecmp(paths, 0, seed=7))
+    elif policy == "ecmp":
+        net.spray(0, paths, mode=policy, seed=7, entropy_count=4)
     else:
         net.spray(0, paths, mode=policy, seed=7)
 
@@ -219,16 +221,25 @@ for policy in ("ECMP", "random", "permute"):
 ```
 
 ```text
-ECMP [0, 0, 8, 0]
+per-flow [0, 0, 8, 0]
 random [4, 2, 1, 1]
 permute [2, 2, 2, 2]
+ecmp [0, 6, 0, 2]
 ```
 
 `random` draws independently for every send. `permute` (the default) visits
 each path once per round. Every round draws a new starting position and
-walks forward or backward from there. With the same seed (default 0) and
-integer flow ID, the order repeats across runs. Supply an integer
-`flow_key` for a named flow or to
+walks forward or backward from there.
+
+`ecmp` walks through **entropy values** the same way. The sender needs no
+knowledge of the paths: it changes a number in the packet, and each switch
+with a choice hashes that number, together with the flow key, the seed and
+its own position, to pick an output. With `entropy_count=4`, a round uses
+values 0 to 3 once each. Here three values lead to core 1 and one to core 3.
+Even a full round can miss a path. More values spread the packets more evenly.
+
+With the same seed (default 0) and integer flow ID, the order repeats across
+runs. Supply an integer `flow_key` for a named flow or to
 [repeat Days' choices](exact.md#per-packet-spraying).
 
 The first switch writes the path number into `packet.spray_index` before
