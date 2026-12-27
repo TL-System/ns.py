@@ -68,8 +68,9 @@ methods on the simulation thread.
 TCP uses `sendall()` and a one-second socket timeout. A TCP send/receive error
 closes that flow, cancels its queued work, and emits a close marker.
 A timed-out `sendall()` can already have written a prefix, so the flow terminates
-rather than replaying bytes. Failed connects close the new descriptor and propagate
-the exception. The socket timeout bounds connect/send after address resolution;
+rather than replaying bytes. If the server cannot be reached, the proxy issues a
+Python warning and closes that client's connection. The other flows and later
+clients are not affected. The socket timeout bounds connect/send after address resolution;
 system hostname resolution itself is outside that bound. For bounded local runs,
 use a numeric loopback destination and an explicitly configured local server.
 

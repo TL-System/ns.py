@@ -369,6 +369,8 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
 
     env = simpy.Environment()
     sink = ProxySink(env, "sink", ("127.0.0.1", 1))
+    collector = Collector()
+    sink.out = collector
     original_socket = socket.socket
     opened = []
 
@@ -385,8 +387,10 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
 
     monkeypatch.setattr(sink_module.socket, "socket", tracked_socket)
     try:
-        with pytest.raises(error):
+        # The client hears of it as if the server had closed the connection.
+        with pytest.warns(UserWarning, match="cannot reach .*Injected connect failure"):
             sink.put(Packet(0, 5, 1, flow_id=7, payload=b"hello"))
+        assert [(p.flow_id, p.payload) for p in collector.packets] == [(7, None)]
         assert len(opened) == 1
         assert opened[0].fileno() == -1
         assert not sink.sockets
@@ -394,6 +398,52 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
         for sock in opened:
             sock.close()
         cleanup(sink)
+
+
+def test_a_client_without_a_server_does_not_stop_the_simulation() -> None:
+    env = simpy.Environment()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        # The port is taken, but nobody listens on it yet.
+        server.bind(("127.0.0.1", 0))
+        generator = ProxyPacketGenerator(env, "source", 0)
+        sink = ProxySink(env, "sink", server.getsockname())
+        generator.out, sink.out = sink, generator
+        try:
+            with socket.create_connection(generator.sock.getsockname(), 1) as early:
+                early.sendall(b"hello")
+                with pytest.warns(UserWarning, match="cannot reach"):
+                    drive(env, lambda: bool(select([early], [], [], 0)[0]))
+                assert early.recv(100) == b""
+
+            # The same simulation serves the next client.
+            server.listen()
+            with socket.create_connection(generator.sock.getsockname(), 1) as late:
+                late.sendall(b"hello")
+                drive(env, lambda: bool(select([server], [], [], 0)[0]))
+                with server.accept()[0] as connection:
+                    connection.settimeout(1)
+                    assert connection.recv(100) == b"hello"
+        finally:
+            cleanup(generator)
+            cleanup(sink)
+
+
+def test_tcp_sink_reaches_a_server_on_ipv6_only() -> None:
+    env = simpy.Environment()
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as server:
+        try:
+            server.bind(("::1", 0))
+        except OSError:
+            pytest.skip("This machine has no IPv6 loopback address.")
+        server.listen()
+        sink = ProxySink(env, "sink", ("::1", server.getsockname()[1]))
+        try:
+            sink.put(Packet(0, 5, 1, flow_id=7, payload=b"hello"))
+            with server.accept()[0] as connection:
+                connection.settimeout(1)
+                assert connection.recv(100) == b"hello"
+        finally:
+            cleanup(sink)
 
 
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
