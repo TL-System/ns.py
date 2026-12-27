@@ -26,6 +26,5 @@ keywords:
   - Network simulation
   - Performance evaluation
 license: Apache-2.0
-commit: c8e0cac32eea999b1aea43683745a0c22c97eacd
-version: 0.3.3
-date-released: '2022-06-13'
+version: 0.6.0
+date-released: '2026-12-27'
