@@ -20,7 +20,7 @@ class ProxySink(_ProxyIO, PacketSink):
     """A server-side proxy with PacketSink's arrival statistics.
 
     Each flow owns one TCP connection or connected UDP socket, so responses
-    retain their originating flow ID. Connect/send use a one-second timeout.
+    retain their originating flow ID. Connecting has a one-second timeout.
     ``close()`` releases all flows and cancels delayed sends. See docs/proxies.md
     for wall-clock timing, UDP receive limits, and TCP EOF constraints.
 
@@ -83,6 +83,7 @@ class ProxySink(_ProxyIO, PacketSink):
             # This tries every address of the name. A server may listen on the IPv6
             # address of "localhost" only.
             sock = socket.create_connection(self.destination, self.socket_timeout)
+            sock.setblocking(False)
         else:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
@@ -114,13 +115,13 @@ class ProxySink(_ProxyIO, PacketSink):
             self._emit(self.flow_ids[sock], data)
 
     def send_to_app(self, packet: Packet) -> None:
-        """Send all TCP bytes, or one UDP datagram, when its deadline is due."""
+        """Send TCP bytes, or one UDP datagram, when its deadline is due."""
         if self.closed or packet.flow_id in self._retired_flows:
             return
 
         # The client closed: close the server connection too.
         if self.protocol == "tcp" and packet.payload is None:
-            self._close_flow(packet.flow_id)
+            self._end_flow(packet.flow_id)
             return
 
         # Each flow connects to the server on its first packet.
@@ -135,15 +136,13 @@ class ProxySink(_ProxyIO, PacketSink):
                     self._close_flow(packet.flow_id)
                     self._emit(packet.flow_id, None)
                 return
+        if self.protocol == "tcp":
+            self._write(packet.flow_id, packet.payload)
+            return
         sock = self.sockets[packet.flow_id]
         try:
-            if self.protocol == "tcp":
-                sock.sendall(packet.payload)
-            else:
-                sock.send(packet.payload)
+            sock.send(packet.payload)
         except OSError:
-            # A sendall timeout may follow a partial write: terminate the flow,
-            # rather than silently claiming success or replaying duplicate bytes.
             self._disconnect(sock)
 
     def put(self, packet: Packet) -> simpy.Event | None:

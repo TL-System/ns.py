@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- In emulation mode, a real client or server may stop reading for as long as it likes.
+  Old, since 0.5.0: after one second its connection was closed, and all other
+  connections stood still during that second.
 - In emulation mode, a real server that cannot be reached costs only the client that
   asked for it its connection, with a warning. Old: the whole simulation ended with an
   exception. A TCP server that listens on an IPv6 address only is found too.
