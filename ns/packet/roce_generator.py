@@ -139,7 +139,10 @@ class RoCEPacketGenerator:
             window and self.next_psn - self.snd_una >= window
         ):
             waiting = False
-        elif self._pacer is not None or (self.waiting and end_ns is None):
+        elif self._pacer is not None or (
+            self.waiting and (end_ns is None or self.rate >= self.host.rate)
+        ):
+            # At line rate the next turn is due by the end of this full frame.
             return
         else:
             turn = self._last_frame_ns
@@ -148,11 +151,9 @@ class RoCEPacketGenerator:
                 turn += serialization_ns(self.mtu, self.rate)
             waiting = turn <= (now if end_ns is None else end_ns)
             if not waiting:
-                self._pacer = call_at(
-                    self.env, turn, self._tick, turn, TIMER, self.host.origin.draw()
-                )
+                key = self.host.origin.draw()
+                self._pacer = call_at(self.env, turn, self._tick, turn, TIMER, key)
 
-        # At line rate the sender can keep its place across consecutive frames.
         if waiting != self.waiting:
             self.waiting = waiting
             self.host.tx.set_waiting(self)
