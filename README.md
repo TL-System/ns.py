@@ -3,21 +3,83 @@
 This discrete-event network simulator is based on [`simpy`](https://simpy.readthedocs.io/en/latest/), which is a general-purpose discrete event simulation framework for Python. `ns.py` is designed to be flexible and reusable, and can be used to connect multiple networking components together easily, including packet generators, network links, switch elements, schedulers, traffic shapers, traffic monitors, and demultiplexing elements.
 
 Use it to study packet timing, scheduling, queue occupancy, and congestion
-control by connecting small components through `out` and `put(packet)`. The
-models deliberately omit some production protocol mechanisms; read the
-[model notes](docs/model_notes.md) before interpreting results as TCP, WFQ or
-RED behavior. The [test suite](tests/) groups checks by component. The
-[reference fixtures](tests/reference/README.md) document comparisons with Days.
-The [list of protocols](docs/protocols.md) shows which protocols of Days are here,
-and where to find each one.
+control by connecting small components through `out` and `put(packet)`, or by
+turning a NetworkX graph into hosts, switches and links with `Network`. A
+simulation is one Python file. Times are in seconds, link rates in bits per
+second and sizes in bytes. The models deliberately omit some production
+protocol mechanisms; read the [model notes](docs/model_notes.md) before
+interpreting results as TCP, WFQ or RED behavior. The
+[list of protocols](docs/protocols.md) shows what is here, and the
+[changelog](CHANGELOG.md) what changed since version 0.5.0.
+
+## A first simulation
+
+A client sends 1 MB to a server with TCP CUBIC, through one switch. Save this
+as `first.py`:
+
+```python
+import networkx as nx
+import simpy
+
+from ns.flow.cubic import TCPCubic
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos.network import Network
+
+# Two hosts and a switch between them. The second link is ten times slower.
+env = simpy.Environment()
+graph = nx.Graph()
+graph.add_nodes_from(["client", "server"], type="host")
+graph.add_node("switch", type="switch")
+graph.add_edge("client", "switch")
+graph.add_edge("switch", "server", rate=100e6)
+
+# 1 Gbit/s unless the edge says otherwise, 10 µs of delay per link, and room for
+# 100 packets per switch output.
+net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=100)
+net.route(0, ["client", "switch", "server"])
+
+# One TCP CUBIC flow that sends 1 MB.
+flow = Flow(0, "client", "server", size=1_000_000, start_time=0)
+sink = net.hosts["server"].receivers[0] = TCPSink(env, host=net.hosts["server"])
+sender = TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts["client"])
+
+env.run()
+
+queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
+print(f"Delivered {sink.bytes_delivered} bytes in {sink.arrivals[0][-1] * 1000:.1f} ms")
+print(f"The switch dropped {queue.packets_dropped} packets")
+```
+
+Run `python first.py` (see [Installation](#installation) first). It prints:
+
+```text
+Delivered 1000000 bytes in 80.2 ms
+The switch dropped 27 packets
+```
+
+The `0` in `route`, `receivers`, `Flow` and `arrivals` is the flow ID.
 
 ## Installation
+
+This page describes the current code on GitHub. Install it with:
+
+```shell
+pip install git+https://github.com/TL-System/ns.py
+```
 
 ### From PyPI
 
 ```shell
 pip install ns.py
 ```
+
+This installs the latest release, 0.5.0 (October 2026), which lacks most of
+what this page describes, including `Network`. The program above does not run
+on it.
+
+Both need Python 3.14 or later, except 3.14.1.
 
 ### Local development with uv
 
@@ -40,10 +102,8 @@ to match NetworkX's supported interpreter versions.
 `uv sync --locked` installs `ns.py` in editable mode along with its runtime
 dependencies, pytest, ruff, and ty. Format the code with
 `uv run --locked ruff format`, then check it with `uv run --locked ruff check`
-and `uv run --locked ty check`; CI runs all three. Every simulator
-function has typed parameters and a return type. The `out.put(packet)` links
-and a few caller-supplied adapters remain dynamic so components can still be
-composed without a shared class hierarchy. Use `uv run --locked` for tests and
+and `uv run --locked ty check`; CI runs all three (see
+[Running tests](#running-tests)). Use `uv run --locked` for tests and
 examples to keep the environment aligned with the checked-in lockfile. Use
 `uv lock --upgrade` when refreshing packages, then review the lockfile and
 re-run the checks below.
@@ -52,121 +112,169 @@ environment.
 
 ## Current network components
 
-The network components that have already been implemented include:
+A component takes packets through `put(packet)` and passes them to its `out`.
+The modules are under [`ns/`](ns/); [docs/protocols.md](docs/protocols.md) lists
+the protocols and where to read about each.
+
+### Packets and sources
 
 * `Packet`: a simple representation of a network packet, carrying its creation time, size, packet id, flow id, source and destination.
-
+* `Flow`: describes a flow for the TCP and RoCE senders: its end points, size, start and finish times.
 * `DistPacketGenerator`: generates packets according to provided distributions of inter-arrival times and packet sizes.
-
 * `TracePacketGenerator`: generates packets according to a trace file, with each row in the trace file representing a packet.
+* `ConstantSource`: sends packets of one size at a fixed interval through a `Host`.
+* `BMAP_generator` and `pareto_onoff_generator`, in [`ns/utils/generators/`](ns/utils/generators/): inter-arrival times from a Markovian arrival process, and Pareto on/off traffic.
+* `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
+
+### Transport and congestion control
 
 * `TCPPacketGenerator`: models a cumulative-ACK TCP byte stream with configurable congestion control.
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
+* `TCPReno`, `TCPCubic` and `DCTCP`: congestion control for `TCPPacketGenerator`. `CongestionControl` is the base class for your own.
+* `RoCEPacketGenerator`: sends a paced Go-back-N flow through a shared host card.
+* `SelectiveRoCE`: a RoCE sender that retransmits only missing frames.
+* `DCQCN`: sets the pace of a RoCE sender from ECN echoes.
+* `DCQCNSource`: a paced source that slows down on the congestion notifications of a `DCQCNSink`.
+* `HPCC`: sets the window and pace of a RoCE sender from switch telemetry.
+* `SwiftRoCE`, with its controller `Swift`: a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
 
-* `RoCEPacketGenerator` sends a paced Go-back-N flow through a shared host card.
-* [`SelectiveRoCE` and `SelectiveRoCESink`](docs/model_notes.md#roce-selective-recovery) buffer out-of-order frames and retransmit only missing ones.
-* [DCQCN](docs/model_notes.md#dcqcn) paces `RoCEPacketGenerator` from ECN echoes or `DCQCNSource` from congestion notifications sent by `DCQCNSink`.
-* [HPCC](docs/model_notes.md#hpcc) uses switch telemetry to adjust the byte window and pacing rate of a Go-back-N flow.
-* [`SwiftRoCE`](docs/model_notes.md#swift) uses fabric delay and buffer fill from `SwiftSink`.
-
-* `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
+### Sinks
 
 * `PacketSink`: receives packets and records delay statistics.
-
 * `TCPSink`: receives packets, records delay statistics, and produces acknowledgements back to a TCP sender.
-
-* `RoCESink` accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
-
+* `RoCESink`: accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
+* `SelectiveRoCESink`: keeps out-of-order frames for a `SelectiveRoCE` sender.
+* `SwiftSink`: the receiver of a `SwiftRoCE` sender.
+* `DCQCNSink`: the receiver of a `DCQCNSource`.
 * `ProxySink`: forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [proxy timing and lifecycle](docs/proxies.md).
 
+### Hosts, ports and links
+
+* `Host`: the network card that the flows of one host share, with one transmit queue.
 * `Port`: an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the simple tail-drop mechanism to drop packets.
+* `REDPort`: an output port that drops packets with the Random Early Detection (RED) mechanism.
+* `Wire`: a network wire (cable) that carries the propagation delay, fixed or drawn from a distribution, and can lose packets. There is no need to model the bandwidth of the wire, as that is modeled by its upstream `Port` or scheduler.
 
-* `REDPort`: an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the Random Early Detection (RED) mechanism to drop packets.
+### Link control
 
-* `Wire`: a network wire (cable) with its propagation delay following a given distribution. There is no need to model the bandwidth of the wire, as that can be modeled by its upstream `Port` or scheduling server.
+* [`PFC`](docs/model_notes.md#priority-flow-control): priority flow control. A long queue pauses the sender before it.
+* [`Credit`](docs/model_notes.md#link-credits): hop-by-hop credits. A sender sends only what the receiver has room for.
 
-* `Splitter`: a splitter that simply sends the original packet out of port 1 and sends a copy of the packet out of port 2.
+Both are settings that you give to a scheduler, a switch or a `Network`.
 
-* `NWaySplitter`: an n-way splitter that sends copies of the packet to *n* downstream elements.
+### Schedulers
 
-* `TrTCM`: a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
-
-* `RandomDemux`: a demultiplexing element that chooses the output port at random.
-
-* `FlowDemux`: a demultiplexing element that splits packet streams by flow ID.
-
-* `FIBDemux`: a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
-
-* [Rail ECMP](docs/model_notes.md#rail-ecmp) lets data and replies use different spines.
-
-* [Per-packet spraying](docs/model_notes.md#per-packet-spraying) spreads a flow across paths.
-
-* `TokenBucketShaper`: a token bucket shaper.
-
-* `TwoRateTokenBucketShaper`: a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
-
+* `FIFOServer`: first in, first out, for FIFO ports that need marking or link control.
 * `SPServer`: a Static Priority (SP) scheduler.
-
 * `WFQServer`: a Weighted Fair Queueing (WFQ) scheduler.
-
 * `DRRServer`: a Deficit Round Robin (DRR) scheduler.
-
 * `WRRServer`: a Weighted Round Robin (WRR) scheduler.
-
 * `VirtualClockServer`: a Virtual Clock scheduler.
 
+A `flow_classes` function maps packets to classes, for scheduling by class rather than by flow.
+
+### Sharing one buffer among stages
+
+Simple stages can be chained into a more complex one that has a single buffer.
+With `zero_downstream_buffer=True`, a stage counts each packet as its own until
+a later stage, built with `zero_buffer=True`, has sent it:
+
+```python
+buffer = Port(env, 0, qlimit=8, zero_downstream_buffer=True)  # rate 0
+server = WFQServer(env, rate, [1, 3], zero_buffer=True)
+buffer.out, server.out = server, sink
+```
+
+The port has rate 0 because it only holds the buffer; the scheduler does the
+sending. The buffer's limit then covers both stages. See
+[`examples/red_wfq.py`](examples/red_wfq.py) and
+[how to share a buffer](docs/model_notes.md#scheduling-choices), also around the
+schedulers of a switch.
+
+### Switches, demultiplexers and routing
+
 * `SimplePacketSwitch`: a packet switch with a FIFO bounded buffer on each of the outgoing ports.
+* `FairPacketSwitch`: a packet switch with a bounded buffer and an SP, DRR, WRR, WFQ or Virtual Clock scheduler on each of the outgoing ports.
+* `FlowDemux`: a demultiplexing element that splits packet streams by flow ID.
+* `FIBDemux`: a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
+* `RandomDemux`: a demultiplexing element that chooses the output port at random.
+* `Splitter`: sends the original packet out of port 1 and a copy out of port 2.
+* `NWaySplitter`: sends copies of the packet to *n* downstream elements.
+* `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` (with the hash from `fat_tree_flow_hash`) in [`ns/topos/routing.py`](ns/topos/routing.py): choose paths, one per flow.
+* [`rail.ECMP`](docs/model_notes.md#rail-ecmp): the paths of a rail fabric, where data and replies can use different spines.
+* [`Network.spray`](docs/model_notes.md#per-packet-spraying): spreads the packets of one flow across paths.
 
-* `FairPacketSwitch`: a fair packet switch with a choice of a WFQ, DRR, Static Priority or Virtual Clock scheduler, as well as bounded buffers, on each of the outgoing ports. It also shows an example how a simple hash function can be used to map tuples of (flow_id, node_id, and port_id) to class IDs, and then use the parameter `flow_classes` to activate class-based scheduling rather than flow-based scheduling.
+### Topologies and `Network`
 
-* `PortMonitor`: records the number of packets in a `Port`. The monitoring interval follows a given distribution.
+* [`Network`](ns/topos/network.py): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both.
+* `build` in [`fattree`](ns/topos/fattree.py), [`leaf_spine`](ns/topos/leaf_spine.py), [`rail`](ns/topos/rail.py), [`torus`](ns/topos/torus.py) and [`dragonfly`](ns/topos/dragonfly.py): make the graphs of these topologies.
+* [`ns/topos/utils.py`](ns/topos/utils.py): read a GraphML file, make random flows and fill forwarding tables, for scripts that wire their own switches.
 
+### Collectives
+
+* [Collective schedules](docs/protocols.md#collectives), in [`ns/collectives/`](ns/collectives/): functions such as `ring_all_reduce` that list the messages of a collective.
+* [`Collective`](docs/model_notes.md#collective-transfers): runs a schedule over TCP or RoCE on a `Network`.
+* [`NVLink`](docs/model_notes.md#nvlink-on-a-rail-fabric): times the messages that stay inside one server.
+
+### Shapers and markers
+
+* `TokenBucketShaper`: a token bucket shaper.
+* `TwoRateTokenBucketShaper`: a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
+* `TrTCM`: a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
+* [`ECNRamp`](docs/model_notes.md#ecn): the setting with which a scheduler or switch marks packets that find a long queue.
+* `Delayer` and `StackDelayer`: hold packets for a random time, or for the time to process them one by one, without reordering them.
+
+### Monitors and traces
+
+* `PortMonitor`: records the number of packets and bytes in a `Port`, or in a switch's `egress_ports[i]`. The monitoring interval follows a given distribution.
 * `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
+* [`Recorder`](docs/exact.md#record-a-link-without-days): records each packet's departures and arrivals on links, and writes them as CSV files.
 
 ## Current utilities
 
-* `TaggedStore`: a sorted `simpy.Store` based on tags, useful in the implementation of WFQ and Virtual Clock.
-
-* `Config`: a global singleton instance that reads parameter settings from a configuration file. Use `Config()` to access the instance globally.
+* `TaggedStore`: a sorted `simpy.Store` based on tags, for queues served in the order of a tag.
+* `Timer`: a restartable one-shot timer, as used for retransmission timeouts.
+* `to_ns` and `seconds` in [`ns/utils/schedule.py`](ns/utils/schedule.py): convert between seconds and whole nanoseconds. `serialization_ns` there gives the time to send a packet of some size at some rate.
+* `Config`: a global singleton instance that reads parameter settings from a YAML configuration file. Use `Config()` to access the instance globally.
 
 ## Current examples (in increasing levels of complexity)
 
-* `basic.py`: A basic example that connects two packet generators to a network wire with a propagation delay distribution, and then to a packet sink. It showcases `DistPacketGenerator`, `PacketSink`, and `Wire`.
+* [`basic.py`](examples/basic.py): two packet generators, each with its own wire and propagation delay, feed one packet sink. It showcases `DistPacketGenerator`, `PacketSink`, and `Wire`.
+* [`overloaded_switch.py`](examples/overloaded_switch.py): a source sends faster than a switch port can, so the port drops packets. It showcases `Port`.
+* [`mm1.py`](examples/mm1.py): the M/M/1 queue, a port with exponential packet inter-arrival times and sizes. It showcases `Port` and `PortMonitor`.
+* [`parallel_sweep.py`](examples/parallel_sweep.py): runs the M/M/1 queue for several loads and random seeds at the same time, one independent simulation per processor core, and compares the average delays with theory. Use this pattern to speed up any parameter sweep.
+* [`token_bucket.py`](examples/token_bucket.py): a traffic shaper whose bucket size is the packet size, and whose bucket rate is one half the input packet rate. It showcases `TokenBucketShaper`.
+* [`two_rate_token_bucket.py`](examples/two_rate_token_bucket.py): a two-rate three-color traffic shaper. It showcases `TwoRateTokenBucketShaper`.
+* [`bursty_traffic_generation.py`](examples/bursty_traffic_generation.py): plots bursty traffic from a Markovian arrival process.
+* [`static_priority.py`](examples/static_priority.py): a Static Priority (SP) scheduler serves the more important of two flows first when their link is overloaded. It showcases `SPServer`.
+* [`wfq.py`](examples/wfq.py): Weighted Fair Queueing, with a server monitor to record statistics. It showcases `Splitter`, `WFQServer`, and `ServerMonitor`.
+* [`virtual_clock.py`](examples/virtual_clock.py): the Virtual Clock scheduler, and how it holds back a flow that used an idle link. It showcases `VirtualClockServer` and `ServerMonitor`.
+* [`drr.py`](examples/drr.py): Deficit Round Robin shares one link between two flows with weights 1 and 2. It showcases `DRRServer`.
+* [`drr_jumbo.py`](examples/drr_jumbo.py): DRR with jumbo frames next to ordinary packets.
+* [`fair_packet_switch.py`](examples/fair_packet_switch.py): tail drop at a DRR switch whose buffer holds barely one packet. It showcases `FairPacketSwitch`.
+* [`two_level_drr.py`](examples/two_level_drr.py), [`two_level_wfq.py`](examples/two_level_wfq.py), [`two_level_sp.py`](examples/two_level_sp.py): two-level schedulers, where flows form groups and groups share a link. They also use strings for flow IDs and dictionaries for per-flow weights or priorities.
+* [`red_wfq.py`](examples/red_wfq.py): tail drop and RED buffers in front of WFQ servers, which keep no buffer of their own. It showcases `Port`, `REDPort`, `WFQServer`, and how `zero_buffer` and `zero_downstream_buffer` build more complex elements from simple ones.
+* [`tcp.py`](examples/tcp.py): a TCP sender and receiver joined by a switch and wires, with the congestion window printed as it changes. It showcases `TCPPacketGenerator`, `TCPReno`, `TCPSink`, `Wire`, and `SimplePacketSwitch`.
+* [`composed_network.py`](examples/composed_network.py): a finite TCP flow recovers its losses through a shaper and a slow bottleneck.
+* [`roce.py`](examples/roce.py): eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput.
+* [`allreduce.py`](examples/allreduce.py): times a four-rank ring AllReduce over TCP with `Collective`.
+* [`fattree.py`](examples/fattree.py): wires a k=4 fat tree with `Network`, routes ten flows, and runs DRR on every link.
+* [`benchmarks/fattree_tcp.py`](examples/benchmarks/fattree_tcp.py): a larger TCP workload on a fat tree, for timing the simulator.
+* [`real_traffic/`](examples/real_traffic/): real clients and servers talking through a simulated network, described below.
 
-* `overloaded_switch.py`: an example that contains a packet generator connected to a downstream switch port, which is then connected to a packet sink. It showcases `DistPacketGenerator`, `PacketSink`, and `Port`.
+## ns.py and Days
 
-* `mm1.py`: this example shows how to simulate a port with exponential packet inter-arrival times and exponentially distributed packet sizes. It showcases `DistPacketGenerator`, `PacketSink`, `Port`, and `PortMonitor`.
-
-* `parallel_sweep.py`: this example runs the M/M/1 queue for several loads and random seeds at the same time, one independent simulation per processor core, and compares the average delays with theory. Use this pattern to speed up any parameter sweep. It showcases `DistPacketGenerator`, `PacketSink`, and `Port`.
-
-* `tcp.py`: this example shows how a two-hop simple network from a sender to a receiver, via a simple packet forwarding switch, can be configured, and how acknowledgment packets can be sent from the receiver back to the sender via the same switch. The sender uses a TCP as its transport protocol, and the congestion control algorithm is configurable (such as TCP Reno or TCP CUBIC). It showcases `TCPPacketGenerator`, `CongestionControl`, `TCPSink`, `Wire`, and `SimplePacketSwitch`.
-
-* [`roce.py`](examples/roce.py) sends eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput when its final ACK returns.
-* [`allreduce.py`](examples/allreduce.py) times a four-rank ring AllReduce over TCP using the [collective runner](docs/model_notes.md#collective-transfers).
-* [NVLink on a rail fabric](docs/model_notes.md#nvlink-on-a-rail-fabric) shows how `nvlink=NVLink(32e9, 25e-9)` uses the network's server labels for hierarchical AllReduce and NVLS.
-
-* `token_bucket.py`: this example creates a traffic shaper whose bucket size is the same as the packet size, and whose bucket rate is one half the input packet rate. It showcases `DistPacketGenerator`, `PacketSink`, and `TokenBucketShaper`.
-
-* `two_rate_token_bucket.py`: this example creates a two-rate three-color traffic shaper. It showcases `DistPacketGenerator`, `PacketSink`, and `TwoRateTokenBucketShaper`.
-
-* `static_priority.py`: this example shows how a Static Priority (SP) scheduler serves the more important of two flows first when their link is overloaded. It showcases `DistPacketGenerator`, `PacketSink`, and `SPServer`.
-
-* `wfq.py`: this example shows how to use the Weighted Fair Queueing (WFQ) scheduler, and how to use a server monitor to record performance statistics with a finer granularity using a sampling distribution. It showcases `DistPacketGenerator`, `PacketSink`, `Splitter`, `WFQServer`, and `ServerMonitor`.
-
-* `virtual_clock.py`: this example shows how to use the Virtual Clock scheduler, and how to use a server monitor to record performance statistics with a finer granularity using a sampling distribution. It showcases `DistPacketGenerator`, `PacketSink`, `Splitter`, `VirtualClockServer`, and `ServerMonitor`.
-
-* `drr.py`: this example shows how to use the Deficit Round Robin (DRR) scheduler. It showcases `DistPacketGenerator`, `PacketSink`, `Splitter` and `DRRServer`.
-
-* `two_level_drr.py`, `two_level_wfq.py`, `two_level_sp.py`: these examples have shown how to construct a two-level topology consisting of Deficit Round Robin (DRR), Weighted Fair Queueing (WFQ) and Static Priority (SP) servers. They also show how to use strings for flow IDs and to use dictionaries to provide per-flow weights to the DRR, WFQ, or SP servers, so that group IDs and per-group flow IDs can be easily used to construct globally unique flow IDs.
-
-* `red_wfq.py`: this example shows how to combine a Random Early Detection (RED) buffer (or a tail-drop buffer) and a WFQ server. The RED or tail-drop buffer serves as an upstream input buffer, configured to recognize that its downstream element has a zero-buffer configuration. The WFQ server is initialized with zero buffering as the downstream element after the RED or tail-drop buffer. Packets will be dropped when the downstream WFQ server is the bottleneck. It showcases `DistPacketGenerator`, `PacketSink`, `Port`, `REDPort`, `WFQServer`, and `Splitter`, as well as how `zero_buffer` and `zero_downstream_buffer` can be used to construct more complex network elements using elementary elements.
-
-* [`fattree.py`](examples/fattree.py) uses [`Network`](ns/topos/network.py) to wire a NetworkX fat tree, route ten flows, and customize DRR on the host and switch links.
+Days is a network simulator written in Rust by the same author. Large parts of
+ns.py are ported from it, and for the protocols that both have, the same
+scenario gives the same packet records byte for byte.
+[Comparing packet traces with Days](docs/exact.md) says what is compared and how
+to check it, and the [reference fixtures](tests/reference/README.md) hold
+recorded runs.
 
 ## Emulation mode
 
-Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulation mode* that serves as a proxy between a real-world client (such as a modern web browser) and a real-world server (such as a node.js webserver). All incoming traffic from a real-world client are handled by the `ProxyPacketGenerator`, sent via a simulated network topology, and forwarded by the `ProxySink` to a real-world server. Here is a high-level overview of the design of `ns.py`'s emulation mode:
+Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulation mode* that serves as a proxy between a real-world client (such as a modern web browser) and a real-world server (such as a node.js webserver). All incoming traffic from a real-world client is handled by the `ProxyPacketGenerator`, sent via a simulated network topology, and forwarded by the `ProxySink` to a real-world server. Here is a high-level overview of the design of `ns.py`'s emulation mode:
 
 <p align="center">
   <img src="https://github.com/TL-System/ns.py/blob/main/docs/emulation/emulation_mode.svg" alt="High-level overview of ns.py's emulation mode"/>
@@ -206,7 +314,7 @@ python examples/real_traffic/tcp_echo_client.py localhost 5000
 
 It will send one simple message to port 5000, where the TCP proxy is.
 
-To use an UDP proxy instead, first run the UDP echo server, which listens on port 10000 on `localhost`:
+To use a UDP proxy instead, first run the UDP echo server, which listens on port 10000 on `localhost`:
 
 ```shell
 python examples/real_traffic/udp_echo_server.py 10000
@@ -243,7 +351,7 @@ Now you can run the `ns.py` proxy with the HTTPS server as its destination:
 python examples/real_traffic/proxy.py 5000 localhost 4443 tcp
 ```
 
-Finally, run a `curl` HTTPS client to connect to the HTTP server:
+Finally, run a `curl` HTTPS client to connect to the HTTPS server:
 
 ```shell
 curl -v https://localhost:5000 --insecure
@@ -252,8 +360,8 @@ curl -v https://localhost:5000 --insecure
 ## Writing new network components
 
 Start with the [SimPy tutorial](https://simpy.readthedocs.io/en/latest/simpy_intro/index.html).
-Components that wait for packets or model elapsed time use generator functions
-as SimPy processes. A constructor typically registers its process:
+A good way to write your own component that waits for packets, or that takes
+time, is a SimPy process: a generator function that the constructor registers:
 
 ```python
 self.action = env.process(self.run())
@@ -273,12 +381,16 @@ self.out.put(packet)
 ```
 
 Packet sizes are bytes and link rates are bits/second, so the factor of eight
-converts bytes to bits. Most clocks use seconds. `StackDelayer`
-uses bytes/second instead; check each component's documented units.
+converts bytes to bits. Times are in seconds. The speed of a `StackDelayer` is
+in bytes/second, not bits/second.
+
+Sources, shapers, delayers and monitors work this way. `Port`, `REDPort`,
+`Wire`, `Host` and the schedulers are not processes: to save events, they
+schedule their own events when packets arrive or leave.
 
 Each repeating process path must yield an event. An idle server should wait for
 work; repeatedly yielding zero-time events without eventual time progress can
-still stall a simulation. Schedulers choose the next packet after all arrivals
+still stall a simulation. The built-in schedulers choose the next packet after all arrivals
 of the same instant and serve it without interruption.
 
 Demultiplexers, splitters, sinks, and markers normally act synchronously inside
@@ -308,17 +420,20 @@ according to the chosen discipline.
 
 Run the regression suite with:
 
-```bash
-uv run pytest -q
+```shell
+uv run --locked pytest -q
 ```
 
-CI also runs the finite basic, TCP, FatTree, and composed-network scenarios with Matplotlib's
-headless `Agg` backend and a 90-second timeout per process:
+The [test suite](tests/) groups checks by component. For each pull request, on
+Python 3.14 and 3.15, CI runs `ruff format --check`, `ruff check`, `ty check`,
+the tests, the examples, `uv build`, and an import of every module from the
+built wheel. To run the examples as CI does, with Matplotlib's headless `Agg`
+backend and a 90-second timeout each:
 
 ```shell
 uv run --locked python scripts/run_examples.py
-uv build
 ```
 
-Real-traffic proxy and server examples need their local client/server setup
-described above and are run separately.
+It runs `basic.py`, `parallel_sweep.py`, `tcp.py`, `roce.py`, `allreduce.py`,
+`fattree.py` and `composed_network.py`. Real-traffic proxy and server examples
+need their local client/server setup described above and are run separately.
