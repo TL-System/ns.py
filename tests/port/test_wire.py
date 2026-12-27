@@ -151,3 +151,25 @@ def test_numeric_delay_tests_loss_at_entry_and_counts_drops() -> None:
     env.run()
     assert sink.received == [(seconds(4), second)]
     assert wire.packets_rec == 2 and not wire.store.items
+
+
+def test_loss_can_depend_on_the_count_that_includes_this_packet() -> None:
+    env = simpy.Environment()
+    wire = Wire(env, 1, loss_dist=lambda packet_id: float(wire.packets_rec % 3 == 0))
+    wire.out = sink = CaptureSink(env)
+    for packet_id in range(1, 8):
+        wire.put(Packet(0, 1, packet_id))
+    env.run()
+    assert [packet.packet_id for _, packet in sink.received] == [1, 2, 4, 5, 7]
+
+
+def test_the_counter_can_start_again_while_a_packet_is_booked() -> None:
+    env = simpy.Environment()
+    wire = Wire(env, 1)
+    wire.out = CaptureSink(env)
+    wire.put(Packet(0, 1, 1))
+    wire.carry(Packet(0, 1, 2), 5)
+    wire.packets_rec = 0
+    assert wire.packets_rec == 0
+    env.run()
+    assert wire.packets_rec == 1

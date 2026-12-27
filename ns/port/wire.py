@@ -100,7 +100,10 @@ class Wire:
 
     @property
     def store(self) -> Transmissions:
-        """Packets that entered the link and have yet to reach the far end."""
+        """Packets that entered the link and have yet to reach the far end.
+
+        This is a copy for the current moment, so read it again after each step.
+        """
         now = to_ns(self.env.now)
         return Transmissions((end, packet) for start, end, packet in self._booked if start <= now)
 
@@ -110,8 +113,16 @@ class Wire:
         now = to_ns(self.env.now)
         return self._received - sum(start > now for start, _, _ in self._booked)
 
+    @packets_rec.setter
+    def packets_rec(self, count: int) -> None:
+        # A script can start counting again, for example after a warm-up.
+        self._received += count - self.packets_rec
+
     def put(self, packet: Packet) -> simpy.Event | None:
         """Schedule one FIFO delivery, or return None for a lost packet."""
+        # Count the packet before the loss test, which may read the counter.
+        self._received += 1
+        packet.current_time = self.env.now
         if self.debug:
             print(f"Entered wire #{self.wire_id} at {self.env.now}: {packet}")
 
@@ -120,9 +131,6 @@ class Wire:
         if self.loss_dist is not None and random.uniform(0, 1) < self.loss_dist(
             packet_id=packet.packet_id
         ):
-            self._received += 1
-            packet.current_time = self.env.now
-
             # A link with credits must not lose packets: this raises for one.
             refuse_loss(packet)
 
@@ -130,14 +138,20 @@ class Wire:
                 print(f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}")
             return None
 
-        self.carry(packet, to_ns(self.env.now))
+        self._book(packet, to_ns(self.env.now))
         return self._accepted
 
     def carry(self, packet: Packet, start_ns: int) -> None:
-        """Book one surviving packet, entering at `start_ns` nanoseconds."""
+        """Take a packet that will enter at `start_ns` nanoseconds, now or later.
+
+        Only for a wire whose delay is fixed: nothing is drawn or tested.
+        """
         self._received += 1
         packet.current_time = seconds(start_ns)
+        self._book(packet, start_ns)
 
+    def _book(self, packet: Packet, start_ns: int) -> None:
+        """Schedule the arrival of a packet that enters at `start_ns`."""
         # Delays overlap. Each packet starts its own trip at the near end.
         delay = self.delay_dist
         if not isinstance(delay, (int, float)):
