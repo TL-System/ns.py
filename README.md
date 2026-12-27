@@ -10,7 +10,7 @@ second and sizes in bytes. The models deliberately omit some production
 protocol mechanisms; read the [model notes](docs/model_notes.md) before
 interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/protocols.md) shows what is here, and the
-[changelog](CHANGELOG.md) what changed in version 0.6.0.
+[changelog](CHANGELOG.md) what changed in version 0.6.1.
 
 **Its results are identical to those of Days, byte for byte.** Days is a network
 simulator written in Rust by the same author. For all
