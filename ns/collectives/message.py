@@ -52,7 +52,7 @@ class Schedule(list[Message]):
     ring: Ring | None = None
 
 
-def rank_order(messages: list[Message]) -> list[Message]:
+def rank_order[M: list[Message]](messages: M) -> M:
     """Number stages as in Days, keeping each sender's steps in order."""
     messages.sort(key=lambda m: (not m.reduce, m.channel, m.src))
     ids = {m.id: i for i, m in enumerate(messages)}

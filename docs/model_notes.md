@@ -574,7 +574,9 @@ incoming byte totals on that server.
 
 For a local message, `run.started[i]` gives the release time. The sender's
 `acked[i]` fires before `received[i]` by the shortest delay for that directed
-pair in this schedule minus 1 ns. Arrivals precede tied sender timers.
+pair of GPUs minus 1 ns. As in Days, this counts all collectives of the run.
+Pass them the same `NVLink` object and create them before the run starts.
+Arrivals precede tied sender timers.
 `done` waits for both ends. As in Days, a ring entirely on one server uses
 one timer per rank. Its messages share the rank's finish time and have no
 individual releases.

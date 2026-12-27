@@ -74,8 +74,11 @@ class Collective:
 
         self.started: dict[int, float] = {}  # Release time in seconds by message ID.
 
+        # One turn per rank for opening TCP windows. Stays empty without TCP.
+        self._tcp_turns: list[simpy.Resource] = []
+
         # A message with no predecessors can start as soon as its rank finishes compute.
-        self._compute_done: dict[Host, simpy.Event] = {}
+        self._compute_done: dict[Host, ScheduledEvent] = {}
         start_ns = to_ns(self._env.now) + to_ns(compute)
         if compute:
             self._start_compute(start_ns)
@@ -86,7 +89,7 @@ class Collective:
 
         if isinstance(local, FoldedRing):
             # All sends and receipts at a rank share its one finish event.
-            finish = local.schedule(self._hosts, start_ns)
+            finish = local.schedule(self._hosts, start_ns, self._compute_done)
             self.acked = [finish[m.src] for m in messages]
             self.received = [finish[m.dst] for m in messages]
             self.done = self._env.all_of(finish)
@@ -128,7 +131,6 @@ class Collective:
         # Only routed messages need paths. Use the network's port order to
         # break ties between shortest paths, regardless of graph insertion order.
         routes = nx.Graph()
-        self._tcp_turns: list[simpy.Resource] = []
         if len(local) < len(self._messages):
             routes.add_edges_from(net.ports)
 
@@ -170,17 +172,24 @@ class Collective:
         if ready is not None:
             yield ready
         if transfer.reduction is not None:
-            yield transfer.reduction.start(src)
+            yield transfer.reduction.finished(src)
 
-        # Record the release before waiting for a turn with other senders.
         self.started[m.id] = self._env.now
         if ready is not None and self._tcp_turns:
-            with self._tcp_turns[m.src].request() as turn:
-                yield turn
+            yield from self._pass_turn(m.src)
 
-        yield from transfer.notify(src, self.acked[m.id])
+        yield from transfer.deliver(src, self.acked[m.id])
         self._last_completion = self._env.now
         self.received[m.id].succeed(self._env.now)
+
+    def _pass_turn(self, rank: int) -> Generator[simpy.Event]:
+        """Queue behind the TCP senders of this rank that were released earlier.
+
+        This takes no time. It only orders packet IDs: those senders reserve
+        theirs before the local timer does, as in Days.
+        """
+        with self._tcp_turns[rank].request() as turn:
+            yield turn
 
     def _network_message(self, m: Message, flow: Flow) -> Generator[simpy.Event]:
         """Release a routed message at the instant its last prerequisite completes."""

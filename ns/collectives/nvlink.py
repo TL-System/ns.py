@@ -3,6 +3,7 @@
 from collections import Counter
 from collections.abc import Generator, Hashable, Sequence
 from dataclasses import dataclass
+from functools import partial
 
 import simpy
 
@@ -20,21 +21,35 @@ from ns.utils.schedule import (
 )
 
 
+def _take_packet_id(host: Host, _: simpy.Event) -> None:
+    """Use up one packet ID of a host, as Days does for each timer it starts."""
+    host.next_packet_id()
+
+
 @dataclass
 class FoldedRing:
     """On one server the whole ring takes the same time at every rank."""
 
     duration_ns: int
 
-    def schedule(self, hosts: Sequence[Host], start_ns: int) -> list[simpy.Event]:
+    def schedule(
+        self,
+        hosts: Sequence[Host],
+        start_ns: int,
+        compute_done: dict[Host, ScheduledEvent],
+    ) -> list[simpy.Event]:
         """After compute, run one timer per rank for all the ring's steps."""
         end_ns = start_ns + self.duration_ns
         end_time = seconds(end_ns)
         finish = []
         for host in hosts:
-            # The single timer takes one packet ID at the start of the ring.
+            # The single timer takes one packet ID when the rank's compute ends,
+            # or right away without compute.
             env = host.env
-            call_at(env, start_ns, Host.next_packet_id, host)
+            if host in compute_done:
+                compute_done[host].callbacks.append(partial(_take_packet_id, host))
+            else:
+                call_at(env, start_ns, Host.next_packet_id, host)
 
             event = env.event()
             call_at(env, end_ns, event.succeed, end_time, TIMER, host.origin.draw())
@@ -49,8 +64,8 @@ class _Reduction:
     duration_ns: int
     done: simpy.Event | None = None
 
-    def start(self, head: Host) -> simpy.Event:
-        """The first broadcast starts the timer after all contributions arrive."""
+    def finished(self, head: Host) -> simpy.Event:
+        """Return the end of the reduction. The first broadcast to ask starts it."""
         if self.done is None:
             head.next_packet_id()
             end_ns = to_ns(head.env.now) + self.duration_ns
@@ -59,14 +74,21 @@ class _Reduction:
 
 
 @dataclass
+class _Lane:
+    """The way from one GPU to another, with the same time in flight for every send."""
+
+    time_ns: int
+
+
+@dataclass
 class LocalTransfer:
     """A sender timer followed by a fixed trip from sender to receiver."""
 
+    lane: _Lane  # Shared by all transfers from this sender to this receiver.
     delay_ns: int  # Total time from release to receipt.
-    lane_ns: int  # Time in flight, common to this directed pair of ranks.
     reduction: _Reduction | None = None  # Only for an NVLS broadcast.
 
-    def notify(self, src: Host, acked: simpy.Event) -> Generator[simpy.Event]:
+    def deliver(self, src: Host, acked: simpy.Event) -> Generator[simpy.Event]:
         """Wake the sender after its timer and return when the bytes arrive."""
         env = src.env
 
@@ -74,7 +96,7 @@ class LocalTransfer:
         # the IDs of later packets that this host sends over the network.
         src.next_packet_id()
         arrival_ns = to_ns(env.now) + self.delay_ns
-        send_ns = arrival_ns - self.lane_ns
+        send_ns = arrival_ns - self.lane.time_ns
         yield ScheduledEvent(env, send_ns, TIMER, src.origin.draw())
         acked.succeed(env.now)
 
@@ -92,6 +114,9 @@ class NVLink:
 
     Days omits SimAI's start latency. Its default port model assumes equal
     message sizes in an all-to-all. Use the load model for uneven messages.
+
+    Share one NVLink among all collectives of a run, and create them before the
+    run starts. As in Days, they then agree on the time in flight between two GPUs.
     """
 
     def __init__(self, rate: float, delay: float, *, mtu: int = 1000, model: str = "port") -> None:
@@ -108,6 +133,9 @@ class NVLink:
         self.delay_ns = to_ns(delay)  # One hop, in whole nanoseconds.
         self.mtu = mtu  # Bytes.
         self.model = model
+
+        # One lane for each directed pair of GPUs that some collective uses.
+        self._lanes: dict[tuple[Host, Host], _Lane] = {}
 
     def plan(
         self,
@@ -130,13 +158,16 @@ class NVLink:
         if spec.reduction is not None and len(local) != len(messages):
             raise ValueError("NVLS needs all ranks on one server.")
 
-        return self._transfers(local, spec)
+        return self._transfers([net.hosts[h] for h in hosts], local, spec)
 
     def _fold_ring(self, ring: Ring) -> FoldedRing:
         # Each step sends on every channel at once. Timing individual
         # messages would miss the sharing of one port across channels.
         if not ring.bytes_per_channel:
-            raise ValueError("A local ring needs a byte per rank per channel.")
+            raise ValueError(
+                "This ring is too small for one server. Its size must be at least "
+                "ranks * channels bytes, or ranks * ranks without channels=."
+            )
 
         port_bytes = ring.channels * ring.bytes_per_channel
         step_ns = self._delay(ring.bytes_per_channel, port_bytes)
@@ -189,31 +220,30 @@ class NVLink:
             reductions[channel] = _Reduction(reduce_ns + send_ns)
         return reductions
 
-    def _transfers(self, local: list[Message], spec: Schedule) -> dict[int, LocalTransfer]:
-        """Split each delay into a sender timer and a shared lane delay."""
+    def _transfers(
+        self,
+        ranks: list[Host],
+        local: list[Message],
+        spec: Schedule,
+    ) -> dict[int, LocalTransfer]:
+        """Split each delay into a sender timer and the time in flight on a lane."""
         port_bytes = self._port_bytes(local, spec.all_to_all)
-        delays = {}
-        lanes = {}
-        for m in local:
-            delay_ns = self._delay(m.size, port_bytes[m.id])
-            delays[m.id] = delay_ns
-
-            # The lane is the same for every send from src to dst. Subtract
-            # 1 ns from the shortest delay so even that send has a positive
-            # sender timer. Longer sends spend the extra time at the sender.
-            pair = (m.src, m.dst)
-            lane_ns = delay_ns - 1
-            if pair not in lanes or lane_ns < lanes[pair]:
-                lanes[pair] = lane_ns
-
         reductions = {}
         if spec.reduction is not None:
             reductions = self._reductions(local, spec.reduction)
 
-        # Only now do we know the shortest send on every lane.
         transfers = {}
         for m in local:
-            transfer = LocalTransfer(delays[m.id], lanes[m.src, m.dst])
+            delay_ns = self._delay(m.size, port_bytes[m.id])
+
+            # The shortest send sets the time in flight for every send on its
+            # lane. Subtract 1 ns so even that send has a positive sender timer.
+            # Longer sends spend the extra time at the sender.
+            pair = ranks[m.src], ranks[m.dst]
+            lane = self._lanes.setdefault(pair, _Lane(delay_ns - 1))
+            lane.time_ns = min(lane.time_ns, delay_ns - 1)
+
+            transfer = LocalTransfer(lane, delay_ns)
             if not m.reduce:
                 transfer.reduction = reductions.get(m.channel)
             transfers[m.id] = transfer

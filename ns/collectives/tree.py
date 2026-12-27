@@ -75,13 +75,15 @@ def nvls_all_reduce(
     reduce: float = 0,
     heads: Sequence[int] | None = None,
     chunk_bytes: int | None = None,
-) -> list[Message]:
+) -> Schedule:
     """Model NCCL NVLink SHARP with one head or a repeating list of heads.
 
     With heads given, use them in order in place of head. Days splits each
     full round into one chunk per head and aligns a partial round to 16 KiB.
     Each multicast waits for its stripe's contributions.
     The head represents the switch and needs a link as fast as the switch.
+    On NVLink the head takes reduce seconds to combine one stripe. A run
+    without NVLink ignores reduce.
     """
     check(ranks, size)
     heads = [head] if heads is None else heads

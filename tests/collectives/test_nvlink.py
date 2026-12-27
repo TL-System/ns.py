@@ -252,6 +252,23 @@ def test_shared_lane_and_dependencies() -> None:
     assert [e.value for e in run.received] == list(map(seconds, [36, 53, 40, 75]))
 
 
+def test_two_collectives_share_a_lane() -> None:
+    """Days takes the time in flight from the shortest send of the whole run."""
+    env = simpy.Environment()
+    net = Network(env, rail.build(2, 2, 1, 1), 8e9)
+    nvlink = NVLink(32e9, 25e-9)
+    large = Collective(net, send_recv(2, 100_000), [0, 1], nvlink=nvlink, compute=1e-9)
+    small = Collective(net, send_recv(2, 100), [0, 1], nvlink=nvlink, compute=1e-9)
+    env.run()
+
+    # The small send takes 50 + 25 + 25 = 100 ns, so the lane takes 99 ns. The
+    # large one takes 50 + 25,000 + 250 ns and spends all but 99 at the sender.
+    assert small.acked[0].value == seconds(2)
+    assert small.received[0].value == seconds(101)
+    assert large.acked[0].value == seconds(25_202)
+    assert large.received[0].value == seconds(25_301)
+
+
 def test_local_arrival_releases_before_a_tied_sender_timer() -> None:
     graph = rail.build(3, 3, 1, 1)
     env = simpy.Environment()
