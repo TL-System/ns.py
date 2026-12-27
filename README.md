@@ -62,6 +62,7 @@ The network components that have already been implemented include:
   segmentation, retransmission, application-deadline, and timing contract.
 
 * `RoCEPacketGenerator` sends a paced Go-back-N flow through a shared host card.
+* [`SelectiveRoCE` and `SelectiveRoCESink`](docs/model_notes.md#roce-selective-recovery) buffer out-of-order frames and retransmit only missing ones.
 * [DCQCN](docs/model_notes.md#dcqcn) paces `RoCEPacketGenerator` from ECN echoes or `DCQCNSource` from congestion notifications sent by `DCQCNSink`.
 
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.

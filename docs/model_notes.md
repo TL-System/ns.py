@@ -362,6 +362,60 @@ Then the window must reach the first ACK, and losing the final packet or
 ACK can leave the flow incomplete. Disabling duplicate ACKs also requires
 `rto=0`, since a repeated final packet would receive no reply.
 
+### RoCE selective recovery
+
+In this example a slow port with room for two packets drops the third
+frame, starting at byte 200. The receiver buffers the fourth frame, so
+the sender repeats only the third.
+
+```python
+import simpy
+
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.roce_selective import SelectiveRoCE, SelectiveRoCESink
+from ns.port.port import Port
+
+env = simpy.Environment()
+a, b = Host(env, 8e9), Host(env, 8e9)
+port = Port(env, 4e9, qlimit=2)
+a.out, port.out, b.out = port, b, a
+
+sink = SelectiveRoCESink(env, host=b, size=400, mtu=100, reorder_packets=4)
+flow = Flow(0, 0, 1, size=400)
+sender = SelectiveRoCE(env, flow, host=a, sink=sink, rto=1e-6)
+frames = []
+sender.on_frame = frames.append
+ok = env.run(until=sender.action)
+print(ok, port.packets_dropped, [p.packet_id for p in frames])
+# True 1 [0, 100, 200, 300, 200]
+```
+
+Use one [pair](../ns/packet/roce_selective.py) per flow. The sender takes
+the MTU and `reorder_packets` (1 to 32,640, default 64) from the sink.
+Both the packet limit and the optional byte `window` apply to new data.
+The card paces repairs like new data, even with [DCQCN](#dcqcn), but
+repairs can cross both limits.
+
+The sink remembers up to one window starting at the first missing frame.
+It also acknowledges duplicates up to one window behind. Arrivals outside
+those bounds get no reply. All arrivals count in the sink statistics.
+Only contiguous data advances `bytes_delivered`. Each ACK (at least 32
+bytes) reports this byte count, the triggering PSN and its CE bit, and
+which frames arrived in a slice of up to 64 positions beyond the gap.
+Late ACKs can fill gaps in the sender's record. They never undo an ACK.
+
+Like Days, this adapts Ultra Ethernet 1.0.2 selective retransmission to
+RoCE with one fixed positive `rto` in seconds per flow and no packet
+trimming. The first outstanding frame starts the timer. On timeout the
+sender queues missing frames in order, skipping any acknowledged before
+their turn. Cumulative progress resets the timer and retry count.
+Each timeout counts as a retry even if the card is paused. After
+`retry_limit` retries (default 3) without progress, the next timeout sets
+`sender.exhausted`. Yielding `sender.action` gives `False` on exhaustion and
+`True` on the final ACK. Check `sender.retransmissions` for the number of
+repairs that actually started transmission.
+
 ### DCQCN
 
 Give each sender its own [controller](../ns/flow/dcqcn.py) with
