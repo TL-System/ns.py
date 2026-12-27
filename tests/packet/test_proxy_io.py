@@ -10,6 +10,7 @@ import simpy
 from ns.packet.packet import Packet
 from ns.packet.proxy_generator import ProxyPacketGenerator
 from ns.packet.proxy_sink import ProxySink
+from ns.port.port import Port
 
 
 class Collector:
@@ -155,37 +156,75 @@ def test_polling_yields_when_simulation_starts_ahead_of_wall_clock(proxy_type):
         cleanup(proxy)
 
 
+@pytest.mark.parametrize("protocol", ["tcp", "udp"])
+def test_real_traffic_crosses_a_simulated_link_at_its_rate(protocol: str) -> None:
+    # 50 packets of 1000 bytes over 8 Mbit/s: 1 ms each, 0.05 s in all. Many
+    # more datagrams at once would not fit into the kernel's receive buffer.
+    env = simpy.Environment()
+    kind = socket.SOCK_STREAM if protocol == "tcp" else socket.SOCK_DGRAM
+    with (
+        socket.socket(socket.AF_INET, kind) as server,
+        socket.socket(socket.AF_INET, kind) as client,
+    ):
+        server.bind(("127.0.0.1", 0))
+        generator = ProxyPacketGenerator(env, "source", 0, packet_size=1000, protocol=protocol)
+        sink = ProxySink(env, "sink", server.getsockname(), packet_size=1000, protocol=protocol)
+        link = Port(env, 8e6)
+        generator.out, link.out, sink.out = link, sink, Collector()
+        try:
+            if protocol == "tcp":
+                server.listen()
+            client.connect(generator.sock.getsockname())
+            start = time.monotonic()
+            for _ in range(50):
+                client.sendall(bytes(1000))
+            drive(env, lambda: sum(sink.bytes_received.values()) == 50_000, seconds=5)
+            elapsed = time.monotonic() - start
+
+            # Never faster than the link. One read per 10 ms would take 0.5 s.
+            assert 0.049 < elapsed < 0.4
+            assert env.now <= time.monotonic() - sink.init_realtime
+        finally:
+            cleanup(generator)
+            cleanup(sink)
+
+
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
-def test_tcp_partial_writes_deliver_all_bytes(proxy_type):
-    class PartialTransport:
-        """A socket-like stream where a single send accepts only one byte."""
-
-        def __init__(self):
-            self.received = b""
-
-        def send(self, data):
-            self.received += data[:1]
-            return min(len(data), 1)
-
-        def sendall(self, data):
-            self.received += data
-
-        def close(self):
-            pass
-
+def test_a_slow_reader_gets_all_bytes_and_holds_up_nobody(proxy_type):
     env = simpy.Environment()
     proxy = (
         ProxyPacketGenerator(env, "source", 0)
         if proxy_type is ProxyPacketGenerator
         else ProxySink(env, "sink", ("127.0.0.1", 1))
     )
-    transport = PartialTransport()
-    proxy.sockets[7] = transport
-    proxy.flow_ids[transport] = 7
+    slow, quick = socket.socketpair(), socket.socketpair()
+    for flow, (own, _) in [(7, slow), (8, quick)]:
+        own.setblocking(False)
+        proxy.sockets[flow], proxy.flow_ids[own] = own, flow
+
+    # Far more than the socket holds, and then the end of the stream.
+    data = bytes(range(256)) * 20_000
     try:
-        proxy.put(Packet(0, 9, 1, flow_id=7, payload=b"all bytes"))
-        assert transport.received == b"all bytes"
+        proxy.put(Packet(0, len(data), 1, flow_id=7, payload=data))
+        proxy.put(Packet(0, 0, 2, flow_id=7, payload=None))
+        start = time.monotonic()
+        proxy.put(Packet(0, 5, 3, flow_id=8, payload=b"quick"))
+        assert quick[1].recv(100) == b"quick"
+        assert time.monotonic() - start < 0.5
+
+        # The reader comes back.
+        slow[1].setblocking(False)
+        received = bytearray()
+        deadline = time.monotonic() + 5
+        while 7 in proxy.sockets and time.monotonic() < deadline:
+            env.step()
+            while select([slow[1]], [], [], 0)[0] and (part := slow[1].recv(1 << 20)):
+                received += part
+        assert received == data
+        assert slow[1].recv(100) == b""
     finally:
+        for sock in (*slow, *quick):
+            sock.close()
         cleanup(proxy)
 
 
@@ -335,6 +374,8 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
 
     env = simpy.Environment()
     sink = ProxySink(env, "sink", ("127.0.0.1", 1))
+    collector = Collector()
+    sink.out = collector
     original_socket = socket.socket
     opened = []
 
@@ -351,8 +392,10 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
 
     monkeypatch.setattr(sink_module.socket, "socket", tracked_socket)
     try:
-        with pytest.raises(error):
+        # The client hears of it as if the server had closed the connection.
+        with pytest.warns(UserWarning, match="cannot reach .*Injected connect failure"):
             sink.put(Packet(0, 5, 1, flow_id=7, payload=b"hello"))
+        assert [(p.flow_id, p.payload) for p in collector.packets] == [(7, None)]
         assert len(opened) == 1
         assert opened[0].fileno() == -1
         assert not sink.sockets
@@ -362,15 +405,60 @@ def test_failed_connect_closes_the_new_socket(monkeypatch, error):
         cleanup(sink)
 
 
+def test_a_client_without_a_server_does_not_stop_the_simulation() -> None:
+    env = simpy.Environment()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        # The port is taken, but nobody listens on it yet.
+        server.bind(("127.0.0.1", 0))
+        generator = ProxyPacketGenerator(env, "source", 0)
+        sink = ProxySink(env, "sink", server.getsockname())
+        generator.out, sink.out = sink, generator
+        try:
+            with socket.create_connection(generator.sock.getsockname(), 1) as early:
+                early.sendall(b"hello")
+                with pytest.warns(UserWarning, match="cannot reach"):
+                    drive(env, lambda: bool(select([early], [], [], 0)[0]))
+                assert early.recv(100) == b""
+
+            # The same simulation serves the next client.
+            server.listen()
+            with socket.create_connection(generator.sock.getsockname(), 1) as late:
+                late.sendall(b"hello")
+                drive(env, lambda: bool(select([server], [], [], 0)[0]))
+                with server.accept()[0] as connection:
+                    connection.settimeout(1)
+                    assert connection.recv(100) == b"hello"
+        finally:
+            cleanup(generator)
+            cleanup(sink)
+
+
+def test_tcp_sink_reaches_a_server_on_ipv6_only() -> None:
+    env = simpy.Environment()
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as server:
+        try:
+            server.bind(("::1", 0))
+        except OSError:
+            pytest.skip("This machine has no IPv6 loopback address.")
+        server.listen()
+        sink = ProxySink(env, "sink", ("::1", server.getsockname()[1]))
+        try:
+            sink.put(Packet(0, 5, 1, flow_id=7, payload=b"hello"))
+            with server.accept()[0] as connection:
+                connection.settimeout(1)
+                assert connection.recv(100) == b"hello"
+        finally:
+            cleanup(sink)
+
+
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
-def test_tcp_failed_write_terminates_flow_without_replaying_prefix(proxy_type):
+def test_tcp_failed_write_terminates_flow(proxy_type):
     class FailedWrite:
         def __init__(self, sock):
             self.sock = sock
 
-        def sendall(self, payload):
-            self.sock.sendall(payload[:1])
-            raise TimeoutError("Injected timeout after a partial write")
+        def send(self, payload):
+            raise ConnectionResetError("Injected failure")
 
         def close(self):
             self.sock.close()
@@ -390,7 +478,6 @@ def test_tcp_failed_write_terminates_flow_without_replaying_prefix(proxy_type):
     proxy.flow_ids[stream] = 7
     try:
         proxy.put(Packet(0, 9, 1, flow_id=7, payload=b"all bytes"))
-        assert right.recv(100) == b"a"
         assert right.recv(100) == b""
         assert [(p.flow_id, p.payload) for p in collector.packets] == [(7, None)]
         assert not proxy.sockets
@@ -413,10 +500,10 @@ def test_tcp_retired_flow_does_not_open_a_second_server_connection(
         if close_path == "send_error":
 
             class FailedSend(socket.socket):
-                def sendall(self, data, flags=0):
+                def send(self, data, flags=0):
                     if data == b"fail":
-                        raise TimeoutError("Injected write failure")
-                    return super().sendall(data, flags)
+                        raise ConnectionResetError("Injected write failure")
+                    return super().send(data, flags)
 
             monkeypatch.setattr(socket, "socket", FailedSend)
         sink = ProxySink(env, "sink", server.getsockname())

@@ -6,9 +6,9 @@ it receives into packets. These cross a simulated network to a `ProxySink`
 back. So real traffic experiences the delays of the simulated network.
 
 There are two clocks. Simulation time is `env.now`. Wall time is real time, read
-with `time.monotonic()`. The polling loop keeps simulation time up with wall
-time, and a packet is not handed to an application until as much wall time has
-passed as the simulated network took. See `docs/proxies.md`.
+with `time.monotonic()`. The polling loop keeps simulation time in step with
+wall time, and a packet is not handed to an application until as much wall time
+has passed as the simulated network took. See `docs/proxies.md`.
 
 `_ProxyIO` holds what both ends share.
 """
@@ -31,16 +31,17 @@ class _ProxyIO:
     # The number of packets created so far, which also numbers them.
     _packet_id: int
 
-    # Seconds: bounds socket polling and delayed-send resolution.
-    poll_interval = 0.01
+    # Seconds: the longest wait for a socket, during which nothing else happens in
+    # the simulation. It limits how exact the times of real packets can be.
+    poll_interval = 0.001
 
     # Bytes: receive a whole IPv4 datagram, never truncate.
     udp_receive_size = 65535
 
-    # Seconds: bounds socket connect/send after address resolution.
+    # Seconds: bounds connecting to the server, and sending a UDP datagram.
     socket_timeout = 1.0
 
-    # Each subclass says which sockets to watch, what to do when one has data,
+    # Each subclass says which sockets to read, what to do when one has data,
     # and how to deliver a packet to its application.
 
     def _inputs(self) -> list[socket.socket]:
@@ -76,7 +77,8 @@ class _ProxyIO:
         # Where packets go next.
         self.out: Any = None
 
-        # Both clocks at the start, in seconds, to compare them later.
+        # Both clocks at the start, in seconds, to compare them later. `run` sets
+        # them again when the simulation begins.
         self.init_realtime = time.monotonic()
         self._init_simtime = env.now
 
@@ -85,6 +87,11 @@ class _ProxyIO:
 
         # Socket adapters in tests can supply only the operations exercised.
         self.sockets: dict[Hashable, Any] = {}
+
+        # TCP bytes that an application has not taken yet, by flow ID, and the
+        # flows to close once these bytes are sent.
+        self._unsent: dict[Hashable, bytearray] = {}
+        self._ending: set[Hashable] = set()
 
         # TCP flows that have ended and must not come back.
         self._retired_flows: set[Hashable] = set()
@@ -137,6 +144,8 @@ class _ProxyIO:
         self._pending = [entry for entry in self._pending if entry[2].flow_id != flow_id]
         heapq.heapify(self._pending)
         self._last_deadline.pop(flow_id, None)
+        self._unsent.pop(flow_id, None)
+        self._ending.discard(flow_id)
 
     def _disconnect(self, sock: socket.socket) -> None:
         """Close a socket's flow and, with TCP, tell the other end."""
@@ -147,6 +156,35 @@ class _ProxyIO:
             self._close_flow(flow_id)
             if self.protocol == "tcp":
                 self._emit(flow_id, None)
+
+    def _write(self, flow_id: Hashable, payload: bytes = b"") -> None:
+        """Send TCP bytes, as many as the application's socket takes right now.
+
+        The socket of an application that reads slowly fills up. The other bytes
+        then wait here, and the simulation goes on for everyone else.
+        """
+        sock = self.sockets[flow_id]
+        unsent = self._unsent.pop(flow_id, bytearray())
+        unsent += payload
+        try:
+            del unsent[: sock.send(unsent)]
+        except BlockingIOError:
+            pass  # The socket is full.
+        except OSError:
+            self._disconnect(sock)
+            return
+
+        if unsent:
+            self._unsent[flow_id] = unsent
+        elif flow_id in self._ending:
+            self._close_flow(flow_id)
+
+    def _end_flow(self, flow_id: Hashable) -> None:
+        """Close a flow that the other end has closed, after its last bytes."""
+        if flow_id in self._unsent:
+            self._ending.add(flow_id)
+        else:
+            self._close_flow(flow_id)
 
     def remove_closed_sockets(self) -> None:
         """Retire every externally closed socket, including its queued work."""
@@ -185,40 +223,59 @@ class _ProxyIO:
             _, _, packet = heapq.heappop(self._pending)
             self.send_to_app(packet)
 
-    def run(self) -> Generator[simpy.Event, Any]:
-        """Poll wall sockets, then yield positive simulation seconds each round.
+    def _poll(self, wait: float) -> bool:
+        """Read and write every socket that is ready. Return whether one was.
 
-        Plain Environment time catches up to elapsed monotonic time. If other
-        elements advance it ahead, polling still yields a small positive step;
-        real sends wait for their wall deadlines rather than running early.
+        If none is ready, wait for one, but at most `wait` seconds.
         """
+        inputs = self._inputs()
+        if not inputs:
+            # An idle sink has no sockets; empty select is not portable.
+            time.sleep(wait)
+            return False
+
+        outputs = [self.sockets[flow_id] for flow_id in self._unsent]
+        readable, writable, _ = select(inputs, outputs, [], wait)
+
+        # Serving one socket can close another one in these lists.
+        for sock in readable:
+            if not self.closed and sock.fileno() != -1:
+                self._receive(sock)
+        for sock in writable:
+            if sock in self.flow_ids:
+                self._write(self.flow_ids[sock])
+        return bool(readable or writable)
+
+    def run(self) -> Generator[simpy.Event, Any]:
+        """Poll the real sockets, and let simulation time follow wall time.
+
+        Simulation time stands still while this process waits or reads. Then it
+        catches up with the wall clock, and never runs ahead of it: a simulated
+        link would otherwise seem faster to the applications than it is.
+        """
+        # Compare the clocks from here on, not from the constructor, because
+        # building a large network takes time. All proxies start in the same
+        # instant. The timeout of zero lets each read the clock before one waits.
+        self.init_realtime = time.monotonic()
+        self._init_simtime = self.env.now
+        yield self.env.timeout(0)
+
         while not self.closed:
             self.remove_closed_sockets()
             self._flush()
 
-            # Wait, in wall time, until a socket has data, at most one interval.
-            # Simulation time stands still meanwhile.
-            inputs = self._inputs()
-            if inputs:
-                ready, _, _ = select(inputs, [], [], self.poll_interval)
-            else:
-                # An idle sink has no sockets; empty select is not portable.
-                time.sleep(self.poll_interval)
-                ready = []
-
-            # Read the sockets that have data, which creates packets.
-            for sock in ready:
-                # Earlier callbacks can close another socket in this ready list.
-                if not self.closed and sock.fileno() != -1:
-                    self._receive(sock)
+            # Read everything that has arrived, which creates packets. With a
+            # single read in each round, a fast link would wait for data. Stop
+            # after one interval, so that a fast sender cannot stop the clock.
+            busy = self._poll(self.poll_interval)
+            stop = time.monotonic() + self.poll_interval
+            while busy and not self.closed and time.monotonic() < stop:
+                busy = self._poll(0)
             self._flush()
 
-            # Advance simulation time to the wall time that has passed, by at
-            # least one interval. Simulated events happen during this step.
+            # Simulated events happen during this step.
             elapsed = time.monotonic() - self.init_realtime
-            yield self.env.timeout(
-                max(self.poll_interval, self._init_simtime + elapsed - self.env.now)
-            )
+            yield self.env.timeout(max(0, self._init_simtime + elapsed - self.env.now))
 
     def close(self) -> None:
         """Cancel queued sends and close every owned socket; safe to call twice.
@@ -229,6 +286,8 @@ class _ProxyIO:
         self.closed = True
         self._pending.clear()
         self._last_deadline.clear()
+        self._unsent.clear()
+        self._ending.clear()
         for sock in self.sockets.values():
             sock.close()
         self.sockets.clear()
@@ -289,7 +348,7 @@ class ProxyPacketGenerator(_ProxyIO):
     def on_tcp_accept(self) -> None:
         """Associate a new connection with an ID that cannot alias a prior flow."""
         sock, _ = self.sock.accept()
-        sock.settimeout(self.socket_timeout)
+        sock.setblocking(False)
         self.flow_id += 1
         self.flow_ids[sock] = self.flow_id
         self.sockets[self.flow_id] = sock
@@ -329,22 +388,18 @@ class ProxyPacketGenerator(_ProxyIO):
         self._emit(flow_id, data)
 
     def send_to_app(self, packet: Packet) -> None:
-        """Deliver a full TCP payload or one UDP datagram to its originating app."""
+        """Deliver a TCP payload or one UDP datagram to its originating app."""
         if self.closed:
             return
         if self.protocol == "tcp":
-            sock = self.sockets.get(packet.flow_id)
-            if sock is None:
+            if packet.flow_id not in self.sockets:
                 return
 
             # The server closed: close the client's connection too.
             if packet.payload is None:
-                self._close_flow(packet.flow_id)
-                return
-            try:
-                sock.sendall(packet.payload)
-            except OSError:
-                self._disconnect(sock)
+                self._end_flow(packet.flow_id)
+            else:
+                self._write(packet.flow_id, packet.payload)
         elif packet.flow_id in self.client_addresses:
             self.sock.sendto(packet.payload, self.client_addresses[packet.flow_id])
 

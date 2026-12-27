@@ -39,7 +39,9 @@ instructions](../tests/reference/README.md) describe regeneration.
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-Ports and schedulers have two limits on their queues.
+A `Port` or `REDPort` can have two limits on its queue. A scheduler has only the
+second one, `waiting_limit`. In a switch, `buffer_size` also limits the resident
+packets of an output with a scheduler.
 
 - `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
   local service and packets retained for a zero-buffer downstream component.
@@ -74,7 +76,10 @@ value on acceptance. A demux passes through the selected output's result
 and drops packets with no route. A `TrTCM` passes through its output's result.
 A splitter passes through that of its first output, which gets the original
 packet. Ports, wires, schedulers and packet sinks return an already processed
-event on acceptance, so a yielding sender can continue immediately.
+event on acceptance, so a yielding sender can continue immediately. The `put` of
+a `Host`, and that of a TCP or RoCE sender, which takes ACKs, always return `None`,
+because they deliver a packet and do not admit it. To send from a host, use
+`host.tx.put`, which returns an event.
 
 ## Links
 
@@ -454,9 +459,9 @@ a SimPy process can yield immediately.
   in increasing order and named classes in dictionary order.
 - **WFQ** serves the smallest exact finish tag, with admission order breaking
   ties. A packet of `L` bytes gets `max(V, previous_finish) + 8*L/weight`.
-  The fluid clock `V` advances by the bits transmitted divided by the sum of
-  weights of classes whose last finish exceeds `V`. Each time it reaches a
-  finish, the sum changes. In the
+  The fluid clock `V` advances by the bits that the link can send in the elapsed
+  time, even while a pause stops it, divided by the sum of weights of classes
+  whose last finish exceeds `V`. Each time it reaches a finish, the sum changes. In the
   [five-class example](../tests/scheduler/test_wfq.py), class 0 still has
   fluid work after its packet leaves, and class 4 beats class 3.
 - **Virtual Clock** uses `max(now, previous_tag) + 8*L*vtick` with `vtick`
@@ -485,8 +490,9 @@ the link of its own stage.
 
 A custom consumer calls [`remove_packet`](../ns/utils/retained_store.py)
 with `upstream_store` and `packet`, then calls `upstream_update(packet)`.
-A scheduler's `RetainedStore` returns the packet immediately. A SimPy store
-still returns a get event. The [composition tests](../tests/scheduler/test_composition.py)
+Behind a port, switch or scheduler, `remove_packet` returns the packet
+immediately. Behind a shaper it returns a SimPy get event, which you can ignore.
+The [composition tests](../tests/scheduler/test_composition.py)
 show how to connect pairs of disciplines.
 
 [FairPacketSwitch](../ns/switch/fair.py) uses one scheduler
@@ -633,11 +639,13 @@ It returns them together when it has at least `coalesce_units` or the last
 packet from that link leaves the waiting queue. A return takes the same
 64-byte serialization and reverse propagation as a PAUSE.
 
-Use lossless links. A packet lost on a link with credits raises a
-`ValueError`, since its credits could never return. If credits are set on an
-output that leads to a sink or a plain `Port`, nothing returns them, and the run
-ends early without an error. Each pool must fit its largest packet. For each
-receiving queue, allow at least the sum of incoming pools in packets,
+Use lossless links. If a packet of a link with credits is lost on a wire, or
+refused by a scheduler or its switch buffer, this raises a `ValueError`, since its
+credits could never return. A plain `Port` drops it without an error. If credits
+are set on an output that leads to a sink, or to a plain `Port` with no scheduler
+behind it, nothing returns them, and the run ends early without an error.
+
+Each pool must fit its largest packet. For each receiving queue, allow at least the sum of incoming pools in packets,
 or that sum times `unit_bytes` for ECN byte capacity. Leave the resident
 buffer unbounded or include room for service. Cyclic dependencies can
 deadlock. The simulator does not detect them.
@@ -680,8 +688,9 @@ and a `size_dist`, which returns the bytes per write.
 Reno counts newly acknowledged bytes and halves actual flight on loss. CUBIC uses
 a billion units per MSS, floors K to integer nanoseconds and retains `beta=0.7`
 of flight by default, with a two-segment threshold floor. It uses Reno slow start
-without HyStart++. The [CPU tests](../tests/flow/test_days_tcp_reference.py)
-compare seven Days runs, including loss recovery, with integer equality.
+without HyStart++. The [reference tests](../tests/flow/test_days_tcp_reference.py)
+compare TCP in ns.py with seven recorded Days runs, including loss recovery.
+Every value must be equal.
 
 DCTCP sets `ect` on data and retries. A queue with an [`ECNRamp`](#ecn) can
 mark `ce`; give it equal thresholds and `pmax=1` for the step that DCTCP
@@ -1114,11 +1123,10 @@ drawing that interval, so the initial off period delays the second packet.
 ### RED and shapers
 
 On every arrival, [`REDPort`](../ns/port/red_port.py) updates its exponentially
-weighted average of resident packets or bytes, including departures at that
-instant. A capacity
-drop updates the average without consuming a random draw. RED drops at or
-above the maximum threshold and draws independently between thresholds.
-There is no count correction, ECN marking, or continuous idle decay. The
+weighted average of the packets or bytes in the port. A packet that leaves at that
+same instant still counts. A capacity drop updates the average without consuming a
+random draw. RED drops at or above the maximum threshold and draws independently
+between thresholds. There is no count correction, ECN marking, or continuous idle decay. The
 [RED tests](../tests/port/test_red_port.py) use explicit draws to check
 thresholds and capacity limits.
 
@@ -1157,6 +1165,8 @@ and rate limits as well as color decisions. The
 sockets through a simulated network, in a plain `simpy.Environment`. Call
 `close()` on both when the run ends. The [proxy notes](proxies.md) explain flow
 identity, timing, statistics and limits.
+
+### An experiment to start with
 
 For a finite teaching experiment, run
 `uv run --locked python examples/composed_network.py`. Change one rate,
