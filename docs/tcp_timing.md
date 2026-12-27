@@ -10,7 +10,7 @@ segments contain whole bytes and follow the controller's positive integer `mss`
 (512 if omitted). A finite flow's final segment contains exactly the remaining
 bytes. An application write is sent at once if the window allows it, even when it
 is shorter than a segment. If a segment does not fit into the remaining window,
-CUBIC waits until it does, while Reno sends the part that fits.
+CUBIC waits until it does, while Reno and DCTCP send the part that fits.
 Generic packet/link sizes can still be floats; TCP's byte-stream rules are stricter.
 
 ## Receiver and delivery accounting
@@ -31,9 +31,12 @@ arrival/wait sample recording.
 
 Every physical data arrival generates an immediate 40-byte cumulative ACK,
 including duplicate and out-of-order data. Hosted ACKs keep the data flow ID.
-Standalone ACKs add 10000. Senders accept their own ACKs within the transmitted
-byte range; stale, unrelated, noninteger, and future ACKs cannot release credit.
-The receiver echoes each attempt's `sent_time` without owning RTT/RTO estimation.
+Standalone ACKs add 10000. With a [host](exact.md#tcp-flows) at each endpoint,
+ACKs also share the host's transmit queue with data. `Packet.packet_id` remains
+the byte offset, and the host assigns a distinct `uid` to every attempt and ACK.
+Senders accept their own ACKs within the transmitted byte range; stale,
+unrelated, noninteger, and future ACKs cannot release credit. The receiver
+echoes each attempt's `sent_time` without owning RTT/RTO estimation.
 
 ## Sender state and packet ownership
 
@@ -57,7 +60,10 @@ Each connection has one retransmission timer for its oldest outstanding range.
 Sending later new segments does not move that deadline. An advancing cumulative
 ACK restarts it from the current time for the remaining oldest range; a completed
 flow stops it. Timeout retransmits only that oldest range and doubles the RTO.
-Three duplicate ACKs enter fast recovery and retransmit the first hole. A partial
+Three duplicate ACKs enter fast recovery and retransmit the first hole. The
+third one also restarts the timer. It does nothing while an earlier loss is still
+being repaired. During fast recovery, a partial ACK or an extra duplicate ACK may
+release one fresh segment. A partial
 recovery ACK retransmits the next hole while retaining the recovery frontier;
 the connection exits recovery when the ACK covers the bytes outstanding at entry.
 After a timeout, each advancing ACK below the recovery point also retries the
@@ -78,7 +84,8 @@ updating SRTT. RTO is `SRTT + max(G, 4*RTTVAR)`, clamped to 1–60 seconds. TCP
 starts at 1 second and uses `G=0.001` seconds. Backoff also caps at 60 seconds.
 The granularity limits the estimator's uncertainty term, not SimPy's clock.
 
-TCP's attempt sampling and integer averages follow Days `fa99eb32`.
+Each RFC 6298 average is floored to whole nanoseconds, for Reno, CUBIC and DCTCP
+alike. TCP's attempt sampling and integer averages follow Days `fa99eb32`.
 
 ## Application deadlines and equal-time events
 
@@ -89,7 +96,10 @@ bytes. Already transmitted bytes still retransmit and drain after the deadline.
 The finite application volume caps bytes written and emitted; reaching the
 new-data deadline may leave an unsent application suffix.
 
-TCP emits new data whenever its application bytes and window permit.
+TCP sends directly on a start, an application write or an ACK, whenever its
+application bytes and window permit. A future application write has one wakeup,
+and a due write needs none. The plain SimPy event `sender.action` signals the last
+new send or the deadline.
 Retransmissions are recovery actions and may occur after the new-data deadline.
 
 An ACK that arrives at the retransmission deadline cancels the timeout

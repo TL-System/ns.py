@@ -74,11 +74,11 @@ threads or timer callbacks exist. Stopping `env.run()` alone does not close
 sockets, which is why the example uses `finally`. Socket resources grow with
 active flows; this adapter adds no admission limits or server framework.
 
-`ProxySink` reuses `PacketSink` for simulated arrivals. By default it keeps only
-the packet and byte counters, keyed by `packet.src`. Pass `rec_waits`,
-`rec_arrivals` or `rec_flow_ids` to record more. These statistics describe arrival at the
-simulated sink, including payloads whose real delivery fails or is discarded after TCP closure;
-they are not
-proof of remote application consumption. Days has no real-socket
-counterpart, so proxy validation uses bounded local sockets and independent
-invariants rather than a claimed cross-simulator match.
+`ProxySink` reuses `PacketSink` for simulated arrivals. By default it keeps only the
+packet and byte counters, keyed by `packet.src`. Pass `rec_waits` or `rec_arrivals` to
+record more. Arrivals are gaps between packets unless `absolute_arrivals=True`.
+`rec_flow_ids=True` uses the flow ID as the key. These statistics describe arrival at the
+simulated sink, including payloads whose real delivery fails or is discarded after TCP
+closure; they are not proof of remote application consumption. Days has no real-socket
+counterpart, so proxy validation uses bounded local sockets and independent invariants
+rather than a claimed cross-simulator match.

@@ -51,7 +51,8 @@ says how to check that yourself.
 ## Collectives
 
 Each function returns the messages of one collective. `Collective` runs them
-over TCP or RoCE.
+over TCP or RoCE, and times the messages inside a server with NVLink if you give it
+one. Without NVLink, `reduce=` of `nvls_all_reduce` is ignored.
 
 | Protocol | In ns.py | Read more |
 | --- | --- | --- |
@@ -71,8 +72,8 @@ over TCP or RoCE.
 ## Only in ns.py
 
 These have no counterpart in Days, so their results cannot be compared with it:
-`VirtualClockServer`, `REDPort`, `TokenBucketShaper`, `TwoRateTokenBucketShaper`,
-`TrTCM`, round-robin spraying with `routing.spray` and the
-[socket proxies](proxies.md). So is
-[sharing one buffer among several stages](model_notes.md#scheduling-choices) with
-`zero_downstream_buffer`, which builds a complex element from simple ones.
+`VirtualClockServer`, `REDPort`, `TokenBucketShaper`,
+`TwoRateTokenBucketShaper`, `TrTCM`, round-robin spraying with `routing.spray`,
+flow hashing with `routing.ecmp` and the [socket proxies](proxies.md). So is
+[sharing one buffer among several stages](model_notes.md#scheduling-choices)
+with `zero_downstream_buffer`, which builds a complex element from simple ones.
