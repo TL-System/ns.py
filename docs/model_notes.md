@@ -76,8 +76,10 @@ to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
 without a route raises an error. PAUSE frames and credits take the
 `reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
 link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Access the port and wire as `net.ports[u, v]` and
-`net.wires[u, v]`. For a [shared buffer](#scheduling-choices), use
+replace a transmitter. Access a port as `net.ports[u, v]`. A plain FIFO port
+includes the delay of its link, which saves an event per packet. For a tap
+or a stage between port and link, get the separate wire `net.wires[u, v]`
+before the first packet. For a [shared buffer](#scheduling-choices), use
 `net.switches[u].egress_ports[net.port_numbers[u, v]]`.
 
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations

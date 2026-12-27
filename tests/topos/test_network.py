@@ -24,6 +24,7 @@ from ns.topos import dragonfly, fattree
 from ns.topos.network import Network
 from ns.topos.routing import shortest_path
 from ns.utils.schedule import Origin, seconds
+from scripts.benchmark import CountingEnvironment
 
 
 def line() -> nx.Graph:
@@ -48,7 +49,42 @@ def test_link_settings_apply_in_both_directions() -> None:
     assert data.arrivals[17] == [seconds(10 + 4 + 20 + 7)]
     assert replies.arrivals[17] == [seconds(41 + 80 + 7 + 40 + 4)]
     assert net.switches["s"].demux.packets_received == 2
-    assert all(wire.packets_rec == 1 for wire in net.wires.values())
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_a_plain_link_needs_one_event_unless_a_script_asks_for_its_wire(
+    split: bool,
+) -> None:
+    env = CountingEnvironment()
+    net = Network(env, line(), rate=8e9, delay=seconds(4))
+    if split:
+        assert net.wires["s", "b"].out is net.hosts["b"]
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    for i in range(3):
+        net.hosts["a"].tx.put(Packet(0, 10, i))
+    env.run()
+    # At 8 and 4 Gbit/s serialization takes 1 and 2 ns per byte.
+    assert sink.arrivals[0] == [seconds(10 + 4 + 20 * i + 7) for i in (1, 2, 3)]
+    assert env.steps == (16 if split else 13)  # One more for each packet.
+    if not split:
+        with pytest.raises(ValueError, match="before the first packet"):
+            net.wires["s", "b"]
+
+
+def test_a_stage_set_before_asking_for_the_wire_stays_in_place() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9)
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    port = net.ports["s", "b"]
+    assert isinstance(port, Port)
+    port.zero_downstream_buffer = True
+    port.out = stage = FIFOServer(env, 1e9, zero_buffer=True)
+    stage.out = net.wires["s", "b"]
+    net.hosts["a"].tx.put(Packet(0, 10, 0))
+    env.run()
+    assert sink.arrivals[0] == [seconds(10 + 20 + 80 + 7)]
 
 
 def test_numeric_and_named_nodes_can_share_one_graph() -> None:
@@ -69,10 +105,11 @@ def test_fat_tree_numbers_all_ports_including_idle_links() -> None:
     net = Network(simpy.Environment(), graph, rate=8e9)
     assert [net.hosts[n].origin.number for n in (20, 21, 22, 35)] == [0, 8, 1, 15]
     assert len(net.switches) == 20
-    assert len(net.ports) == len(net.wires) == 96
+    assert len(net.ports) == 96
     assert {p.origin.number for p in net.ports.values()} == set(range(96))
-    for edge, wire in net.wires.items():
-        assert wire.origin is net.ports[edge].origin
+    for edge, port in net.ports.items():
+        wire = net.wires[edge]
+        assert wire.origin is port.origin
         assert wire.wire_id == wire.origin.number
     # Days' first k=4 benchmark path, from host 0 to host 4.
     path = [20, 6, 5, 2, 13, 14, 28]
