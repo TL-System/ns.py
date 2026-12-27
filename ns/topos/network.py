@@ -9,6 +9,7 @@ import networkx as nx
 import simpy
 
 from ns.host.host import Host
+from ns.packet.packet import Packet
 from ns.port.port import Port
 from ns.port.wire import Wire
 from ns.scheduler.base import Classifier, Scheduler, by_flow
@@ -25,6 +26,16 @@ def _label(node: Hashable) -> tuple[bool, int | str]:
     return (False, node) if isinstance(node, int) else (True, str(node))
 
 
+class _NoRoute:
+    """The default output of each switch: a lost flow is a mistake in the script."""
+
+    def put(self, packet: Packet) -> None:
+        raise ValueError(
+            f"No route for flow {packet.flow_id!r}. Call net.route(flow_id, path), "
+            "and give TCP and RoCE endpoints host=net.hosts[node]."
+        )
+
+
 class Network:
     """Connect each edge in both directions. Nodes have type host or switch.
 
@@ -33,8 +44,10 @@ class Network:
     packets, unless ECN supplies a byte limit. For a fair switch give server,
     weights and optionally flow_classes as in FairPacketSwitch.
 
-    Send via hosts[src].tx and register receivers on hosts[dst]. Each
-    ports[u, v] is the transmitting host or switch port feeding wires[u, v].
+    Send via hosts[src].tx and register receivers on hosts[dst]. Give TCP and
+    RoCE endpoints host=hosts[node]. Each ports[u, v] is the transmitting host
+    or switch port feeding wires[u, v]. PAUSE frames and credits take the
+    reverse_delay of pfc or credit, so set it to the link delay.
     """
 
     def __init__(
@@ -107,6 +120,7 @@ class Network:
                     env, len(neighbors), rate, buffer_size, weights or [], server,
                     flow_classes, element_id=str(u), ecn=ecn, pfc=pfc, credit=pools,
                 )
+            switch.demux.default = _NoRoute()
             self.switches[u] = switch
             for i, v in enumerate(neighbors):
                 port = switch.ports[i]

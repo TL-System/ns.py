@@ -7,9 +7,13 @@ import pytest
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
+from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
 from ns.scheduler.base import Scheduler
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
@@ -133,18 +137,43 @@ def test_rejects_ambiguous_links_and_missing_weights() -> None:
         Network(env, graph, rate=1e9, server="DRR")
 
 
+def test_a_packet_without_a_route_raises_an_error() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9)
+    net.hosts["a"].tx.put(Packet(0, 10, 0, flow_id=3))
+    with pytest.raises(ValueError, match="No route for flow 3"):
+        env.run()
+
+
+def test_tcp_without_its_hosts_says_what_is_missing() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9)
+    net.route(0, ["a", "s", "b"])
+    source = TCPPacketGenerator(env, Flow(0, "a", "b", size=5000), TCPReno())
+    source.out = net.hosts["a"].tx
+    net.hosts["b"].receivers[0] = sink = TCPSink(env)
+    sink.out = net.hosts["b"].tx
+    with pytest.raises(ValueError, match="endpoints host="):
+        env.run()
+
+
+@pytest.mark.parametrize("ecn", [None, ECNRamp(1000, 1000, 1, 2000)])
 @pytest.mark.parametrize("server", ["FIFO", "DRR"])
 @pytest.mark.parametrize("before", [True, False])
-def test_added_stage_keeps_the_shared_buffer_limit(server: str, before: bool) -> None:
+def test_added_stage_keeps_the_shared_buffer_limit(
+    server: str, before: bool, ecn: ECNRamp | None,
+) -> None:
     env = simpy.Environment()
     net = Network(
         env, line(), rate=8e9, buffer_size=2, server=server, weights=[1],
-        ecn=ECNRamp(1000, 1000, 1, 2000),
+        ecn=ecn,
     )
     net.route(0, ["a", "s", "b"])
     net.hosts["b"].receivers[0] = sink = PacketSink(env)
     port = net.ports["s", "b"]
-    assert isinstance(port, Scheduler)
+    assert isinstance(port, (Port, Scheduler))
+    if before and isinstance(port, Port):
+        pytest.skip("A plain FIFO output has no scheduler to put a stage before.")
     buffer = net.switches["s"].egress_ports[net.port_numbers["s", "b"]]
     stage = FIFOServer(env, 1e9, zero_buffer=True)
     if before:
