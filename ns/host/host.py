@@ -186,23 +186,26 @@ class Host:
 
         # Data finds a receiver here. An ACK or CNP finds no receiver for its
         # flow on the sender's host, only the sender.
-        endpoint = self.receivers.get(flow)
-        if endpoint is None:
-            endpoint = self.senders.get(flow)
+        receiver = self.receivers.get(flow)
+        if receiver is not None:
+            receiver.put(packet)
+            return
 
-            # Apply the echo before the sender can send in response to it.
-            # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
-            if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
-                spray = self.spray_feedback.get(flow)
-                if spray is not None and packet.spray_value is not None:
-                    spray.penalize(packet.spray_value, to_ns(self.env.now))
-
-        if endpoint is None:
+        sender = self.senders.get(flow)
+        if sender is None:
             raise ValueError(
                 f"No receiver or sender registered for flow {flow!r}. "
                 "Pass sink= to the source or register the sink in host.receivers."
             )
-        endpoint.put(packet)
+
+        # Apply the echo before the sender can send in response to it.
+        # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
+        if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
+            spray = self.spray_feedback.get(flow)
+            if spray is not None and packet.spray_value is not None:
+                spray.penalize(packet.spray_value, to_ns(self.env.now))
+
+        sender.put(packet)
 
 
 # One queued packet: (rank, arrival time in ns, flow ID, transmission ID, packet). The heap pops
@@ -411,9 +414,15 @@ class _TransmitQueue:
         host = self.host
         self._choice = None
 
-        # Without senders and pauses the winner is simply the head of the queue.
-        choice = self._choose() if self._ready or host._paused else self._waiting[0]
-        assert choice is not None
+        # With no pause, a queue or a single ready RoCE sender can have the
+        # card to itself. Only a pause or competition needs the full choice.
+        if not self._ready and not host._paused:
+            choice = self._waiting[0]
+        elif not self._waiting and len(self._ready) == 1 and not host._paused:
+            choice = 0
+        else:
+            choice = self._choose()
+            assert choice is not None
 
         # Convert frame bytes to link bits and round up for each transmission.
         if isinstance(choice, tuple):
