@@ -32,18 +32,11 @@ from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
+from ns.topos.order import name_key, switch_key
 from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
 type Link = tuple[Hashable, Hashable]
-
-
-def _label(node: Hashable) -> tuple[bool, int | str]:
-    """Sort key for node names: integers by value, then all others as text.
-
-    Python cannot compare 3 with "s", and one graph may hold both kinds.
-    """
-    return (False, node) if isinstance(node, int) else (True, str(node))
 
 
 class _NoRoute:
@@ -313,23 +306,20 @@ class Network:
         # Days numbers fat-tree and Dragonfly hosts by slot across switches.
         # Ports follow (switch, neighbor), with host neighbors first.
 
-        # First the switches: by tier, then by name. A layer that is not listed,
-        # or none at all, counts as the lowest tier.
-        layer = nx.get_node_attributes(graph, "layer")
-        tiers = {"edge": 0, "aggregation": 1, "core": 2}
-        switches.sort(key=lambda s: (tiers.get(layer.get(s), 0), _label(s)))
+        # First the switches: by tier, then by name.
+        switches.sort(key=lambda s: switch_key(graph, s))
 
         # A host's slot is its place among the hosts of its edge switch (in a fat
         # tree) or router (in a Dragonfly).
         slots = {}
         for s in switches:
-            if layer.get(s) in ("edge", "router"):
+            if graph.nodes[s].get("layer") in ("edge", "router"):
                 rack = [v for v in graph[s] if graph.nodes[v]["type"] == "host"]
-                slots.update({h: i for i, h in enumerate(sorted(rack, key=_label))})
+                slots.update({h: i for i, h in enumerate(sorted(rack, key=name_key))})
 
         # Then the hosts: by slot, so that the first host of every switch comes
         # before any second one, then by name.
-        hosts.sort(key=lambda h: (slots.get(h, 0), _label(h)))
+        hosts.sort(key=lambda h: (slots.get(h, 0), name_key(h)))
 
         # One ranking of all nodes, hosts first.
         order = {node: i for i, node in enumerate(hosts + switches)}
