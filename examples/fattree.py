@@ -1,86 +1,57 @@
+"""Send ten flows through a k=4 fat tree with DRR on every link."""
+
 from functools import partial
 
 import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
-from ns.switch.switch import FairPacketSwitch
-from ns.topos.fattree import build as build_fattree
-from ns.topos.utils import generate_fib, generate_flows
+from ns.scheduler.drr import DRRServer
+from ns.topos.fattree import build
+from ns.topos.network import Network
+from ns.topos.utils import generate_flows
 
 env = simpy.Environment()
-
-n_flows = 10
-finish_time = 10.0
-k = 4
-pir = 1000000000  # 1Gbps
-buffer_size = 1000
+ft = build(4)
+n_flows, rate, buffer_size = 10, 1e9, 1000
+weights = [1] * n_flows
+net = Network(env, ft, rate, buffer_size=buffer_size, server="DRR", weights=weights)
 
 
-def size_dist():
-    return 1024
+def flow_class(offset: int, packet: Packet) -> int:
+    """Rotate the class numbers by node and port to break simultaneous ties."""
+    assert isinstance(packet.flow_id, int)
+    return (packet.flow_id + offset) % n_flows
 
 
-def arrival_dist():
-    return 0.0008  # 10Mbps
+# Use DRR in place of each host's transmit queue. Keep the graph's neighbor
+# order for both scheduling classes and the labels in PacketSink.perhop_times.
+senders = {}
+for u in ft:
+    for i, v in enumerate(ft[u]):
+        if u in net.hosts:
+            port = DRRServer(env, rate, weights, origin=net.hosts[u].origin)
+            port.out = net.wires[u, v]
+            senders[u] = port.set_buffer(buffer_size, f"{u}_{i}")
+        else:
+            port = net.ports[u, v]
+            output = net.switches[u].egress_ports[net.port_numbers[u, v]]
+            output.element_id = f"{u}_{i}"
+        assert isinstance(port, DRRServer)
+        port.flow_classes = partial(flow_class, u + i)
 
-
-ft = build_fattree(k)
-
-hosts = set()
-for n in ft.nodes():
-    if ft.nodes[n]["type"] == "host":
-        hosts.add(n)
-
-all_flows = generate_flows(ft, hosts, n_flows)
-
-for fid in all_flows:
-    pg = DistPacketGenerator(
-        env, f"Flow_{fid}", arrival_dist, size_dist, finish=finish_time, flow_id=fid
+all_flows = generate_flows(ft, net.hosts, n_flows)
+for fid, flow in all_flows.items():
+    assert flow.path is not None
+    net.route(fid, flow.path)
+    source = DistPacketGenerator(
+        env, f"Flow_{fid}", lambda: 0.0008, lambda: 1024, finish=10, flow_id=fid,
     )
-    ps = PacketSink(env)
-
-    all_flows[fid].pkt_gen = pg
-    all_flows[fid].pkt_sink = ps
-
-ft = generate_fib(ft, all_flows)
-
-n_classes_per_port = n_flows
-weights = {c: 1 for c in range(n_classes_per_port)}
-
-
-def flow_to_classes(packet, n_id=0, fib=None):
-    assert fib is not None
-    return (packet.flow_id + n_id + fib[packet.flow_id]) % n_classes_per_port
-
-
-for node_id in ft.nodes():
-    node = ft.nodes[node_id]
-    flow_classes = partial(flow_to_classes, n_id=node_id, fib=node["flow_to_port"])
-
-    node["device"] = FairPacketSwitch(
-        env, k, pir, buffer_size, weights, "DRR", flow_classes, element_id=f"{node_id}"
-    )
-
-    # node["device"] = SimplePacketSwitch(
-    #     env, k, pir, buffer_size, element_id=f"{node_id}"
-    # )
-
-    node["device"].demux.fib = node["flow_to_port"]
-
-for n in ft.nodes():
-    node = ft.nodes[n]
-    for port_number, next_hop in node["port_to_nexthop"].items():
-        node["device"].ports[port_number].out = ft.nodes[next_hop]["device"]
-
-for flow_id, flow in all_flows.items():
-    flow.pkt_gen.out = ft.nodes[flow.src]["device"]
-    ft.nodes[flow.dst]["device"].demux.ends[flow_id] = flow.pkt_sink
+    source.out = senders[flow.src]
+    flow.pkt_gen = source
+    flow.pkt_sink = net.hosts[flow.dst].receivers[fid] = PacketSink(env)
 
 env.run(until=1000)
-
-# for flow_id in sample(sorted(all_flows.keys()), 5):
-#     print(f"Flow {flow_id}")
-#     print(all_flows[flow_id].pkt_sink.waits)
-#     print(all_flows[flow_id].pkt_sink.arrivals)
-#     print(all_flows[flow_id].pkt_sink.perhop_times)
+for fid, flow in all_flows.items():
+    assert flow.pkt_sink.packets_received[fid] == flow.pkt_gen.packets_sent
