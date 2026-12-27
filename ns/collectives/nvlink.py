@@ -8,8 +8,15 @@ import simpy
 from ns.collectives.message import Message, Schedule
 from ns.host.host import Host
 from ns.topos.network import Network
-from ns.utils.schedule import ARRIVAL, TIMER, ScheduledEvent, call_at, seconds, to_ns
-from ns.utils.schedule import serialization_ns
+from ns.utils.schedule import (
+    ARRIVAL,
+    TIMER,
+    ScheduledEvent,
+    call_at,
+    seconds,
+    serialization_ns,
+    to_ns,
+)
 
 if TYPE_CHECKING:
     from ns.collectives.runner import Collective
@@ -18,8 +25,9 @@ if TYPE_CHECKING:
 class NVLink:
     """Days' port model assumes equal sizes and omits SimAI's start latency."""
 
-    def __init__(self, graph: nx.Graph, rate: float, delay: float, *,
-                 mtu: int = 1000, model: str = "port") -> None:
+    def __init__(
+        self, graph: nx.Graph, rate: float, delay: float, *, mtu: int = 1000, model: str = "port"
+    ) -> None:
         if not rate.is_integer() or rate <= 0:
             raise ValueError("NVLink rate must be positive finite whole bits/s.")
         if not 0 < delay < float("inf") or not to_ns(delay):
@@ -34,9 +42,15 @@ class NVLink:
         tail = serialization_ns(min(size, self.mtu), self.rate)
         return 2 * self.delay_ns + serialization_ns(shared, self.rate) + tail
 
-    def plan(self, run: Collective, net: Network, hosts: Sequence[Hashable],
-             messages: Sequence[Message], wait: Callable[[Message], simpy.Event | None],
-             turns: list[simpy.Resource]) -> dict[int, Generator[simpy.Event]] | None:
+    def plan(
+        self,
+        run: Collective,
+        net: Network,
+        hosts: Sequence[Hashable],
+        messages: Sequence[Message],
+        wait: Callable[[Message], simpy.Event | None],
+        turns: list[simpy.Resource],
+    ) -> dict[int, Generator[simpy.Event]] | None:
         """One timer process per local message, or one finish per rank for a ring."""
         server = [self.servers.get(h) for h in hosts]
         if None in server:
@@ -68,8 +82,11 @@ class NVLink:
                 received[m.dst] += m.size
         delays, lanes, reduced = {}, {}, {}
         for m in local:
-            port = (max(m.size, sent[m.src], received[m.dst]) if self.model == "load"
-                    else m.size * sent.get(m.src, 1))
+            port = (
+                max(m.size, sent[m.src], received[m.dst])
+                if self.model == "load"
+                else m.size * sent.get(m.src, 1)
+            )
             d = delays[m.id] = self._delay(m.size, port)
             lanes[m.src, m.dst] = min(lanes.get((m.src, m.dst), d - 1), d - 1)
         if spec.reduction is not None and len(local) != len(messages):

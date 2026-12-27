@@ -36,9 +36,14 @@ class Collective:
     """
 
     def __init__(
-        self, net: Network, messages: Sequence[Message], hosts: Sequence[Hashable],
+        self,
+        net: Network,
+        messages: Sequence[Message],
+        hosts: Sequence[Hashable],
         tcp: _Pair[TCPPacketGenerator, TCPSink] = _tcp,
-        *, first_flow: int = 0, compute: float = 0,
+        *,
+        first_flow: int = 0,
+        compute: float = 0,
         roce: _Pair[RoCEPacketGenerator, RoCESink] | None = None,
         nvlink: NVLink | None = None,
     ) -> None:
@@ -66,8 +71,9 @@ class Collective:
         self._last_ack = seconds(end_ns)
 
         def wait(m: Message) -> simpy.Event | None:
-            waits = [self.acked[p] if messages[p].src == m.src else self.received[p]
-                     for p in m.after]
+            waits = [
+                self.acked[p] if messages[p].src == m.src else self.received[p] for p in m.after
+            ]
             return env.all_of(waits) if waits else starts.get(net.hosts[hosts[m.src]])
 
         local = nvlink.plan(self, net, hosts, messages, wait, turns) if nvlink else {}
@@ -76,7 +82,7 @@ class Collective:
         last = self.acked + [self.received[i] for i in local]
         self.done = env.all_of(last or starts.values())
 
-        def transfer(m: Message, flow: Flow) -> Generator[simpy.Event, None, None]:
+        def transfer(m: Message, flow: Flow) -> Generator[simpy.Event]:
             """Release a message at the instant its last prerequisite completes."""
             src, dst = net.hosts[flow.src], net.hosts[flow.dst]
             ready = wait(m)

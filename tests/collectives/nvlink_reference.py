@@ -48,8 +48,19 @@ def main() -> None:
             source, out = Path(tmp) / "case.toml", Path(tmp) / name
             source.write_text(cases[name])
             subprocess.run(
-                ["timeout", "60", BINARY, source, "--engine", "scalar",
-                 "--observe", "full", "--output", out, "--quiet"],
+                [
+                    "timeout",
+                    "60",
+                    BINARY,
+                    source,
+                    "--engine",
+                    "scalar",
+                    "--observe",
+                    "full",
+                    "--output",
+                    out,
+                    "--quiet",
+                ],
                 check=True,
             )
             summary = json.loads((out / "summary.json").read_text())

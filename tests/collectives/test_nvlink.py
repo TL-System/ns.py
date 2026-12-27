@@ -71,8 +71,12 @@ def test_days_nvlink(tmp_path: Path, name: str, messages: list[Message]) -> None
             tx, wire = net.ports[edge], net.wires[edge]
             end = "feedback" if feedback else "delivered"
             before = rec.departure(tx.out, link=links[src], source=src, target=dst)
-            after = rec.arrival(wire.out, link=links[src], node=dst,
-                                disposition=end if edge[1] == path[-1] else None)
+            after = rec.arrival(
+                wire.out,
+                link=links[src],
+                node=dst,
+                disposition=end if edge[1] == path[-1] else None,
+            )
             tx.out = FIBDemux(ends={fid: before}, default=tx.out)
             wire.out = FIBDemux(ends={fid: after}, default=wire.out)
         return [links[port] for port in ports]
@@ -87,8 +91,9 @@ def test_days_nvlink(tmp_path: Path, name: str, messages: list[Message]) -> None
         sink.out = rec.source(dst.tx, route=reverse, kind="tcp_ack")
         return sender, sink
 
-    run = Collective(net, messages, range(n), tcp=pair, compute=1e-9,
-                     nvlink=NVLink(graph, 32e9, 25e-9))
+    run = Collective(
+        net, messages, range(n), tcp=pair, compute=1e-9, nvlink=NVLink(graph, 32e9, 25e-9)
+    )
     env.run(until=run.done)
     check_trace(rec, tmp_path, name)
     with (FIXTURES / "nvlink_times.csv").open() as file:
@@ -97,8 +102,7 @@ def test_days_nvlink(tmp_path: Path, name: str, messages: list[Message]) -> None
     ids = sorted(int(r["flow_id"]) for r in records)
     assert [ids[i] for i in run.started] == [int(r["flow_id"]) for r in records]
     ends = [0] * n
-    for m, row in zip(messages, sorted(records, key=lambda r: int(r["flow_id"])),
-                      strict=True):
+    for m, row in zip(messages, sorted(records, key=lambda r: int(r["flow_id"])), strict=True):
         send, receive = run.acked[m.id].value, run.received[m.id].value
         assert send is not None and receive is not None
         assert to_ns(run.started[m.id]) == int(row["start_ns"])
@@ -133,8 +137,12 @@ def test_local_timer_needs_no_path_and_rounds_each_hop_up() -> None:
     graph.add_nodes_from(["a", "b"], type="switch")
     graph.add_edges_from([("left", "a"), ("right", "b")])
     env = simpy.Environment(initial_time=seconds(103))
-    run = Collective(Network(env, graph, 8e9), send_recv(2, 1), ["right", "left"],
-                     nvlink=NVLink(graph, 25e9, 1e-9))
+    run = Collective(
+        Network(env, graph, 8e9),
+        send_recv(2, 1),
+        ["right", "left"],
+        nvlink=NVLink(graph, 25e9, 1e-9),
+    )
     env.run(until=run.done)
     # At 25 Gb/s each one-byte hop rounds from 0.32 ns to 1 ns.
     assert run.acked[0].value == seconds(104)
@@ -158,8 +166,14 @@ def test_mixed_all_to_all(roce: bool, end: int) -> None:
         sender = RoCEPacketGenerator(env, flow, host=src, mtu=1000, rto=1e-4, sink=sink)
         return sender, sink
 
-    run = Collective(net, all_to_all(4, 4004), range(4), compute=1e-9,
-                     nvlink=NVLink(graph, 32e9, 25e-9), roce=pair if roce else None)
+    run = Collective(
+        net,
+        all_to_all(4, 4004),
+        range(4),
+        compute=1e-9,
+        nvlink=NVLink(graph, 32e9, 25e-9),
+        roce=pair if roce else None,
+    )
     env.run(until=run.done)
     # Rank 0 has one local peer. The two network peers never share its NVLink.
     assert run.received[0].value == seconds(552)
@@ -174,8 +188,9 @@ def test_nvls_reuses_heads_and_clips_the_last_stripe() -> None:
     graph = rail.build(3, 3, 1, 1)
     env = simpy.Environment()
     messages = nvls_all_reduce(3, 23, heads=[0, 2], chunk_bytes=5, reduce=7e-9)
-    run = Collective(Network(env, graph, 8e9), messages, range(3), compute=1e-9,
-                     nvlink=NVLink(graph, 8e9, 10e-9))
+    run = Collective(
+        Network(env, graph, 8e9), messages, range(3), compute=1e-9, nvlink=NVLink(graph, 8e9, 10e-9)
+    )
     env.run()
     # Head 0 shares three stripes, head 2 shares two. The last has three bytes.
     starts = [run.started[m.id] for m in messages if not m.reduce]
@@ -192,8 +207,9 @@ def test_shared_lane_and_dependencies() -> None:
         Message(2, 0, 2, 1, (1,)),
         Message(3, 1, 2, 1, (1,)),
     ]
-    run = Collective(Network(env, graph, 8e9), messages, [0, 1, 2],
-                     nvlink=NVLink(graph, 8e9, 10e-9, mtu=10))
+    run = Collective(
+        Network(env, graph, 8e9), messages, [0, 1, 2], nvlink=NVLink(graph, 8e9, 10e-9, mtu=10)
+    )
     env.run()
     # At one ns/byte the first two delays are 36 and 53 ns. The lane takes 35.
     assert [e.value for e in run.acked] == list(map(seconds, [1, 18, 19, 54]))
@@ -209,8 +225,9 @@ def test_local_arrival_releases_before_a_tied_sender_timer() -> None:
         Message(2, 0, 2, 1, (1,)),
         Message(3, 1, 2, 1, (0,)),
     ]
-    run = Collective(Network(env, graph, 8e9), messages, range(3),
-                     nvlink=NVLink(graph, 8e9, 10e-9, mtu=1))
+    run = Collective(
+        Network(env, graph, 8e9), messages, range(3), nvlink=NVLink(graph, 8e9, 10e-9, mtu=1)
+    )
     env.run()
     assert run.received[0].value == run.acked[1].value == seconds(22)
     assert list(run.started) == [0, 1, 3, 2]
@@ -218,7 +235,9 @@ def test_local_arrival_releases_before_a_tied_sender_timer() -> None:
 
 @pytest.mark.parametrize("model,first,third", [("port", 41, 32), ("load", 38, 41)])
 def test_unequal_all_to_all_shares_only_local_bytes(
-    model: str, first: int, third: int,
+    model: str,
+    first: int,
+    third: int,
 ) -> None:
     graph = rail.build(4, 4, 1, 1)
     env = simpy.Environment()
@@ -244,8 +263,13 @@ def test_unequal_all_to_all_shares_only_local_bytes(
 def test_one_server_ring(messages: list[Message], end: int) -> None:
     graph = rail.build(3, 3, 1, 1)
     env = simpy.Environment()
-    run = Collective(Network(env, graph, 8e9), messages, range(3), compute=1e-9,
-                     nvlink=NVLink(graph, 32e9, 25e-9))
+    run = Collective(
+        Network(env, graph, 8e9),
+        messages,
+        range(3),
+        compute=1e-9,
+        nvlink=NVLink(graph, 32e9, 25e-9),
+    )
     env.run(until=run.done)
     assert env.now == run.completion_time == seconds(end)
     assert all(e.value == env.now for e in run.acked + run.received)

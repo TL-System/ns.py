@@ -57,10 +57,17 @@ def _weights(experts: int, skew: str, key: int) -> list[int]:
 
 
 def expert_all_to_all(
-    ranks: int, size: int, seed: int,
+    ranks: int,
+    size: int,
+    seed: int,
     *,
-    tokens: int = 16, topk: int = 2, experts_per_rank: int = 2,
-    matrix: int = 0, group: int = 0, skew: str = "zipf1", transpose: bool = False,
+    tokens: int = 16,
+    topk: int = 2,
+    experts_per_rank: int = 2,
+    matrix: int = 0,
+    group: int = 0,
+    skew: str = "zipf1",
+    transpose: bool = False,
 ) -> list[Message]:
     """Model GShard dispatch with Days' uniform or Zipf(1) expert draws.
 

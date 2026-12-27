@@ -29,8 +29,13 @@ class _Exchanges:
         start = len(self.messages)
         for src, dst, data in transfers:
             send(
-                self.messages, src, dst, data, self.after[src],
-                reduce=reduce, channel=self.channel,
+                self.messages,
+                src,
+                dst,
+                data,
+                self.after[src],
+                reduce=reduce,
+                channel=self.channel,
             )
 
         # A send covers all its own prerequisites. If it was empty, retain them.
@@ -84,16 +89,12 @@ def ring_reduce_scatter(
     return _rings(ranks, size, channels, scatter=True, gather=False)
 
 
-def ring_all_gather(
-    ranks: int, size: int, *, channels: Channels | None = None
-) -> list[Message]:
+def ring_all_gather(ranks: int, size: int, *, channels: Channels | None = None) -> list[Message]:
     """Gather the full vector starting with block i on rank i (Thakur et al.)."""
     return _rings(ranks, size, channels, scatter=False, gather=True)
 
 
-def ring_all_reduce(
-    ranks: int, size: int, *, channels: Channels | None = None
-) -> list[Message]:
+def ring_all_reduce(ranks: int, size: int, *, channels: Channels | None = None) -> list[Message]:
     """Patarasuk and Yuan's ring with Days' remainder in the last block.
 
     Explicit channels are independent rank permutations. As in Days, each
@@ -124,9 +125,7 @@ def ring_broadcast(
     return rank_order(messages)
 
 
-def hierarchical_all_reduce(
-    ranks: int, size: int, gpus_per_server: int
-) -> list[Message]:
+def hierarchical_all_reduce(ranks: int, size: int, gpus_per_server: int) -> list[Message]:
     """BlueConnect with consecutive ranks on each server and one ring per GPU index."""
     check(ranks, size)
     if gpus_per_server < 1 or ranks % gpus_per_server:
