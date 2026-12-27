@@ -67,12 +67,15 @@ class NVLink:
             raise ValueError("Each NVLink host needs a server attribute.")
         spec = messages if isinstance(messages, Schedule) else Schedule()
         env = net.hosts[hosts[0]].env
-        if spec.ring and messages and len(set(server)) == 1:
-            steps, channels, size = spec.ring
-            if not size:
+        ring = spec.ring
+        if ring is not None and messages and len(set(server)) == 1:
+            if not ring.bytes_per_channel:
                 raise ValueError("A local ring needs a byte per rank per channel.")
+
+            shared_bytes = ring.bytes_per_channel * ring.channels
+            step_ns = self._delay(ring.bytes_per_channel, shared_bytes)
             start = to_ns(run._last_ack)
-            end = start + steps * self._delay(size, size * channels)
+            end = start + ring.steps * step_ns
             run._last_ack = seconds(end)
             finish = [env.event() for _ in hosts]
             for label, event in zip(hosts, finish):

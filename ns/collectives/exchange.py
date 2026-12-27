@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 
-from .message import Message, Schedule, check, rank_order, send, split
+from .message import Message, Ring, Schedule, check, rank_order, send, split
 
 type Transfer = tuple[int, int, range]  # sender, receiver, byte range
 type Channels = Sequence[Sequence[int]]
@@ -64,14 +64,30 @@ def _rings(
     check(ranks, size)
     orders = _orders(ranks, channels)
     count = len(orders)
+
     # Explicit channels use Days' UniformFloor, interleaved within each rank.
     if channels is not None:
         if 0 < size < ranks * count:
             raise ValueError("each channel needs at least one byte per rank")
         size -= size % (ranks * count)
     parts = split(range(size), ranks * count)
-    c = count if channels is not None else ranks
-    messages = Schedule(ring=((ranks - 1) * (scatter + gather), c, size // ranks // c))
+
+    # Each phase takes one step per peer. AllReduce runs both phases.
+    steps = ranks - 1
+    if scatter and gather:
+        steps *= 2
+
+    # For a ring on one server, Days assumes one channel per rank unless
+    # the caller gave explicit channels. Keep this separate from the orders
+    # used to generate individual messages for a ring spanning servers.
+    local_channels = ranks if channels is None else count
+    ring = Ring(
+        steps=steps,
+        channels=local_channels,
+        bytes_per_channel=size // ranks // local_channels,
+    )
+    messages = Schedule(ring=ring)
+
     for channel, order in enumerate(orders):
         plan = _Exchanges(messages, ranks, channel)
         blocks = [parts[r * count + channel] for r in order]

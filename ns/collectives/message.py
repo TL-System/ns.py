@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from itertools import pairwise
+from typing import NamedTuple
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,11 +25,31 @@ class Message:
     channel: int = 0
 
 
+class Ring(NamedTuple):
+    """Work per rank when a whole ring runs on one server."""
+
+    steps: int
+    channels: int
+    bytes_per_channel: int  # Sent in one step on one channel.
+
+
 @dataclass(eq=False, repr=False)
 class Schedule(list[Message]):
+    """A message list with the information NVLink needs to time the collective.
+
+    The messages alone do not say which sends share a port or when a
+    reduction takes place. Keep these settings on the list as a whole.
+
+    `all_to_all` is true when a rank's local sends share its port at once.
+    `reduction` is the NVLS head's reduction time in seconds per stripe.
+    Zero still includes serialization of the result. None means no NVLS.
+    `ring` gives the step count, concurrent channel count and bytes per
+    channel per step for a single-server ring. Other algorithms leave it None.
+    """
+
     all_to_all: bool = False
     reduction: float | None = None
-    ring: tuple[int, int, int] | None = None  # steps, channels, bytes per channel
+    ring: Ring | None = None
 
 
 def rank_order(messages: list[Message]) -> list[Message]:
