@@ -35,7 +35,8 @@ graph.add_node("switch", type="switch")
 graph.add_edge("client", "switch")
 graph.add_edge("switch", "server", rate=100e6)
 
-# 1 Gbit/s links with 10 µs of delay each, and room for 100 packets per switch output.
+# 1 Gbit/s unless the edge says otherwise, 10 µs of delay per link, and room for
+# 100 packets per switch output.
 net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=100)
 net.route(0, ["client", "switch", "server"])
 
@@ -57,6 +58,8 @@ Run `python first.py` (see [Installation](#installation) first). It prints:
 Delivered 1000000 bytes in 80.2 ms
 The switch dropped 27 packets
 ```
+
+The `0` in `route`, `receivers`, `Flow` and `arrivals` is the flow ID.
 
 ## Installation
 
@@ -100,10 +103,7 @@ to match NetworkX's supported interpreter versions.
 dependencies, pytest, ruff, and ty. Format the code with
 `uv run --locked ruff format`, then check it with `uv run --locked ruff check`
 and `uv run --locked ty check`; CI runs all three (see
-[Running tests](#running-tests)). Every simulator
-function has typed parameters and a return type. The `out.put(packet)` links
-and a few caller-supplied adapters remain dynamic so components can still be
-composed without a shared class hierarchy. Use `uv run --locked` for tests and
+[Running tests](#running-tests)). Use `uv run --locked` for tests and
 examples to keep the environment aligned with the checked-in lockfile. Use
 `uv lock --upgrade` when refreshing packages, then review the lockfile and
 re-run the checks below.
@@ -177,16 +177,17 @@ A `flow_classes` function maps packets to classes, for scheduling by class rathe
 ### Sharing one buffer among stages
 
 Simple stages can be chained into a more complex one that has a single buffer.
-With `zero_downstream_buffer=True`, a stage keeps each packet on its books until
+With `zero_downstream_buffer=True`, a stage counts each packet as its own until
 a later stage, built with `zero_buffer=True`, has sent it:
 
 ```python
-buffer = Port(env, rate, qlimit=8, zero_downstream_buffer=True)
-server = WFQServer(env, rate, [1, 1], zero_buffer=True)
+buffer = Port(env, 0, qlimit=8, zero_downstream_buffer=True)  # rate 0
+server = WFQServer(env, rate, [1, 3], zero_buffer=True)
 buffer.out, server.out = server, sink
 ```
 
-The buffer's limit then covers both stages. See
+The port has rate 0 because it only holds the buffer; the scheduler does the
+sending. The buffer's limit then covers both stages. See
 [`examples/red_wfq.py`](examples/red_wfq.py) and
 [how to share a buffer](docs/model_notes.md#scheduling-choices), also around the
 schedulers of a switch.
@@ -200,7 +201,7 @@ schedulers of a switch.
 * `RandomDemux`: a demultiplexing element that chooses the output port at random.
 * `Splitter`: sends the original packet out of port 1 and a copy out of port 2.
 * `NWaySplitter`: sends copies of the packet to *n* downstream elements.
-* `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` in [`ns/topos/routing.py`](ns/topos/routing.py): choose paths, one per flow.
+* `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` (with the hash from `fat_tree_flow_hash`) in [`ns/topos/routing.py`](ns/topos/routing.py): choose paths, one per flow.
 * [`rail.ECMP`](docs/model_notes.md#rail-ecmp): the paths of a rail fabric, where data and replies can use different spines.
 * [`Network.spray`](docs/model_notes.md#per-packet-spraying): spreads the packets of one flow across paths.
 
@@ -226,7 +227,7 @@ schedulers of a switch.
 
 ### Monitors and traces
 
-* `PortMonitor`: records the number of packets in a `Port`. The monitoring interval follows a given distribution.
+* `PortMonitor`: records the number of packets and bytes in a `Port`, or in a switch's `egress_ports[i]`. The monitoring interval follows a given distribution.
 * `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
 * [`Recorder`](docs/exact.md#record-a-link-without-days): records each packet's departures and arrivals on links, and writes them as CSV files.
 
@@ -234,7 +235,7 @@ schedulers of a switch.
 
 * `TaggedStore`: a sorted `simpy.Store` based on tags, for queues served in the order of a tag.
 * `Timer`: a restartable one-shot timer, as used for retransmission timeouts.
-* `to_ns`, `seconds` and `serialization_ns` in [`ns/utils/schedule.py`](ns/utils/schedule.py): convert between seconds and the whole nanoseconds that components use.
+* `to_ns` and `seconds` in [`ns/utils/schedule.py`](ns/utils/schedule.py): convert between seconds and whole nanoseconds. `serialization_ns` there gives the time to send a packet of some size at some rate.
 * `Config`: a global singleton instance that reads parameter settings from a YAML configuration file. Use `Config()` to access the instance globally.
 
 ## Current examples (in increasing levels of complexity)
@@ -273,7 +274,7 @@ recorded runs.
 
 ## Emulation mode
 
-Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulation mode* that serves as a proxy between a real-world client (such as a modern web browser) and a real-world server (such as a node.js webserver). All incoming traffic from a real-world client are handled by the `ProxyPacketGenerator`, sent via a simulated network topology, and forwarded by the `ProxySink` to a real-world server. Here is a high-level overview of the design of `ns.py`'s emulation mode:
+Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulation mode* that serves as a proxy between a real-world client (such as a modern web browser) and a real-world server (such as a node.js webserver). All incoming traffic from a real-world client is handled by the `ProxyPacketGenerator`, sent via a simulated network topology, and forwarded by the `ProxySink` to a real-world server. Here is a high-level overview of the design of `ns.py`'s emulation mode:
 
 <p align="center">
   <img src="https://github.com/TL-System/ns.py/blob/main/docs/emulation/emulation_mode.svg" alt="High-level overview of ns.py's emulation mode"/>
@@ -313,7 +314,7 @@ python examples/real_traffic/tcp_echo_client.py localhost 5000
 
 It will send one simple message to port 5000, where the TCP proxy is.
 
-To use an UDP proxy instead, first run the UDP echo server, which listens on port 10000 on `localhost`:
+To use a UDP proxy instead, first run the UDP echo server, which listens on port 10000 on `localhost`:
 
 ```shell
 python examples/real_traffic/udp_echo_server.py 10000
@@ -350,7 +351,7 @@ Now you can run the `ns.py` proxy with the HTTPS server as its destination:
 python examples/real_traffic/proxy.py 5000 localhost 4443 tcp
 ```
 
-Finally, run a `curl` HTTPS client to connect to the HTTP server:
+Finally, run a `curl` HTTPS client to connect to the HTTPS server:
 
 ```shell
 curl -v https://localhost:5000 --insecure
@@ -359,8 +360,8 @@ curl -v https://localhost:5000 --insecure
 ## Writing new network components
 
 Start with the [SimPy tutorial](https://simpy.readthedocs.io/en/latest/simpy_intro/index.html).
-Components that wait for packets or model elapsed time use generator functions
-as SimPy processes. A constructor typically registers its process:
+A good way to write your own component that waits for packets, or that takes
+time, is a SimPy process: a generator function that the constructor registers:
 
 ```python
 self.action = env.process(self.run())
@@ -380,12 +381,16 @@ self.out.put(packet)
 ```
 
 Packet sizes are bytes and link rates are bits/second, so the factor of eight
-converts bytes to bits. Most clocks use seconds. `StackDelayer`
-uses bytes/second instead; check each component's documented units.
+converts bytes to bits. Times are in seconds. The speed of a `StackDelayer` is
+in bytes/second, not bits/second.
+
+Sources, shapers, delayers and monitors work this way. `Port`, `REDPort`,
+`Wire`, `Host` and the schedulers are not processes: to save events, they
+schedule their own events when packets arrive or leave.
 
 Each repeating process path must yield an event. An idle server should wait for
 work; repeatedly yielding zero-time events without eventual time progress can
-still stall a simulation. Schedulers choose the next packet after all arrivals
+still stall a simulation. The built-in schedulers choose the next packet after all arrivals
 of the same instant and serve it without interruption.
 
 Demultiplexers, splitters, sinks, and markers normally act synchronously inside
