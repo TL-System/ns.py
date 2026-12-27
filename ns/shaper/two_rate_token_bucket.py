@@ -28,7 +28,7 @@ from typing import Any
 import simpy
 
 from ns.packet.packet import Packet
-from ns.utils.retained_store import remove_packet
+from ns.utils.retained_store import FORGOTTEN_FLAG, remove_packet
 
 
 class TwoRateTokenBucketShaper:
@@ -287,18 +287,20 @@ class TwoRateTokenBucketShaper:
 
         An earlier element that shares its buffer passes `upstream_update` and
         `upstream_store` along: the call that releases the packet's place there,
-        and the store that holds it. They are remembered only with `zero_buffer`.
-        Without it, this element never releases that place.
+        and the store that holds it. This needs `zero_buffer`. Without it, this
+        element would never release that place, so it raises a `ValueError`.
 
         Returns an event of the internal store. A shaper accepts every packet.
         """
 
-        self.packets_received += 1
-
         # Note how to release the packet's place in the earlier element.
-        if self.zero_buffer and upstream_update is not None and upstream_store is not None:
+        if upstream_update is not None and upstream_store is not None:
+            if not self.zero_buffer:
+                raise ValueError(FORGOTTEN_FLAG)
             self.upstream_stores[packet] = upstream_store
             self.upstream_updates[packet] = upstream_update
+
+        self.packets_received += 1
 
         # Join the line that `run` reads, if it is not `store` itself.
         if self.zero_downstream_buffer:

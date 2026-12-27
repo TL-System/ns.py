@@ -15,6 +15,12 @@ import simpy
 from ns.packet.packet import Packet
 from ns.utils.taggedstore import TaggedStore
 
+# What a scheduler or shaper says if it is given packets of an earlier stage's
+# buffer, but was not told to release them.
+FORGOTTEN_FLAG = (
+    "The stage before this one has zero_downstream_buffer=True, so give this one zero_buffer=True."
+)
+
 
 class RetainedStore:
     """Hold packets during downstream service without scheduling SimPy events.

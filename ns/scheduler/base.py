@@ -87,7 +87,7 @@ from ns.scheduler.credit import Credit, CreditReturn, refuse_loss
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
-from ns.utils.retained_store import RetainedStore, remove_packet
+from ns.utils.retained_store import FORGOTTEN_FLAG, RetainedStore, remove_packet
 from ns.utils.schedule import (
     SERVICE,
     Origin,
@@ -607,12 +607,15 @@ class Scheduler:
         now = to_ns(self.env.now)
         self._retire(now)
 
-        # A hand-wired zero-buffer sender already owns the packet.
+        # Does an earlier stage hold the packet's place? Only `zero_buffer` makes
+        # us release it. Without it the earlier buffer would fill up for good.
         retained = upstream_update is not None and upstream_store is not None
+        if retained and not self.zero_buffer:
+            raise ValueError(FORGOTTEN_FLAG)
 
         # The switch's buffer is checked first, unless an earlier stage holds
         # the packet's place already.
-        resident = None if self.zero_buffer and retained else self.resident
+        resident = None if retained else self.resident
         if resident is not None and not resident.accepts(packet, now):
             refuse_loss(packet)
             return None
@@ -622,7 +625,7 @@ class Scheduler:
         upstream = getattr(packet, "upstream", None)
         accepted = self._admit(packet, class_id, now, upstream)
         self.packets_received += 1
-        if self.zero_buffer and retained:
+        if retained:
             self.retain(packet, upstream_update, upstream_store)
 
         # A dropped packet frees its place in the earlier stage at once.
