@@ -53,7 +53,9 @@ def test_tap_sees_a_full_port_and_a_missing_route_through_demux() -> None:
     assert sink.packets_received[0] == 1
     assert port.packets_dropped == demux.packets_dropped == 1
     assert recorder.arrivals == [
-        (0, 0, "admitted", 3, 2), (1, 0, "dropped", 3, 2), (2, 0, "dropped", 3, 2)
+        (0, 0, "admitted", 3, 2),
+        (1, 0, "dropped", 3, 2),
+        (2, 0, "dropped", 3, 2),
     ]
     assert accepted.processed
 
@@ -92,8 +94,7 @@ def test_tied_departures_sort_by_sender_and_arrivals_keep_run_order(
         b"payload,time_ns,link,source,target\n3,9,6,1,5\n4,9,7,2,5\n"
     )
     assert (tmp_path / "arrivals.csv").read_bytes() == (
-        b"payload,time_ns,disposition,node,link\n"
-        b"4,9,admitted,5,7\n3,9,dropped,5,6\n"
+        b"payload,time_ns,disposition,node,link\n4,9,admitted,5,7\n3,9,dropped,5,6\n"
     )
     assert (tmp_path / "packets.csv").read_bytes() == (
         b"payload,flow,kind,size_bytes,route,hop,ecn_marked\n"
@@ -112,12 +113,8 @@ def test_cutoff_keeps_queued_packets_and_excludes_pending_departures(
     host.out = recorder.departure(PacketSink(env), link=3, source=0, target=1)
     env.run(until=seconds(10))
     recorder.write(tmp_path)
-    assert (tmp_path / "arrivals.csv").read_bytes() == (
-        b"payload,time_ns,disposition,node,link\n"
-    )
-    assert (tmp_path / "departures.csv").read_bytes() == (
-        b"payload,time_ns,link,source,target\n"
-    )
+    assert (tmp_path / "arrivals.csv").read_bytes() == (b"payload,time_ns,disposition,node,link\n")
+    assert (tmp_path / "departures.csv").read_bytes() == (b"payload,time_ns,link,source,target\n")
     assert (tmp_path / "packets.csv").read_bytes() == (
         b"payload,flow,kind,size_bytes,route,hop,ecn_marked\n"
         b"0,0,data,10,3,0,0\n1,0,data,10,3,0,0\n2,0,data,10,3,0,0\n"
@@ -142,10 +139,12 @@ def test_delivery_and_immediate_feedback_preserve_arrival_order(tmp_path: Path) 
     recorder.write(tmp_path)
     assert sink.bytes_received[0] == 40
     assert (tmp_path / "arrivals.csv").read_text().splitlines()[1:] == [
-        "0,0,delivered,2,8", "1,0,feedback,1,9"
+        "0,0,delivered,2,8",
+        "1,0,feedback,1,9",
     ]
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,data,16,8,1,0", "1,0,tcp_ack,40,9,1,1"
+        "0,0,data,16,8,1,0",
+        "1,0,tcp_ack,40,9,1,1",
     ]
 
 
@@ -171,7 +170,8 @@ def test_roce_echo_is_separate_from_the_feedback_packets_own_mark(
         source.put(reply)
     recorder.write(tmp_path)
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,roce_ack,64,1,0,0", "1,0,roce_nack,64,1,0,0",
+        "0,0,roce_ack,64,1,0,0",
+        "1,0,roce_nack,64,1,0,0",
     ]
 
 
@@ -181,7 +181,12 @@ def test_two_distributions_can_share_local_packet_numbers(tmp_path: Path) -> Non
     recorder = Recorder(env)
     for fid in (1, 0):
         source = DistPacketGenerator(
-            env, "src", lambda: 1, lambda: 10, size=20, flow_id=fid,
+            env,
+            "src",
+            lambda: 1,
+            lambda: 10,
+            size=20,
+            flow_id=fid,
         )
         source.out = recorder.source(host.tx, route=[4])
     sink = PacketSink(env)
@@ -192,8 +197,10 @@ def test_two_distributions_can_share_local_packet_numbers(tmp_path: Path) -> Non
     assert [row[0] for row in recorder.departures] == [1, 0, 3, 2]
     assert [row[0] for row in recorder.arrivals] == [1, 0, 3, 2]
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,1,data,10,4,1,0", "1,0,data,10,4,1,0",
-        "2,1,data,10,4,1,0", "3,0,data,10,4,1,0",
+        "0,1,data,10,4,1,0",
+        "1,0,data,10,4,1,0",
+        "2,1,data,10,4,1,0",
+        "3,0,data,10,4,1,0",
     ]
 
 
@@ -205,9 +212,7 @@ def test_shared_id_explains_how_to_number_several_flows() -> None:
         tap.put(Packet(1, 64, 0, flow_id=1))
 
 
-def test_recording_example_in_exact_docs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_recording_example_in_exact_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     doc = Path(__file__).resolve().parents[2] / "docs/exact.md"
     code = doc.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
     monkeypatch.chdir(tmp_path)
@@ -215,13 +220,20 @@ def test_recording_example_in_exact_docs(
 
     trace = tmp_path / "build/trace"
     assert (trace / "departures.csv").read_text().splitlines()[1:] == [
-        "0,200,0,0,1", "1,300,0,0,1", "2,1200,0,0,1", "3,1300,0,0,1",
+        "0,200,0,0,1",
+        "1,300,0,0,1",
+        "2,1200,0,0,1",
+        "3,1300,0,0,1",
     ]
     assert (trace / "arrivals.csv").read_text().splitlines()[1:] == [
-        "0,300,delivered,1,0", "1,400,delivered,1,0",
-        "2,1300,delivered,1,0", "3,1400,delivered,1,0",
+        "0,300,delivered,1,0",
+        "1,400,delivered,1,0",
+        "2,1300,delivered,1,0",
+        "3,1400,delivered,1,0",
     ]
     assert (trace / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,data,100,0,1,0", "1,1,data,100,0,1,0",
-        "2,0,data,100,0,1,0", "3,1,data,100,0,1,0",
+        "0,0,data,100,0,1,0",
+        "1,1,data,100,0,1,0",
+        "2,0,data,100,0,1,0",
+        "3,1,data,100,0,1,0",
     ]

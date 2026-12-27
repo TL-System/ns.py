@@ -19,7 +19,11 @@ class ECNRamp:
     """
 
     def __init__(
-        self, kmin: int, kmax: int, pmax: float | Fraction | str, capacity: int,
+        self,
+        kmin: int,
+        kmax: int,
+        pmax: float | Fraction | str,
+        capacity: int,
         seed: int = 0,
     ) -> None:
         if not 1 <= kmin <= kmax <= capacity:

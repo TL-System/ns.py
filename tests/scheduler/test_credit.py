@@ -22,7 +22,8 @@ def test_no_smaller_packet_bypasses_an_unaffordable_head(kind: str) -> None:
     credit = Credit(initial_credits=3, unit_bytes=100)
     port = (
         FIFOServer(env, 8e9, credit=credit)
-        if kind == "FIFO" else SERVERS[kind](env, 8e9, [1], credit=credit)
+        if kind == "FIFO"
+        else SERVERS[kind](env, 8e9, [1], credit=credit)
     )
     # Model a receiver that returns one unit at a time.
     port.out = sink = PacketSink(env)
@@ -123,7 +124,8 @@ def test_two_links_share_a_receiver_but_return_units_separately() -> None:
 
 
 @pytest.mark.parametrize(
-    "initial,unit,coalesce", [(0, 1, 1), (1, 0, 1), (1, 1, 0), (1, 1, 2)],
+    "initial,unit,coalesce",
+    [(0, 1, 1), (1, 0, 1), (1, 1, 0), (1, 1, 2)],
 )
 def test_invalid_credits(initial: int, unit: int, coalesce: int) -> None:
     with pytest.raises(ValueError, match="credit|unit"):

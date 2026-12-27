@@ -1,4 +1,3 @@
-import pytest
 import simpy
 
 from ns.packet.packet import Packet

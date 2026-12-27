@@ -18,7 +18,10 @@ class Credit:
     """
 
     def __init__(
-        self, initial_credits: int, unit_bytes: int, coalesce_units: int = 1,
+        self,
+        initial_credits: int,
+        unit_bytes: int,
+        coalesce_units: int = 1,
         reverse_delay: float = 0,
     ) -> None:
         for value in (initial_credits, unit_bytes, coalesce_units):
@@ -69,15 +72,14 @@ class CreditReturn:
         units = self.credit.units(size)
         self.waiting -= units
         self.pending += units
-        if self.pending and (
-            self.pending >= self.credit.coalesce_units or self.waiting == 0
-        ):
+        if self.pending and (self.pending >= self.credit.coalesce_units or self.waiting == 0):
             # A return is 64 bytes at the link's bit rate, outside its queue.
-            delay = self.credit.reverse_delay_ns + serialization_ns(
-                64, self.upstream.rate
-            )
+            delay = self.credit.reverse_delay_ns + serialization_ns(64, self.upstream.rate)
             call_at(
-                self.upstream.env, now + delay, self.upstream.refund, self.pending,
+                self.upstream.env,
+                now + delay,
+                self.upstream.refund,
+                self.pending,
                 key=origin.draw(),
             )
             self.pending = 0

@@ -14,7 +14,6 @@ from ns.scheduler.drr import DRRServer
 from ns.scheduler.sp import SPServer
 from ns.scheduler.wfq import WFQServer
 
-
 REFERENCE = Path(__file__).resolve().parents[1] / "reference"
 FIXTURE = json.loads((REFERENCE / "days_schedulers.json").read_text(encoding="utf-8"))
 CASES = {case["name"]: case for case in FIXTURE["cases"]}
@@ -49,9 +48,7 @@ class IdentitySink(PacketSink):
 
 def assert_observations(actual, expected):
     """Check decisions first, then times without unrelated global event order."""
-    assert [packet_id for packet_id, _ in actual] == [
-        record["packet_id"] for record in expected
-    ]
+    assert [packet_id for packet_id, _ in actual] == [record["packet_id"] for record in expected]
     assert [time for _, time in actual] == pytest.approx(
         [record["time_ns"] for record in expected], rel=0, abs=FLOAT_ERROR_NS
     )
@@ -89,9 +86,7 @@ def run_python(case):
         previous_ns = None
         for record, packet in zip(inputs["packets"], packets, strict=True):
             if record["arrival_ns"] != previous_ns:
-                yield env.timeout(
-                    (record["arrival_ns"] - (previous_ns or 0)) / NS_PER_SECOND
-                )
+                yield env.timeout((record["arrival_ns"] - (previous_ns or 0)) / NS_PER_SECOND)
                 previous_ns = record["arrival_ns"]
             server.put(packet)
 
@@ -125,9 +120,7 @@ def test_scheduler_fixture_provenance_and_conservation():
         ("days_schedulers.rs", "helper_source_sha256"),
         ("days_schedulers.Cargo.lock", "helper_lock_sha256"),
     ):
-        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (
-            reference[key]
-        )
+        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (reference[key])
     for case in CASES.values():
         inputs, output = case["input"], case["output"]
         assert inputs["route"] == [0, 1]
@@ -146,10 +139,7 @@ def test_scheduler_fixture_provenance_and_conservation():
         assert sorted(p["packet_id"] for p in output["departures"]) == sorted(
             p["packet_id"] for p in inputs["packets"]
         )
-        admitted = [
-            record for record in output["arrivals"]
-            if record["disposition"] == "admitted"
-        ]
+        admitted = [record for record in output["arrivals"] if record["disposition"] == "admitted"]
         assert [(r["packet_id"], r["time_ns"]) for r in admitted] == [
             (p["packet_id"], p["arrival_ns"]) for p in inputs["packets"]
         ]
@@ -161,14 +151,23 @@ def test_scheduler_fixture_provenance_and_conservation():
         (
             "sp_boundaries_ties_idle",
             [
-                (3, 250), (9, 375), (12, 500), (0, 1500), (15, 1625),
-                (6, 2125), (18, 5125),
+                (3, 250),
+                (9, 375),
+                (12, 500),
+                (0, 1500),
+                (15, 1625),
+                (6, 2125),
+                (18, 5125),
             ],
         ),
         (
             "drr_credit_carry_idle",
             [
-                (3, 1000), (6, 3500), (12, 4000), (0, 8000), (9, 9000),
+                (3, 1000),
+                (6, 3500),
+                (12, 4000),
+                (0, 8000),
+                (9, 9000),
                 (15, 17000),
             ],
         ),
@@ -188,12 +187,10 @@ def test_days_cpu_observations_have_independent_expected_departures(name, expect
         {"packet_id": packet_id, "time_ns": time} for packet_id, time in expected
     ]
     delivered = [
-        record for record in case["output"]["arrivals"]
-        if record["disposition"] == "delivered"
+        record for record in case["output"]["arrivals"] if record["disposition"] == "delivered"
     ]
     assert [(record["packet_id"], record["time_ns"]) for record in delivered] == [
-        (packet_id, time + case["input"]["propagation_ns"])
-        for packet_id, time in expected
+        (packet_id, time + case["input"]["propagation_ns"]) for packet_id, time in expected
     ]
     assert delivered[-1]["time_ns"] == case["input"]["stop_time_ns"]
 
@@ -232,10 +229,7 @@ def test_wfq_fluid_clock_differs_from_older_days_cpu_packet_clock() -> None:
     assert_observations(departures, expected)
     assert_observations(
         deliveries,
-        [
-            {"packet_id": r["packet_id"], "time_ns": r["time_ns"] + 100}
-            for r in expected
-        ],
+        [{"packet_id": r["packet_id"], "time_ns": r["time_ns"] + 100} for r in expected],
     )
     assert [packet_id for packet_id, _ in departures] != [
         r["packet_id"] for r in case["output"]["departures"]

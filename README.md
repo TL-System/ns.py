@@ -36,8 +36,9 @@ to match NetworkX's supported interpreter versions.
    ```
 
 `uv sync --locked` installs `ns.py` in editable mode along with its runtime
-dependencies, pytest, and ty. Check the package, examples, scripts, and tests
-with `uv run --locked ty check`; CI runs the same command. Every simulator
+dependencies, pytest, ruff, and ty. Format the code with
+`uv run --locked ruff format`, then check it with `uv run --locked ruff check`
+and `uv run --locked ty check`; CI runs all three. Every simulator
 function has typed parameters and a return type. The `out.put(packet)` links
 and a few caller-supplied adapters remain dynamic so components can still be
 composed without a shared class hierarchy. Use `uv run --locked` for tests and
@@ -135,6 +136,7 @@ The network components that have already been implemented include:
 * `tcp.py`: this example shows how a two-hop simple network from a sender to a receiver, via a simple packet forwarding switch, can be configured, and how acknowledgment packets can be sent from the receiver back to the sender via the same switch. The sender uses a TCP as its transport protocol, and the congestion control algorithm is configurable (such as TCP Reno or TCP CUBIC). It showcases `TCPPacketGenerator`, `CongestionControl`, `TCPSink`, `Wire`, and `SimplePacketSwitch`.
 
 * [`roce.py`](examples/roce.py) sends eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput when its final ACK returns.
+* [`allreduce.py`](examples/allreduce.py) times a four-rank ring AllReduce over TCP using the [collective runner](docs/model_notes.md#collective-transfers).
 
 * `token_bucket.py`: this example creates a traffic shaper whose bucket size is the same as the packet size, and whose bucket rate is one half the input packet rate. It showcases `DistPacketGenerator`, `PacketSink`, and `TokenBucketShaper`.
 

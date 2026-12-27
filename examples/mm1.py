@@ -23,6 +23,7 @@ from functools import partial
 
 import matplotlib.pyplot as plt
 import simpy
+
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
 from ns.port.monitor import PortMonitor
@@ -48,20 +49,13 @@ port.out = ps
 
 env.run(until=8000)
 
-print("Last 10 waits: " + ", ".join(["{:.3f}".format(x) for x in ps.waits[0][-10:]]))
-print("Last 10 queue sizes: {}".format(pm.sizes[-10:]))
-print(
-    "Last 10 sink arrival times: "
-    + ", ".join(["{:.3f}".format(x) for x in ps.arrivals[0][-10:]])
-)
-print("average wait = {:.3f}".format(sum(ps.waits[0]) / len(ps.waits[0])))
-print(
-    "received: {}, dropped {}, sent {}".format(
-        port.packets_received, port.packets_dropped, pg.packets_sent
-    )
-)
-print("loss rate: {}".format(float(port.packets_dropped) / port.packets_received))
-print("average system occupancy: {:.3f}".format(float(sum(pm.sizes)) / len(pm.sizes)))
+print("Last 10 waits: " + ", ".join([f"{x:.3f}" for x in ps.waits[0][-10:]]))
+print(f"Last 10 queue sizes: {pm.sizes[-10:]}")
+print("Last 10 sink arrival times: " + ", ".join([f"{x:.3f}" for x in ps.arrivals[0][-10:]]))
+print(f"average wait = {sum(ps.waits[0]) / len(ps.waits[0]):.3f}")
+print(f"received: {port.packets_received}, dropped {port.packets_dropped}, sent {pg.packets_sent}")
+print(f"loss rate: {float(port.packets_dropped) / port.packets_received}")
+print(f"average system occupancy: {float(sum(pm.sizes)) / len(pm.sizes):.3f}")
 
 fig, axis = plt.subplots()
 axis.hist(ps.waits[0], bins=100)

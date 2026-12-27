@@ -9,7 +9,6 @@ import simpy
 
 from ns.utils.schedule import SERVICE, ScheduledEvent, to_ns
 
-
 # A replacement arriving at a completion can enter service without waiting.
 AFTER_SERVICE = SERVICE + 1
 
@@ -49,7 +48,10 @@ class ServerMonitor:
     """
 
     def __init__(
-        self, env: simpy.Environment, server: Any, dist: Callable[[], float],
+        self,
+        env: simpy.Environment,
+        server: Any,
+        dist: Callable[[], float],
         pkt_in_service_included: bool = False,
     ) -> None:
         self.server = server
@@ -62,7 +64,7 @@ class ServerMonitor:
 
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, None, None]:
+    def run(self) -> Generator[simpy.Event]:
         """Sample after deliveries and service choices at each instant."""
         while True:
             interval = self.dist()
@@ -74,10 +76,7 @@ class ServerMonitor:
                 )
             yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, AFTER_SERVICE)
 
-            current = (
-                self.server.packet_in_service()
-                if self.pkt_in_service_included else None
-            )
+            current = self.server.packet_in_service() if self.pkt_in_service_included else None
             if current is not None:
                 if hasattr(self.server, "current_class"):
                     service_class = self.server.current_class

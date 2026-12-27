@@ -39,9 +39,5 @@ port.out = ps
 
 env.run(until=20)
 
-print("waits: {}".format(ps.waits[0]))
-print(
-    "received: {}, dropped {}, sent {}".format(
-        ps.packets_received[0], port.packets_dropped, pg.packets_sent
-    )
-)
+print(f"waits: {ps.waits[0]}")
+print(f"received: {ps.packets_received[0]}, dropped {port.packets_dropped}, sent {pg.packets_sent}")

@@ -18,7 +18,9 @@ from ns.scheduler.pfc import PFC
 
 
 def incast(
-    env: simpy.Environment, count: int = 8, size: int = 64_000,
+    env: simpy.Environment,
+    count: int = 8,
+    size: int = 64_000,
 ) -> list[RoCEPacketGenerator]:
     """Connect fast hosts to one slower output and share one reverse link."""
     # Each input pauses at two waiting frames. Fixed-rate senders keep
@@ -35,13 +37,18 @@ def incast(
         flow = Flow(fid, fid, "receiver", size=size)
         sink = RoCESink(env, host=destination, size=size)
         sender = RoCEPacketGenerator(
-            env, flow, host=host, mtu=1000, rto=100e-6, sink=sink,
+            env,
+            flow,
+            host=host,
+            mtu=1000,
+            rto=100e-6,
+            sink=sink,
         )
         senders.append(sender)
     return senders
 
 
-def report(sender: RoCEPacketGenerator) -> Generator[simpy.Event, None, None]:
+def report(sender: RoCEPacketGenerator) -> Generator[simpy.Event]:
     """Measure from the common start at zero through the last returning ACK."""
     yield sender.action
     elapsed = sender.env.now

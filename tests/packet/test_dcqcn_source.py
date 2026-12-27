@@ -51,7 +51,8 @@ def test_default_pacing_fills_an_empty_100_gbit_link() -> None:
     ("interval", "expected"), [(None, [81, 243, 405]), (1e-6, [0, 1000, 2000])]
 )
 def test_pacing_uses_the_maximum_rate_unless_overridden(
-    interval: float | None, expected: list[int],
+    interval: float | None,
+    expected: list[int],
 ) -> None:
     env = simpy.Environment()
     host = Host(env, 200e9)
@@ -59,7 +60,11 @@ def test_pacing_uses_the_maximum_rate_unless_overridden(
     # 8008 bits take 80.08 ns at the maximum rate, rounded up to 81 ns.
     # Two such ticks at the initial rate buy one packet.
     source = DCQCNSource(
-        env, Flow(0, 0, 1, size=3003), cc, host=host, mtu=1001,
+        env,
+        Flow(0, 0, 1, size=3003),
+        cc,
+        host=host,
+        mtu=1001,
         pacing_interval=interval,
     )
     source.out = sink = PacketSink(env)
@@ -74,7 +79,13 @@ def test_fractional_credit_is_carried_and_each_tick_sends_at_most_one_packet() -
     sink = DCQCNSink(env, host=b)
     flow = Flow(0, "a", "b", size=225, start_time=seconds(10))
     source = DCQCNSource(
-        env, flow, DCQCN(3e9), host=a, mtu=100, pacing_interval=seconds(100), sink=sink,
+        env,
+        flow,
+        DCQCN(3e9),
+        host=a,
+        mtu=100,
+        pacing_interval=seconds(100),
+        sink=sink,
     )
     # 37.5 bytes per tick, including the first. The last 25 bytes fit in
     # the remainder of tick six but must wait for tick seven.
@@ -96,10 +107,16 @@ def test_cnp_interval_is_per_flow_inclusive_and_counts_only_marked_arrivals() ->
     receiver = DCQCNSink(env, host=host, cnp_interval=seconds(100))
     replies: list[Packet] = []
     host.out = Tap(replies.append)
-    for uid, (time, fid, ce) in enumerate([
-        (0, 1, False), (1, 1, True), (1, 2, True),
-        (100, 1, True), (101, 1, True), (201, 1, False),
-    ]):
+    for uid, (time, fid, ce) in enumerate(
+        [
+            (0, 1, False),
+            (1, 1, True),
+            (1, 2, True),
+            (100, 1, True),
+            (101, 1, True),
+            (201, 1, False),
+        ]
+    ):
         packet = Packet(seconds(time), 100, uid, src="a", dst="b", flow_id=fid)
         packet.ce = ce
         call_at(env, time, receiver.put, packet)
@@ -107,7 +124,9 @@ def test_cnp_interval_is_per_flow_inclusive_and_counts_only_marked_arrivals() ->
     assert receiver.bytes_received == {1: 500, 2: 100}
     assert receiver.cnps_sent == 3
     assert [(to_ns(p.time), p.flow_id, p.packet_id, p.uid) for p in replies] == [
-        (1, 1, 1, 0), (1, 2, 2, 1), (101, 1, 4, 2),
+        (1, 1, 1, 0),
+        (1, 2, 2, 1),
+        (101, 1, 4, 2),
     ]
     for p in replies:
         assert (p.kind, p.size, p.src, p.dst) == ("dcqcn_cnp", 64, "b", "a")
@@ -119,11 +138,18 @@ def test_cnp_before_a_tied_tick_and_after_the_final_packet() -> None:
     host = Host(env, 8e9)
     host.out = sink = PacketSink(env)
     cc = DCQCN(
-        8e9, g=1, alpha_resume_interval_ns=100, rate_decrease_interval_ns=99,
+        8e9,
+        g=1,
+        alpha_resume_interval_ns=100,
+        rate_decrease_interval_ns=99,
         rp_timer_ns=200,
     )
     source = DCQCNSource(
-        env, Flow(0, "a", "b", size=300), cc, host=host, mtu=100,
+        env,
+        Flow(0, "a", "b", size=300),
+        cc,
+        host=host,
+        mtu=100,
         pacing_interval=seconds(100),
     )
     for when in (100, 200, 900):
@@ -143,8 +169,12 @@ def test_stopped_source_reserves_only_tokens_with_a_tick_and_freezes() -> None:
     host.out = sink = PacketSink(env)
     cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=49)
     source = DCQCNSource(
-        env, Flow(0, 0, 1, size=300, finish_time=seconds(201)), cc,
-        host=host, mtu=100, pacing_interval=seconds(100),
+        env,
+        Flow(0, 0, 1, size=300, finish_time=seconds(201)),
+        cc,
+        host=host,
+        mtu=100,
+        pacing_interval=seconds(100),
     )
     for when in (150, 250):
         cnp = Packet(seconds(when), 64, 0)
@@ -166,14 +196,21 @@ def test_empty_ticks_on_a_shared_host_preserve_token_order() -> None:
     host.out = Tap(packets.append)
     for fid, interval in enumerate((100, 300)):
         DCQCNSource(
-            env, Flow(fid, 0, 1, size=400), DCQCN(4e9), host=host, mtu=200,
+            env,
+            Flow(fid, 0, 1, size=400),
+            DCQCN(4e9),
+            host=host,
+            mtu=200,
             pacing_interval=seconds(interval),
         )
     env.run()
     # Both queues earn their first packet at 300 ns. Flow 1 set that
     # tick first and reserves its next ID first, but flow 0 leaves first.
     assert [(to_ns(p.time), p.flow_id, p.uid) for p in packets] == [
-        (300, 0, 0), (300, 1, 1), (600, 1, 2), (700, 0, 3),
+        (300, 0, 0),
+        (300, 1, 1),
+        (600, 1, 2),
+        (700, 0, 3),
     ]
     assert all(p.ect and p.kind == "data" for p in packets)
 
@@ -195,7 +232,7 @@ def incast_send_times(monitored: bool) -> list[list[float]]:
 
     samples: list[int] = []
 
-    def monitor() -> Generator[simpy.Event, None, None]:
+    def monitor() -> Generator[simpy.Event]:
         """Read each active sender's rate every 10 µs."""
         while any(not s.action.triggered for s in sources):
             yield env.timeout(10e-6)

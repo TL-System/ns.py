@@ -5,12 +5,14 @@ The `ns/` package contains the simulator core, grouped by concern (`flow`, `pack
 
 ## Build, Test, and Development Commands
 Develop on Python 3.15 (see `.python-version`). Keep Python 3.14 support,
-excluding 3.14.1 to match NetworkX's requirements. CI runs the four checks
-below in parallel on both versions.
+excluding 3.14.1 to match NetworkX's requirements. CI runs the checks
+below on both versions.
 Use `uv sync --locked` to create or update `.venv` and install the project in
-editable mode, including pytest and ty. To refresh dependencies, run
+editable mode, including pytest, ruff and ty. To refresh dependencies, run
 `uv lock --upgrade` followed by `uv sync --locked` and review the lockfile diff.
 
+- `uv run --locked ruff format` formats the code. CI fails if a file is not formatted.
+- `uv run --locked ruff check` lints the code. Add `--fix` to apply the safe fixes.
 - `uv run --locked ty check` checks the package, scripts, examples and tests.
 - `uv run --locked pytest -q` runs regressions. Add new suites under
   `tests/<module>/test_<feature>.py`.
@@ -24,7 +26,7 @@ or `examples/fattree.py`. Real-socket examples require an explicit local setup
 and are outside the CI list.
 
 ## Coding Style & Naming Conventions
-Stay within PEP 8: four-space indentation, ~88-character lines, `snake_case` functions, and `PascalCase` classes (see `ns/flow/cubic.py`). Place new schedulers under `ns/scheduler`, new traffic sources under `ns/packet`, and keep modules single-purpose. Annotate simulator function parameters and returns; reserve `Any` for dynamic composition boundaries such as `out` links and caller-supplied adapters. Each SimPy process should include a short docstring explaining timing assumptions. When editing rate/size math, include a concise comment explaining byte/bit conversions because downstream components rely on those invariants.
+Let `ruff format` lay out the code (100-character lines). People read this code to learn, so separate the logical steps of a method with blank lines and explain in comments why a step is there. Use `snake_case` functions, and `PascalCase` classes (see `ns/flow/cubic.py`). Place new schedulers under `ns/scheduler`, new traffic sources under `ns/packet`, and keep modules single-purpose. Annotate simulator function parameters and returns; reserve `Any` for dynamic composition boundaries such as `out` links and caller-supplied adapters. Each SimPy process should include a short docstring explaining timing assumptions. When editing rate/size math, include a concise comment explaining byte/bit conversions because downstream components rely on those invariants.
 
 ## Testing Guidelines
 Pytest is the canonical harness; mark stochastic or long-running cases with `@pytest.mark.slow` to keep `uv run pytest -q` fast. Cover control-flow inside SimPy processes by asserting queue order, delay counters, or monitor telemetry, and ensure every new branch yields at least once. Complement unit tests with manual example runs and capture the CLI parameters you used so reviewers can replay them quickly.

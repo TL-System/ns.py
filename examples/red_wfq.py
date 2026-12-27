@@ -11,8 +11,8 @@ import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
-from ns.port.red_port import REDPort
 from ns.port.port import Port
+from ns.port.red_port import REDPort
 from ns.scheduler.wfq import WFQServer
 from ns.utils.splitter import Splitter
 
@@ -61,12 +61,8 @@ red_buffer_2 = REDPort(
 
 tail_drop_buffer_1 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
 tail_drop_buffer_2 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
-wfq_server_1 = WFQServer(
-    env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True
-)
-wfq_server_2 = WFQServer(
-    env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True
-)
+wfq_server_1 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
+wfq_server_2 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
 splitter_1 = Splitter()
 splitter_2 = Splitter()
 
@@ -93,7 +89,7 @@ print(f"Flow 1: {tail_drop_buffer_2.packets_dropped}")
 
 print("Statistics for packets passing through tail drop upstream buffers: ")
 
-for flow_id in tail_drop_sink.waits.keys():
+for flow_id in tail_drop_sink.waits:
     print(f"Packet delays in flow {flow_id}: {tail_drop_sink.waits[flow_id]}")
     print(
         f"The number of packets received in flow {flow_id}: {tail_drop_sink.packets_received[flow_id]}"
@@ -110,14 +106,8 @@ print(f"Flow 0: {red_buffer_1.packets_dropped}")
 print(f"Flow 1: {red_buffer_2.packets_dropped}")
 
 print("Statistics for packets passing through RED upstream buffers: ")
-for flow_id in red_sink.waits.keys():
+for flow_id in red_sink.waits:
     print(f"Packet delays in flow {flow_id}: {red_sink.waits[flow_id]}")
-    print(
-        f"The number of packets received in flow {flow_id}: {red_sink.packets_received[flow_id]}"
-    )
-    print(
-        f"The number of bytes received in flow {flow_id}: {red_sink.bytes_received[flow_id]}"
-    )
-    print(
-        f"The absolute packet arrival times in flow {flow_id}: {red_sink.arrivals[flow_id]}"
-    )
+    print(f"The number of packets received in flow {flow_id}: {red_sink.packets_received[flow_id]}")
+    print(f"The number of bytes received in flow {flow_id}: {red_sink.bytes_received[flow_id]}")
+    print(f"The absolute packet arrival times in flow {flow_id}: {red_sink.arrivals[flow_id]}")

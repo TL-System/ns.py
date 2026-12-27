@@ -16,7 +16,11 @@ from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.utils.schedule import (
-    NS_PER_SECOND, TIMER, ScheduledEvent, serialization_ns, to_ns,
+    NS_PER_SECOND,
+    TIMER,
+    ScheduledEvent,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -28,8 +32,13 @@ class DCQCNSink(PacketSink):
     """
 
     def __init__(
-        self, env: simpy.Environment, *, host: Host, cnp_interval: float = 0,
-        rec_arrivals: bool = True, rec_waits: bool = True,
+        self,
+        env: simpy.Environment,
+        *,
+        host: Host,
+        cnp_interval: float = 0,
+        rec_arrivals: bool = True,
+        rec_waits: bool = True,
     ) -> None:
         if cnp_interval < 0:
             raise ValueError("cnp_interval must be nonnegative.")
@@ -49,8 +58,12 @@ class DCQCNSink(PacketSink):
             self._next_cnp_ns[fid] = now + self.cnp_interval_ns
             trigger = packet.packet_id if packet.uid is None else packet.uid
             cnp = Packet(
-                self.env.now, 64, trigger,
-                src=packet.dst, dst=packet.src, flow_id=fid,
+                self.env.now,
+                64,
+                trigger,
+                src=packet.dst,
+                dst=packet.src,
+                flow_id=fid,
             )
             cnp.kind = "dcqcn_cnp"
             self.cnps_sent += 1
@@ -74,8 +87,15 @@ class DCQCNSource:
     """
 
     def __init__(
-        self, env: simpy.Environment, flow: Flow, cc: DCQCN, *, host: Host, mtu: int,
-        pacing_interval: float | None = None, sink: DCQCNSink | None = None,
+        self,
+        env: simpy.Environment,
+        flow: Flow,
+        cc: DCQCN,
+        *,
+        host: Host,
+        mtu: int,
+        pacing_interval: float | None = None,
+        sink: DCQCNSink | None = None,
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("DCQCN needs a positive integer flow size in bytes.")
@@ -111,7 +131,7 @@ class DCQCNSource:
             self._finish_ns is None or self._next_ns < self._finish_ns
         )
 
-    def run(self) -> Generator[ScheduledEvent, None, None]:
+    def run(self) -> Generator[ScheduledEvent]:
         """Spend credit after same-time CNPs and before the host chooses a frame."""
         cc = self.congestion_control
         while self._pending():
@@ -129,8 +149,12 @@ class DCQCNSource:
             if self._credit >= cost:
                 self._credit -= cost
                 packet = Packet(
-                    self.env.now, size, self._uid, src=self.flow.src,
-                    dst=self.flow.dst, flow_id=self.flow.fid,
+                    self.env.now,
+                    size,
+                    self._uid,
+                    src=self.flow.src,
+                    dst=self.flow.dst,
+                    flow_id=self.flow.fid,
                 )
                 packet.uid = self._uid
                 packet.ect = True

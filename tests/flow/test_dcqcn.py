@@ -28,7 +28,10 @@ def test_whole_rates_in_scientific_notation_match_integer_rates() -> None:
             cc.on_feedback(t)
         cc.advance(4001)
         assert (cc.alpha_q63, cc.rate, cc.target_rate, cc.stage) == (
-            ONE, 5_000_000_000, 10**10, 0,
+            ONE,
+            5_000_000_000,
+            10**10,
+            0,
         )
         assert isinstance(cc.rate, int) and isinstance(cc.target_rate, int)
 
@@ -47,8 +50,11 @@ def test_first_feedback_starts_decay_and_delays_the_first_cut() -> None:
 
 def test_feedback_precedes_alpha_then_increase_then_decrease() -> None:
     cc = DCQCN(
-        max_rate=8 * GBPS, g=0.5, alpha_resume_interval_ns=1,
-        rate_decrease_interval_ns=3, rp_timer_ns=3,
+        max_rate=8 * GBPS,
+        g=0.5,
+        alpha_resume_interval_ns=1,
+        rate_decrease_interval_ns=3,
+        rp_timer_ns=3,
     )
     cc.on_feedback(0)
     cc.advance(4)
@@ -77,8 +83,12 @@ def test_last_ack_can_stop_before_a_tied_cut() -> None:
 
 def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
     cc = DCQCN(
-        max_rate=10 * GBPS, rate=6 * GBPS, g=1, fast_recovery_times=0,
-        alpha_resume_interval_ns=5000, rate_decrease_interval_ns=4999,
+        max_rate=10 * GBPS,
+        rate=6 * GBPS,
+        g=1,
+        fast_recovery_times=0,
+        alpha_resume_interval_ns=5000,
+        rate_decrease_interval_ns=4999,
     )
     cc.on_feedback(0)
     cc.on_feedback(0)
@@ -90,7 +100,11 @@ def test_second_immediate_mark_and_no_fast_recovery_steps() -> None:
 
 def test_fast_recovery_additive_and_hyper_increase_reach_steady_rate() -> None:
     cc = DCQCN(
-        max_rate=10 * GBPS, rate=6 * GBPS, g=0, ai_rate=GBPS, hai_rate=2 * GBPS,
+        max_rate=10 * GBPS,
+        rate=6 * GBPS,
+        g=0,
+        ai_rate=GBPS,
+        hai_rate=2 * GBPS,
         rp_timer_ns=10_000,
     )
     cc.on_feedback(0)
@@ -112,10 +126,14 @@ def test_fast_recovery_additive_and_hyper_increase_reach_steady_rate() -> None:
 
 @pytest.mark.parametrize("clamp, target", [(False, 8 * GBPS), (True, 4 * GBPS)])
 def test_repeated_cuts_restart_increase_and_respect_the_floor(
-    clamp: bool, target: int,
+    clamp: bool,
+    target: int,
 ) -> None:
     cc = DCQCN(
-        max_rate=8 * GBPS, min_rate=3 * GBPS, g=0, rp_timer_ns=20000,
+        max_rate=8 * GBPS,
+        min_rate=3 * GBPS,
+        g=0,
+        rp_timer_ns=20000,
         clamp_target_rate=clamp,
     )
     cc.on_feedback(0)
@@ -143,9 +161,15 @@ def test_more_feedback_in_one_decrease_period_never_raises_rate() -> None:
 def test_days_trace_keeps_lazy_alpha_and_rounds_each_half_separately() -> None:
     # Days fa99eb3, DcqcnController with a decimal gain and odd rates.
     cc = DCQCN(
-        10_000_000_001, rate=6_000_000_003, min_rate=100_000_001,
-        ai_rate=50_000_001, hai_rate=100_000_003, g=0.1,
-        alpha_resume_interval_ns=3, rate_decrease_interval_ns=5, rp_timer_ns=5,
+        10_000_000_001,
+        rate=6_000_000_003,
+        min_rate=100_000_001,
+        ai_rate=50_000_001,
+        hai_rate=100_000_003,
+        g=0.1,
+        alpha_resume_interval_ns=3,
+        rate_decrease_interval_ns=5,
+        rp_timer_ns=5,
     )
     assert cc.g_q63 == 922337203685477581
     cc.on_feedback(2)
@@ -168,7 +192,10 @@ def test_days_trace_keeps_lazy_alpha_and_rounds_each_half_separately() -> None:
 
 
 def _reference(
-    marks: list[int], samples: list[int], periods: tuple[int, int, int], clamp: bool,
+    marks: list[int],
+    samples: list[int],
+    periods: tuple[int, int, int],
+    clamp: bool,
 ) -> dict[int, tuple[int, int, int, int]]:
     """Schedule each timer separately, with exact integer nanosecond ties."""
     feedback, update, increase, decrease, sample = range(5)
@@ -218,7 +245,8 @@ def _reference(
 @pytest.mark.parametrize("periods", [(2, 7, 11), (4, 7, 7), (13, 5, 17)])
 @pytest.mark.parametrize("clamp", [False, True])
 def test_lazy_updates_match_scheduled_timers_on_seeded_feedback(
-    periods: tuple[int, int, int], clamp: bool,
+    periods: tuple[int, int, int],
+    clamp: bool,
 ) -> None:
     rng = Random(8257)
     marks = sorted(rng.randrange(3000) for _ in range(150))
@@ -227,8 +255,12 @@ def test_lazy_updates_match_scheduled_timers_on_seeded_feedback(
     expected = _reference(marks, samples, periods, clamp)
     a, d, r = periods
     cc = DCQCN(
-        max_rate=10 * GBPS, rate=6 * GBPS, g=1 / 8, clamp_target_rate=clamp,
-        alpha_resume_interval_ns=a, rate_decrease_interval_ns=d,
+        max_rate=10 * GBPS,
+        rate=6 * GBPS,
+        g=1 / 8,
+        clamp_target_rate=clamp,
+        alpha_resume_interval_ns=a,
+        rate_decrease_interval_ns=d,
         rp_timer_ns=r,
     )
     for t, state in expected.items():
@@ -243,8 +275,14 @@ def test_days_scalar_dcqcn_feedback_ticks_and_freeze() -> None:
     path = Path(__file__).parents[1] / "reference/days/dcqcn.json"
     rows = json.loads(path.read_text())["observed"]["dcqcn"]
     cc = DCQCN(
-        8 * GBPS, min_rate=GBPS, g=0.25, ai_rate=125_000_000, hai_rate=500_000_000,
-        alpha_resume_interval_ns=2000, rate_decrease_interval_ns=2000, rp_timer_ns=2000,
+        8 * GBPS,
+        min_rate=GBPS,
+        g=0.25,
+        ai_rate=125_000_000,
+        hai_rate=500_000_000,
+        alpha_resume_interval_ns=2000,
+        rate_decrease_interval_ns=2000,
+        rp_timer_ns=2000,
     )
     for row in rows:
         if row["kind"] == "feedback":
@@ -254,7 +292,9 @@ def test_days_scalar_dcqcn_feedback_ticks_and_freeze() -> None:
         else:
             counts = cc.materialize(row["bound_ns"])
         assert counts == (
-            row["alpha_ticks"], row["increase_fires"], row["decrease_cuts"],
+            row["alpha_ticks"],
+            row["increase_fires"],
+            row["decrease_cuts"],
         )
         assert cc.alpha_q63 == row["after_alpha_q63"]
         assert cc.rate == row["after_current_rate_bps"]

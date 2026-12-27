@@ -118,15 +118,14 @@ def test_positive_lightweight_class_receives_service_amid_heavy_backlog():
 
     # The heavy class's eighth packet ties the light class's first tag at 1;
     # the heavy packet arrived first, so the light packet is served ninth.
-    assert_departures(
-        sink, list(range(8)) + [16] + list(range(8, 16)), list(range(1, 18))
-    )
+    assert_departures(sink, list(range(8)) + [16] + list(range(8, 16)), list(range(1, 18)))
 
 
 @pytest.mark.parametrize("zero_downstream_buffer", [False, True])
 def test_queue_accessors_exclude_packet_in_service(zero_downstream_buffer):
     env, server, sink = make_server(
-        {"one": 1}, flow_classes=lambda p: "one",
+        {"one": 1},
+        flow_classes=lambda p: "one",
         zero_downstream_buffer=zero_downstream_buffer,
     )
     first = packet(0, 7, 2)

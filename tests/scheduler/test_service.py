@@ -17,7 +17,6 @@ from ns.switch.fair import FairPacketSwitch
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import SERVICE, TIMER, Origin, call_at, seconds, to_ns
 
-
 SERVERS = [SPServer, DRRServer, WRRServer, VirtualClockServer, WFQServer]
 type ServerType = type[SPServer | DRRServer | WRRServer | VirtualClockServer | WFQServer]
 
@@ -58,7 +57,7 @@ def test_waiting_limit_and_yielding_a_shared_admission_event(kind: ServerType) -
     server = kind(env, 8_000_000_000, [1], waiting_limit=1)
     server.out = sink = Recorder(env)
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Fill the one waiting slot, then reuse it during serialization."""
         admitted = server.put(Packet(0, 10, 0))
         assert admitted is not None and admitted.processed
@@ -106,14 +105,19 @@ def test_remapping_a_flow_affects_only_later_arrivals(kind: ServerType) -> None:
     env = simpy.Environment()
     mapping = {7: "first"}
     server = kind(
-        env, 800, {"first": 1, "next": 1},
-        flow_classes=lambda p: mapping[p.flow_id], zero_downstream_buffer=True,
+        env,
+        800,
+        {"first": 1, "next": 1},
+        flow_classes=lambda p: mapping[p.flow_id],
+        zero_downstream_buffer=True,
     )
     sent: list[int] = []
 
     class Consumer:
         def put(
-            self, packet: Packet, upstream_store: RetainedStore,
+            self,
+            packet: Packet,
+            upstream_store: RetainedStore,
             upstream_update: Callable[[Packet], None],
         ) -> None:
             assert remove_packet(upstream_store, packet) is packet
@@ -171,10 +175,7 @@ def test_service_follows_arrivals_and_timers_even_at_completion() -> None:
 def test_choices_at_the_same_instant_follow_origin_order() -> None:
     env = simpy.Environment()
     sink = Recorder(env)
-    servers = {
-        node: SPServer(env, 8_000_000_000, [1], origin=Origin(node))
-        for node in (2, 1)
-    }
+    servers = {node: SPServer(env, 8_000_000_000, [1], origin=Origin(node)) for node in (2, 1)}
     for node, server in servers.items():
         server.out = sink
         server.put(Packet(0, 1, node))
@@ -213,10 +214,7 @@ def test_fractional_bytes_round_each_transmission_up(kind: ServerType) -> None:
 
 def test_drr_switch_uses_two_events_per_hop_including_its_buffer() -> None:
     env = simpy.Environment()
-    switches = [
-        FairPacketSwitch(env, 2, 8_000_000_000, 8, [1, 2], "DRR")
-        for _ in range(3)
-    ]
+    switches = [FairPacketSwitch(env, 2, 8_000_000_000, 8, [1, 2], "DRR") for _ in range(3)]
     sink = Recorder(env)
     for switch in switches:
         switch.demux.fib = {0: 1, 1: 1}

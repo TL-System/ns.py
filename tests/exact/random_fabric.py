@@ -45,10 +45,7 @@ edge_attributes = [{settings}]
     elif discipline != "FIFO":
         switch += f"weights = {[rng.randint(1, 5) for _ in range(classes)]}\n"
 
-    sizes = [
-        rng.choice([64, 512, 1000, 1500, 2048, rng.randint(100, 2400)])
-        for _ in range(leaves)
-    ]
+    sizes = [rng.choice([64, 512, 1000, 1500, 2048, rng.randint(100, 2400)]) for _ in range(leaves)]
     if mechanism == "ecn" or rng.randrange(3) == 0:
         low = rng.randint(1, max(sizes))
         high = rng.choice([low, low + max(sizes), low + rng.randint(10, 5000)])
@@ -59,10 +56,7 @@ edge_attributes = [{settings}]
         if rng.randrange(4) == 0:
             rates = {rate, *(gbps * 10**9 for _, _, gbps in cables)}
             step = f"kmin_bytes = {low}, kmax_bytes = {low}, pmax = 1"
-            rows = [
-                f"{{ rate_bps = {r}, {ramp if r >= rate else step} }}"
-                for r in sorted(rates)
-            ]
+            rows = [f"{{ rate_bps = {r}, {ramp if r >= rate else step} }}" for r in sorted(rates)]
             switch += f"ecn_by_rate = [{', '.join(rows)}]\n"
         else:
             switch += f"ecn = {{ {ramp} }}\n"
@@ -92,8 +86,12 @@ coalesce_units = {rng.randint(1, initial)}
 """
 
     topology = network(
-        f"edges = {edges}\nhosts = {hosts}", switch=switch, link=link,
-        discipline=discipline, port_rate=rate, seed=seed,
+        f"edges = {edges}\nhosts = {hosts}",
+        switch=switch,
+        link=link,
+        discipline=discipline,
+        port_rate=rate,
+        seed=seed,
         capacity=rng.randint(1, 5) if mechanism == "ecn" else 0,
     ).replace("duration = 0.0001", "duration = 0.01")
 

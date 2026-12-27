@@ -1,5 +1,6 @@
 """Per-packet path choices use a zero-based send ordinal."""
 
+import itertools
 import random
 from collections import Counter
 
@@ -37,7 +38,7 @@ def test_round_robin_wraps_in_path_order() -> None:
 def test_random_spraying_draws_with_replacement() -> None:
     paths = all_shortest_paths(fattree.build(4), 20, 35)
     sent = [tuple(spray(paths, 3, n, "random", seed=5)) for n in range(8192)]
-    assert any(a == b for a, b in zip(sent, sent[1:]))
+    assert any(a == b for a, b in itertools.pairwise(sent))
     counts = Counter(sent)
     for path in paths:
         assert counts[tuple(path)] == pytest.approx(2048, rel=0.1)
@@ -55,10 +56,7 @@ def test_permutation_uses_every_path_once_each_round(paths: list[list[int]]) -> 
     size = len(paths)
     rounds = []
     for start in range(0, 8 * size, size):
-        order = [
-            spray(paths, 3, n, "permute", seed=12)
-            for n in range(start, start + size)
-        ]
+        order = [spray(paths, 3, n, "permute", seed=12) for n in range(start, start + size)]
         assert sorted(order) == paths
         rounds.append(order)
     assert any(order != rounds[0] for order in rounds[1:])
@@ -119,9 +117,7 @@ def test_days_spray_flow_keys() -> None:
         ),
     ],
 )
-def test_days_non_power_of_two_spraying(
-    mode: str, cores: list[int], spines: list[int]
-) -> None:
+def test_days_non_power_of_two_spraying(mode: str, cores: list[int], spines: list[int]) -> None:
     # Days tests/spray_witness.rs k6_toml and rail_toml run in both modes.
     paths = all_shortest_paths(fattree.build(6), 45, 54)
     for n, core in enumerate(cores):

@@ -21,9 +21,7 @@ def delay_dist():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "listen_port", help="The port this process will listen on.", type=int
-    )
+    parser.add_argument("listen_port", help="The port this process will listen on.", type=int)
     parser.add_argument("server_host", help="The remote host to connect to.")
     parser.add_argument("server_port", help="The remote port to connect to.", type=int)
     parser.add_argument("protocol", help="'tcp' or 'udp'", type=str)

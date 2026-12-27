@@ -21,9 +21,7 @@ class Sink:
 
 
 def port(env, **kwargs):
-    settings: dict[str, Any] = dict(
-        max_threshold=100, min_threshold=50, max_probability=0.5
-    )
+    settings: dict[str, Any] = {"max_threshold": 100, "min_threshold": 50, "max_probability": 0.5}
     settings.update(kwargs)
     result = REDPort(env, settings.pop("rate", 800), **settings)
     result.out = Sink(env)
@@ -46,7 +44,8 @@ def test_unlimited_capacity_and_prearrival_ewma():
 
 @pytest.mark.parametrize("limit_bytes,qlimit", [(False, 1), (True, 100)])
 def test_capacity_counts_service_and_simultaneous_arrivals(
-    limit_bytes: bool, qlimit: int,
+    limit_bytes: bool,
+    qlimit: int,
 ) -> None:
     env = simpy.Environment()
     red = port(env, qlimit=qlimit, limit_bytes=limit_bytes, element_id="red")
@@ -74,9 +73,7 @@ def test_explicit_draws_and_forced_max_threshold(monkeypatch: pytest.MonkeyPatch
     for item in packets:
         red.put(item)
     env.run()
-    assert [item for _, item in red.out.items] == [
-        packets[0], packets[1], packets[3]
-    ]
+    assert [item for _, item in red.out.items] == [packets[0], packets[1], packets[3]]
     assert red.packets_dropped == 4
     assert red.packets_received - red.packets_dropped - red.packet_count == 3
     assert red.byte_size == 0
@@ -84,8 +81,7 @@ def test_explicit_draws_and_forced_max_threshold(monkeypatch: pytest.MonkeyPatch
 
 def test_minimum_and_zero_probability_do_not_drop_a_zero_draw(monkeypatch):
     env = simpy.Environment()
-    red = port(env, min_threshold=0, max_threshold=3, max_probability=0,
-               weight_factor=0)
+    red = port(env, min_threshold=0, max_threshold=3, max_probability=0, weight_factor=0)
     monkeypatch.setattr("ns.port.red_port.random.uniform", lambda *_: 0)
     for i in range(4):
         red.put(Packet(0, 100, i))
@@ -108,13 +104,18 @@ def test_idle_average_decays_on_arrival_not_wall_clock():
 
 @pytest.mark.parametrize("limit_bytes", [False, True])
 def test_average_and_draw_include_a_departure_at_this_instant(
-    monkeypatch: pytest.MonkeyPatch, limit_bytes: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    limit_bytes: bool,
 ) -> None:
     env = simpy.Environment()
     sample = 100 if limit_bytes else 1
     red = port(
-        env, rate=8e9, min_threshold=0, max_threshold=2 * sample,
-        limit_bytes=limit_bytes, weight_factor=0,
+        env,
+        rate=8e9,
+        min_threshold=0,
+        max_threshold=2 * sample,
+        limit_bytes=limit_bytes,
+        weight_factor=0,
     )
     draws = iter([0.24])
     monkeypatch.setattr("ns.port.red_port.random.uniform", lambda *_: next(draws))
@@ -135,7 +136,11 @@ def test_waiting_limit_updates_average_without_a_draw(
 ) -> None:
     env = simpy.Environment()
     red = port(
-        env, waiting_limit=1, min_threshold=0, weight_factor=0, origin=Origin(0),
+        env,
+        waiting_limit=1,
+        min_threshold=0,
+        weight_factor=0,
+        origin=Origin(0),
     )
     monkeypatch.setattr("ns.port.red_port.random.uniform", lambda *_: pytest.fail())
     assert red.put(Packet(0, 100, 0)) is not None
@@ -181,7 +186,7 @@ def test_retained_capacity_and_red_release_through_priority_scheduler() -> None:
     scheduler.out = sink
     first, low, high = [Packet(0, 100, i, flow_id=int(i == 2)) for i in range(3)]
     red.put(first)
-    env.run(until=.01)  # Establish nonpreemptive service before later arrivals.
+    env.run(until=0.01)  # Establish nonpreemptive service before later arrivals.
     for item in [low, high]:
         red.put(item)
     env.run(until=0.1)
@@ -194,12 +199,20 @@ def test_retained_capacity_and_red_release_through_priority_scheduler() -> None:
     assert red.packets_received - red.packets_dropped - red.packet_count == 3
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"min_threshold": -1}, {"max_threshold": 50},
-    {"max_probability": -0.1}, {"max_probability": 1.1},
-    {"weight_factor": -1}, {"weight_factor": float("nan")},
-    {"max_threshold": float("inf")}, {"qlimit": -1}, {"rate": -1},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"min_threshold": -1},
+        {"max_threshold": 50},
+        {"max_probability": -0.1},
+        {"max_probability": 1.1},
+        {"weight_factor": -1},
+        {"weight_factor": float("nan")},
+        {"max_threshold": float("inf")},
+        {"qlimit": -1},
+        {"rate": -1},
+    ],
+)
 def test_invalid_red_settings(kwargs):
     with pytest.raises(ValueError):
         port(simpy.Environment(), **kwargs)

@@ -1,17 +1,17 @@
 """Run the finite examples headlessly."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from time import perf_counter
-
 
 EXAMPLES = (
     "basic.py",
     "parallel_sweep.py",
     "tcp.py",
     "roce.py",
+    "allreduce.py",
     "fattree.py",
     "composed_network.py",
 )

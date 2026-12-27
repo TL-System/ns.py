@@ -27,7 +27,9 @@ class Sink:
         self.received: list[tuple[int, int]] = []
 
     def put(
-        self, packet: Packet, upstream_update: Callable[[Packet], None] | None = None,
+        self,
+        packet: Packet,
+        upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: RetainedStore | None = None,
     ) -> None:
         self.received.append((to_ns(self.env.now), packet.packet_id))
@@ -40,7 +42,8 @@ class Sink:
 @pytest.mark.parametrize("retained", [False, True])
 @pytest.mark.parametrize("rate", [0, 8_000_000_000])
 def test_one_event_per_serialization_and_none_for_unlimited_rate(
-    retained: bool, rate: int,
+    retained: bool,
+    rate: int,
 ) -> None:
     env = simpy.Environment()
     port = Port(env, rate, qlimit=10, zero_downstream_buffer=retained)
@@ -64,7 +67,7 @@ def test_rate_at_arrival_output_at_delivery_and_rounding_per_packet() -> None:
     env = simpy.Environment()
     port = Port(env, 3_000_000_000)
 
-    def source() -> Generator[simpy.Event, None, None]:
+    def source() -> Generator[simpy.Event]:
         """A yielding source can enqueue a whole burst without advancing time."""
         for i in range(3):
             event = port.put(Packet(0, 1, i))
@@ -114,11 +117,16 @@ def test_negative_waiting_limit_is_rejected() -> None:
 @pytest.mark.parametrize("retained", [False, True])
 @pytest.mark.parametrize("earlier_origin", [False, True])
 def test_departure_tie_counts_until_next_nanosecond(
-    retained: bool, earlier_origin: bool,
+    retained: bool,
+    earlier_origin: bool,
 ) -> None:
     env = simpy.Environment()
     port = Port(
-        env, 8e9, qlimit=1, zero_downstream_buffer=retained, origin=Origin(1),
+        env,
+        8e9,
+        qlimit=1,
+        zero_downstream_buffer=retained,
+        origin=Origin(1),
     )
     port.out = Sink(env)
     port.put(Packet(0, 1, 0))
@@ -206,7 +214,7 @@ def test_wire_keeps_exact_delivery_times_after_repeated_timeouts() -> None:
     wire = Wire(env, lambda: seconds(100))
     wire.out = Sink(env)
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Send every 0.1 s using SimPy's floating-point clock."""
         for i in range(1, 101):
             yield env.timeout(0.1)

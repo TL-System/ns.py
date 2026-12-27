@@ -91,9 +91,7 @@ policy = "SimAiEcmp"
     return network(topology, port_rate=None)
 
 
-def traffic(
-    size: int, packet: int = 1000, start_ns: int = 0, interval_ns: int = 1000
-) -> str:
+def traffic(size: int, packet: int = 1000, start_ns: int = 0, interval_ns: int = 1000) -> str:
     """Days needs constant distributions even for ACK-clocked flows."""
     interval = f"{interval_ns / 1e9:.9f}"
     return f"""initial_delay = {start_ns / 1e9:.9f}
@@ -135,9 +133,7 @@ def collective(
         fabric = rail(ranks, per_server)
     else:
         edges = [[host, ranks] for host in hosts]
-        fabric = network(
-            f"edges = {edges}\nhosts = {hosts}", link="[link]\npropagation_ns = 100"
-        )
+        fabric = network(f"edges = {edges}\nhosts = {hosts}", link="[link]\npropagation_ns = 100")
     if algorithm in {"RingAllReduce", "AllGather", "ReduceScatter"}:
         options = f"sinks = {hosts[1:] + hosts[:1]}"
     exchange = f"""[[compute]]
@@ -174,9 +170,7 @@ ecn = { kmin_bytes = 2000, kmax_bytes = 2000, pmax = 1 }"""
     ramp = """ecn_capacity_bytes = 16000
 ecn = { kmin_bytes = 1000, kmax_bytes = 4000, pmax = 0.75 }"""
     cases["ecn_step"] = line(switch=step) + burst
-    cases["ecn_ramp"] = line(switch=ramp, seed=3) + flow(
-        "PacketDistribution", traffic(7000)
-    )
+    cases["ecn_ramp"] = line(switch=ramp, seed=3) + flow("PacketDistribution", traffic(7000))
 
     # Interleave two sizes on the same NIC. The classes stay backlogged together.
     classes = flow("PacketDistribution", traffic(5000, 1000, 0, 2000))
@@ -185,9 +179,7 @@ ecn = { kmin_bytes = 1000, kmax_bytes = 4000, pmax = 0.75 }"""
         key = "priorities" if discipline == "SP" else "weights"
         # The same 1:2 ratio gives WFQ a fractional first tag of 8000/3 bits.
         values = [3, 6] if discipline == "WFQ" else [1, 2]
-        bottleneck = line(
-            rate_bps=2_000_000_000, discipline=discipline, switch=f"{key} = {values}"
-        )
+        bottleneck = line(rate_bps=2_000_000_000, discipline=discipline, switch=f"{key} = {values}")
         cases[discipline.lower()] = bottleneck + classes
 
     # Two losses in a single flight exercise partial ACKs and recovery exit.
@@ -369,11 +361,7 @@ def link_order(scenario: dict[str, Any], out: Path) -> list[tuple[Endpoint, Endp
         rail = topology["spectrum_x"]
         leaves = rail["gpus_per_server"]
         attachments = {gpu: gpu % leaves for gpu in range(rail["gpus"])}
-        edges = [
-            (leaf, leaves + spine)
-            for leaf in range(leaves)
-            for spine in range(rail["psws"])
-        ]
+        edges = [(leaf, leaves + spine) for leaf in range(leaves) for spine in range(rail["psws"])]
     else:
         attachments = {host: host for host in scenario["hosts"]}
         edges = scenario["edges"]
@@ -576,9 +564,7 @@ def collective_progress(out: Path) -> Record:
             if row["duration_ns"] == "1":
                 completion[int(row["rank"])] = start
             else:
-                reductions.append(
-                    {"start_ns": start, **fields(row, "node_id duration_ns")}
-                )
+                reductions.append({"start_ns": start, **fields(row, "node_id duration_ns")})
             continue
         if row["seeded_matrix"]:
             messages.append(
@@ -628,9 +614,7 @@ def credit_returns(binary: Path, source: Path, out: Path) -> list[dict[str, int]
         sent = int(row["time_ns"])
         state = state_before(binary, source, sent + 1)
         (grant,) = [
-            packet
-            for packet in state.split("PacketDescriptor {")
-            if "CreditReturnHeader" in packet
+            packet for packet in state.split("PacketDescriptor {") if "CreditReturnHeader" in packet
         ]
         pending = state.split("pending_events: [")[1].split("Event {")[1:]
         event = next(e for e in pending if payload_id(e) == payload_id(grant))
@@ -650,14 +634,10 @@ def feedback_samples(binary: Path, source: Path, out: Path, name: str) -> list[R
     """Days has no HPCC/Swift transition CSV. Replay each ACK to its exact time."""
     if name == "hpcc":
         keys = (
-            "snd_una window_bytes reference_window_bytes current_rate_bps "
-            "smoothed_u_q32 inc_stage"
+            "snd_una window_bytes reference_window_bytes current_rate_bps smoothed_u_q32 inc_stage"
         )
     else:
-        keys = (
-            "snd_una fcwnd_q16 ncwnd_q16 inter_packet_gap_ns "
-            "smoothed_rtt_ns smoothed_delay_ns"
-        )
+        keys = "snd_una fcwnd_q16 ncwnd_q16 inter_packet_gap_ns smoothed_rtt_ns smoothed_delay_ns"
 
     samples = []
     for row in rows(out, "arrivals"):
@@ -721,14 +701,9 @@ def packet_progress(binary: Path, source: Path, out: Path, name: str) -> Record:
             "after_ca_credit"
         )
         if name == "cubic":
-            keys += (
-                " after_cwnd_scaled after_w_max_scaled after_epoch_ns "
-                "after_srtt_ns after_k_ns"
-            )
+            keys += " after_cwnd_scaled after_w_max_scaled after_epoch_ns after_srtt_ns after_k_ns"
         if name == "dctcp":
-            keys += (
-                " ece after_alpha after_window_end after_bytes_acked after_bytes_marked"
-            )
+            keys += " ece after_alpha after_window_end after_bytes_acked after_bytes_marked"
         observed["tcp"] = [fields(row, keys) for row in rows(out, "tcp")]
     if name == "dcqcn":
         observed["dcqcn"] = [
@@ -770,9 +745,7 @@ def generate(binary: Path, name: str, config: str) -> tuple[str, dict[str, bytes
         "observe": "full",
         "scenario": scenario,
         **ids,
-        "csv_sha256": {
-            file: hashlib.sha256(data).hexdigest() for file, data in exports.items()
-        },
+        "csv_sha256": {file: hashlib.sha256(data).hexdigest() for file, data in exports.items()},
         "observed": observed,
     }
     return json.dumps(fixture, indent=2) + "\n", exports
