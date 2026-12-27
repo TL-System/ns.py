@@ -66,6 +66,49 @@ def test_days_windows_delays_and_turns_at_every_ack() -> None:
     assert sender.timeouts == sender.retransmissions == 0
 
 
+@pytest.mark.parametrize("switches", [0, 1, 3])
+def test_a_routed_flow_counts_its_links_without_a_path(switches: int) -> None:
+    env = simpy.Environment()
+    path = ["a", *range(switches), "b"]
+    graph = nx.path_graph(path)
+    graph.add_nodes_from(range(switches), type="switch")
+    graph.add_nodes_from(["a", "b"], type="host")
+    net = Network(env, graph, LINK)
+    net.route(0, path)
+
+    cc = Swift(base_target_ns=5000, hop_ns=1000)
+    sink = SwiftSink(env, host=net.hosts["b"], size=3000)
+    flow = Flow(0, "a", "b", size=3000)
+    sender = SwiftRoCE(env, flow, host=net.hosts["a"], mtu=1000, rto=1e-3, cc=cc, sink=sink)
+    env.run()
+    assert cc.hops == switches + 1
+    assert cc.target_delay == 5000 + 1000 * (switches + 1)
+    assert sender.snd_una == 3000
+
+
+def test_hpcc_on_a_network_without_telemetry_says_how_to_turn_it_on() -> None:
+    env = simpy.Environment()
+    graph = nx.path_graph(["a", 0, "b"])
+    graph.add_node(0, type="switch")
+    graph.add_nodes_from(["a", "b"], type="host")
+    net = Network(env, graph, LINK)
+    net.route(0, ["a", 0, "b"])
+
+    sink = RoCESink(env, host=net.hosts["b"], size=3000)
+    flow, cc = Flow(0, "a", "b", size=3000), HPCC(10_000, LINK)
+    RoCEPacketGenerator(env, flow, host=net.hosts["a"], mtu=1000, rto=1e-3, cc=cc, sink=sink)
+    with pytest.raises(ValueError, match="telemetry=True"):
+        env.run()
+
+
+def test_a_buffer_smaller_than_a_frame_is_refused() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, LINK), Host(env, LINK)
+    sink = SwiftSink(env, host=b, size=5000, rx_bytes=900)
+    with pytest.raises(ValueError, match="rx_bytes=900 cannot hold a frame of 1000 bytes"):
+        SwiftRoCE(env, Flow(0, 0, 1, size=5000), host=a, mtu=1000, rto=0, cc=Swift(), sink=sink)
+
+
 def test_fabric_delay_excludes_only_the_wait_on_the_reply_card() -> None:
     env = simpy.Environment()
     a, b = Host(env, LINK), Host(env, LINK)

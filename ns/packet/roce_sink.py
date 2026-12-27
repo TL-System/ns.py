@@ -197,10 +197,21 @@ class RoCESink(PacketSink):
 class SwiftSink(RoCESink):
     """Receive one Swift flow, draining the card at rx_service_rate bits/s.
 
-    The buffer holds at most rx_packets frames and rx_bytes payload bytes
-    (default rx_packets times the sender's MTU). Even a duplicate or a
-    frame beyond a gap must fit before the card can look at its offset.
-    The other settings are those of RoCESink.
+    The card keeps every arriving frame in a buffer until the application has
+    read it. Even a duplicate or a frame beyond a gap must fit there before the
+    card can look at its offset. A full buffer refuses the frame with a NACK.
+
+    Parameters
+    ----------
+    rx_service_rate: float
+        how fast the application reads, in bits/s. Defaults to 100e9.
+    rx_packets: int
+        most frames in the buffer. Defaults to 64.
+    rx_bytes: int or None
+        most payload bytes in the buffer, at least one full frame. Defaults to
+        None, rx_packets times the sender's MTU.
+
+    The others are those of `RoCESink`.
     """
 
     def __init__(
@@ -268,13 +279,13 @@ class SwiftSink(RoCESink):
 
     @property
     def used_packets(self) -> int:
-        """Slots occupied at arrival time, including a tied drain."""
+        """Frames in the buffer. One that is read by this very nanosecond still counts."""
         self._drain(to_ns(self.env.now))
         return len(self._queue)
 
     @property
     def used_bytes(self) -> int:
-        """Bytes occupied at arrival time, including a tied drain."""
+        """Payload bytes in the buffer, counted like `used_packets`."""
         self._drain(to_ns(self.env.now))
         return self._bytes
 

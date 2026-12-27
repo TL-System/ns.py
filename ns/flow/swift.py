@@ -94,13 +94,15 @@ class Swift:
     Parameters
     ----------
     mtu: int
-        payload bytes of one packet. Defaults to 1000.
+        payload bytes of one packet. Defaults to 1000. A SwiftRoCE sender puts
+        its own `mtu` here.
     total_bytes: int or None
         the flow size in bytes. Defaults to None, unknown.
     base_target_ns: int
         target fabric delay before hops and scaling, in ns. Defaults to 25000.
     hops: int
-        forward hops of the path. Defaults to 0.
+        forward links of the path. Defaults to 0. A SwiftRoCE sender that knows
+        the path counts them itself, and otherwise takes 0 as one link.
     hop_ns: int
         added to the target for each hop, in ns. Defaults to 1000.
     flow_scale_ns: int
@@ -124,7 +126,8 @@ class Swift:
     rx_target: int
         target NIC level, on the scale 0–31. Defaults to 16.
     min_rto_ns: int
-        smallest retransmission timeout in ns. Defaults to 0.
+        smallest retransmission timeout in ns. Defaults to 0. A SwiftRoCE
+        sender puts its own `rto` here.
     """
 
     def __init__(

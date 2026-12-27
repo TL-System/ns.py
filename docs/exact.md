@@ -168,7 +168,8 @@ Set `base_target_ns`, `hop_ns` and `flow_scale_ns` in whole nanoseconds.
 The target counts forward links. Windows use `min_cwnd_packets`,
 `max_cwnd_packets` and `initial_cwnd_packets`. The defaults are 0.001,
 1,000 and 1 packet. Set `rx_packets`, `rx_bytes` and `rx_service_gbps` to
-limit the receiver. The gains are `ai`, `beta`, `max_cut` and `ema_alpha`.
+limit the receiver. Days accepts an `rx_bytes` below one full frame, which no
+frame could ever enter. ns.py refuses it. The gains are `ai`, `beta`, `max_cut` and `ema_alpha`.
 `rx_target` defaults to level 16 of 31.
 
 Swift sorts with interval zero, after fixed-rate RoCE on a tie. The

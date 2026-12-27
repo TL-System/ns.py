@@ -132,11 +132,11 @@ class Host:
             self._ids = count(self.origin.number, process_count)
 
         # The endpoints on this host by flow ID, and for each routed flow that
-        # starts here the number of switches on its path. A sender needs it to
-        # reserve room for telemetry (INT) stamps, one per switch.
+        # starts here the number of switches on its path. HPCC reserves room for
+        # one telemetry stamp per switch, and Swift's target delay counts links.
         self.senders: dict[Hashable, Any] = {}
         self.receivers: dict[Hashable, Any] = {}
-        self.switch_hops: dict[Hashable, int] = {}  # INT space on routed flows.
+        self.switch_hops: dict[Hashable, int] = {}
 
         # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
@@ -406,7 +406,7 @@ class _TransmitQueue:
             # The queue had the last place, so the round starts over.
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
-            elif packet.kind in {"swift_ack", "swift_nack", "swift_resource_nack"}:
+            elif packet.kind.startswith("swift_"):
                 # Swift excludes this wait from fabric delay. The reply's own
                 # serialization still counts, so stamp the start of service.
                 packet.turnaround_ns = start - to_ns(packet.time)

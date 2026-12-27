@@ -7,7 +7,7 @@ counts, the round-trip time and the part spent in the network.
 """
 
 from collections.abc import Hashable
-from typing import Literal
+from typing import Literal, cast
 
 import simpy
 
@@ -15,7 +15,7 @@ from ns.flow.flow import Flow
 from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_generator import RoCEPacketGenerator, switch_count
 from ns.packet.roce_sink import SwiftSink
 from ns.utils.schedule import to_ns
 
@@ -23,9 +23,23 @@ from ns.utils.schedule import to_ns
 class SwiftRoCE(RoCEPacketGenerator):
     """Send with cc=Swift(...) and a fresh SwiftSink on the receiving host.
 
-    Supply mtu in bytes and rto in seconds (zero disables timeouts). A
-    Flow.path includes both hosts. For hand wiring give Swift the forward
-    link count as hops, defaulting to one direct link.
+    The delay target grows with the number of links on the way to the receiver.
+    The sender takes it from `Network.route`, else from `Flow.path` (which
+    includes both hosts), else from `Swift(hops=...)`.
+
+    Parameters
+    ----------
+    mtu: int
+        largest payload of a frame in bytes.
+    rto: float
+        first and smallest retransmission timeout in seconds, or 0 for none.
+    cc: Swift
+        the controller, a new one for each flow. The sender fills in the flow
+        size, the MTU, the smallest timeout and the number of links.
+    sink: SwiftSink
+        the receiver on the other host, a new one for each flow.
+
+    The others are those of `RoCEPacketGenerator`.
     """
 
     _data_kind = "swift_data"
@@ -52,6 +66,10 @@ class SwiftRoCE(RoCEPacketGenerator):
             raise ValueError(f"Swift total_bytes is {cc.total_bytes}, expected {flow.size}.")
         if flow.path is not None and len(flow.path) < 2:
             raise ValueError("The Swift path must include both hosts.")
+        # A buffer smaller than a frame would refuse every copy of it forever.
+        if 0 < sink.rx_bytes < min(mtu, sink.size):
+            raise ValueError(f"rx_bytes={sink.rx_bytes} cannot hold a frame of {mtu} bytes.")
+
         for endpoint in (host, sink.host):
             if flow.fid in endpoint.senders or flow.fid in endpoint.receivers:
                 raise ValueError(f"Choose an unused flow ID, {flow.fid} is already registered.")
@@ -64,15 +82,22 @@ class SwiftRoCE(RoCEPacketGenerator):
         cc.mtu = mtu
         cc.total_bytes = self.size
         cc.min_rto_ns = cc.rto_ns = self.rto_ns
-        cc.hops = len(flow.path) - 1 if flow.path is not None else cc.hops or 1
         self.window = cc.allowed_packets * mtu  # Whole payload bytes.
+
+        # A path has one link more than switches. If it is unknown, keep the
+        # number that the script gave, or assume a direct link.
+        switches = switch_count(host, flow)
+        cc.hops = cc.hops or 1 if switches is None else switches + 1
 
         sink._weight = cc.ema_q16
         sink.rx_bytes = sink.rx_bytes or sink.rx_packets * mtu
         sink.host.next_packet_id()  # Days reserves a token for the drain timer.
 
     def _turn_ns(self) -> int:
-        """Days puts no upper bound on a Swift tick (scalar/swift.rs)."""
+        """The earliest start of the next frame, one gap after the last.
+
+        The gap is zero while the window is larger than one packet.
+        """
         return self._last_frame_ns + self._swift.gap
 
     def _in_flight(self) -> bool:
@@ -84,7 +109,7 @@ class SwiftRoCE(RoCEPacketGenerator):
         self._swift.on_timeout(to_ns(self.env.now))
         self.rto_ns = self._swift.rto_ns
         self.window = self._swift.allowed_packets * self.mtu
-        super()._timeout(_)
+        super()._timeout(0)
 
     def put(self, packet: Packet) -> None:
         """Feed Swift the delay sample before Go-back-N decides when to send."""
@@ -101,11 +126,8 @@ class SwiftRoCE(RoCEPacketGenerator):
         if not 0 <= packet.turnaround_ns <= rtt:
             raise ValueError(f"Swift turnaround {packet.turnaround_ns} ns exceeds RTT {rtt} ns.")
 
-        kind: Literal["ack", "nack", "resource_nack"] = "ack"
-        if packet.kind == "swift_resource_nack":
-            kind = "resource_nack"
-        elif packet.kind == "swift_nack":
-            kind = "nack"
+        # A reply is a "swift_ack", "swift_nack" or "swift_resource_nack".
+        kind = cast(Literal["ack", "nack", "resource_nack"], packet.kind.removeprefix("swift_"))
         self._swift.on_ack(
             now,
             rtt - packet.turnaround_ns,

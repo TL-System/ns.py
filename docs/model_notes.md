@@ -565,9 +565,10 @@ env.run()
 assert sender.snd_una == sink.bytes_delivered == 256_000
 ```
 
-Give each flow its own controller and sink. Include both hosts in
-`flow.path`, or set `Swift(hops=...)` to the number of forward links.
-With neither, the sender assumes one link. A small window can earn up to
+Give each flow its own controller and sink. The target counts the links on
+the way to the receiver. After `net.route` on a `Network` the sender knows
+their number. Without it, include both hosts in `flow.path`, or set
+`Swift(hops=...)`. With none of these, it assumes one link. A small window can earn up to
 `flow_scale_ns` extra delay. Read the current target in `cc.target_delay`.
 
 Both cards stamp the start of transmission. On each reply the sender
@@ -580,7 +581,7 @@ releases the space. Swift needs no switch telemetry and ignores ECN.
 The receiving card drains at `rx_service_rate` bits/s (default 100 Gbit/s).
 It reserves a slot and the frame's bytes even for duplicates and gaps.
 If either pool would overflow, it refuses the frame and sends a resource
-NACK. Allow at least one full frame in `rx_bytes` for progress. The default
+NACK. `rx_bytes` must hold at least one full frame. The default
 is `rx_packets` (64) times the MTU. Read `sink.used_packets` and
 `sink.used_bytes` for current occupancy. If an arrival and a drain share a
 nanosecond, the arrival goes first. The card catches up on arrivals and reads

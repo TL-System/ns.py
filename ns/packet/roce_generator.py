@@ -43,15 +43,19 @@ from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
 
-def _switch_count(host: Host, flow: Flow, cc: HPCC) -> int | None:
-    """Count the switches on the path, each of which adds a stamp to a frame.
+def switch_count(host: Host, flow: Flow) -> int | None:
+    """Count the switches on the flow's path. None means that the path is unknown."""
+    if flow.fid in host.switch_hops:
+        return host.switch_hops[flow.fid]  # From `Network.route`.
+    return None if flow.path is None else len(flow.path) - 2  # Without the two hosts.
+
+
+def _stamp_count(host: Host, flow: Flow, cc: HPCC) -> int | None:
+    """Count the stamps on an HPCC frame, one per switch.
 
     None means that the path is unknown. That is fine while stamps add no bytes.
     """
-    count = host.switch_hops.get(flow.fid)
-    if count is None and flow.path is not None:
-        count = len(flow.path) - 2  # Without the two hosts.
-
+    count = switch_count(host, flow)
     if count is None and cc.int_bytes_per_hop:
         raise ValueError(
             "Use Network(..., telemetry=True) and call net.route first, "
@@ -172,7 +176,7 @@ class RoCEPacketGenerator:
             if rate is not None or window or variable_window:
                 raise ValueError("HPCC sets its own rate and window.")
             self._hpcc = cc
-            self._hops = _switch_count(host, flow, cc)
+            self._hops = _stamp_count(host, flow, cc)
             self._int_bytes = (self._hops or 0) * cc.int_bytes_per_hop
 
             # HPCC starts with a full window, and the rate that goes with it.
@@ -361,6 +365,8 @@ class RoCEPacketGenerator:
             self.waiting and (end_ns is None or self.rate >= self.host.rate)
         ):
             # At line rate the next turn is due by the end of this full frame.
+            # (Swift can ask for a longer gap, but only with a window of one
+            # frame, which has closed above.)
             return
         else:
             turn = self._turn_ns()
@@ -532,7 +538,9 @@ class RoCEPacketGenerator:
             self._restart()
         self.host.tx.reconsider(now)
         if ack == self.size:
-            # A late ACK can finish a flow while a repair waits for a tick.
+            # A late ACK can finish a flow while a repair waits for a tick, which
+            # with HPCC and Swift may be far ahead and would prolong the run. At
+            # other rates the tick is near and does nothing, so let it pass.
             if self._pacer is not None and isinstance(self.congestion_control, (HPCC, Swift)):
                 self._pacer.cancel()
                 self._pacer = None
