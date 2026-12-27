@@ -414,15 +414,9 @@ class _TransmitQueue:
         host = self.host
         self._choice = None
 
-        # With no pause, a queue or a single ready RoCE sender can have the
-        # card to itself. Only a pause or competition needs the full choice.
-        if not self._ready and not host._paused:
-            choice = self._waiting[0]
-        elif not self._waiting and len(self._ready) == 1 and not host._paused:
-            choice = 0
-        else:
-            choice = self._choose()
-            assert choice is not None
+        # Without senders and pauses the winner is simply the head of the queue.
+        choice = self._choose() if self._ready or host._paused else self._waiting[0]
+        assert choice is not None
 
         # Convert frame bytes to link bits and round up for each transmission.
         if isinstance(choice, tuple):
