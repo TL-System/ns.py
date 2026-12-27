@@ -34,9 +34,12 @@ is not supported: client EOF closes its return path even if the server still has
 responses in flight. A server EOF is also forwarded as a close marker. Closed TCP IDs are retained
 until proxy shutdown: later packets still in the simulated path cannot reopen
 the flow after EOF, a close marker, or a socket error. UDP IDs are not retired.
-Simulator
-loss or reordering of TCP chunks is not repaired by an internal retransmission
-protocol; use the modeled TCP generator/receiver to study those algorithms.
+
+Simulated loss or reordering of TCP chunks is not repaired: bytes would be missing
+from the stream. A proxy also reads as fast as the application writes, so a long
+queue forms in front of a slow link. With `tcp`, therefore, give the simulated path
+no loss and no limit on its queues. Use the modeled TCP generator and receiver to
+study loss recovery, or `udp`, where applications expect loss.
 
 ## Timing and shutdown
 
@@ -51,13 +54,16 @@ The convention works when the two proxies start at different wall times.
 
 The existing SimPy process polls sockets and drains a deadline heap. Equal
 send deadlines retain insertion order, and deadlines within a flow cannot move
-backwards: accepted data stays ahead of a later close marker. Each poll yields
-at least 0.01 simulation seconds, including rounds with ready sockets. Simulation
-time catches up to elapsed wall time measured from construction and the initial
-`env.now`; it may run ahead when other components advance it. Delayed sends still
-wait for their wall deadline. This is approximate emulation with polling latency,
-not nanosecond real-time scheduling. Heavy traffic or slow sockets can increase
-latency. Run all proxy methods on the simulation thread.
+backwards: accepted data stays ahead of a later close marker.
+
+In each round a proxy waits at most 1 ms for a socket (`poll_interval`), then reads
+everything that has arrived, for at most another 1 ms. Meanwhile simulation time
+stands still. Then it catches up with the wall time since `env.run()` began, and it
+never runs ahead. So a simulated link has the rate you gave it, also for real
+applications: 4 MB over an 8 Mbit/s link take 4 seconds. This is approximate
+emulation, not nanosecond real-time scheduling. Expect a few milliseconds of extra
+delay, and more if the simulation cannot keep up with heavy traffic. Run all proxy
+methods on the simulation thread.
 
 TCP uses `sendall()` and a one-second socket timeout. A TCP send/receive error
 closes that flow, cancels its queued work, and emits a close marker.

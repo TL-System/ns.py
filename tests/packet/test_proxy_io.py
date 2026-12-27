@@ -10,6 +10,7 @@ import simpy
 from ns.packet.packet import Packet
 from ns.packet.proxy_generator import ProxyPacketGenerator
 from ns.packet.proxy_sink import ProxySink
+from ns.port.port import Port
 
 
 class Collector:
@@ -153,6 +154,39 @@ def test_polling_yields_when_simulation_starts_ahead_of_wall_clock(proxy_type):
         assert env.now == 10.02
     finally:
         cleanup(proxy)
+
+
+@pytest.mark.parametrize("protocol", ["tcp", "udp"])
+def test_real_traffic_crosses_a_simulated_link_at_its_rate(protocol: str) -> None:
+    # 50 packets of 1000 bytes over 8 Mbit/s: 1 ms each, 0.05 s in all. Many
+    # more datagrams at once would not fit into the kernel's receive buffer.
+    env = simpy.Environment()
+    kind = socket.SOCK_STREAM if protocol == "tcp" else socket.SOCK_DGRAM
+    with (
+        socket.socket(socket.AF_INET, kind) as server,
+        socket.socket(socket.AF_INET, kind) as client,
+    ):
+        server.bind(("127.0.0.1", 0))
+        generator = ProxyPacketGenerator(env, "source", 0, packet_size=1000, protocol=protocol)
+        sink = ProxySink(env, "sink", server.getsockname(), packet_size=1000, protocol=protocol)
+        link = Port(env, 8e6)
+        generator.out, link.out, sink.out = link, sink, Collector()
+        try:
+            if protocol == "tcp":
+                server.listen()
+            client.connect(generator.sock.getsockname())
+            start = time.monotonic()
+            for _ in range(50):
+                client.sendall(bytes(1000))
+            drive(env, lambda: sum(sink.bytes_received.values()) == 50_000, seconds=5)
+            elapsed = time.monotonic() - start
+
+            # Never faster than the link. One read per 10 ms would take 0.5 s.
+            assert 0.049 < elapsed < 0.4
+            assert env.now <= time.monotonic() - sink.init_realtime
+        finally:
+            cleanup(generator)
+            cleanup(sink)
 
 
 @pytest.mark.parametrize("proxy_type", [ProxyPacketGenerator, ProxySink])
