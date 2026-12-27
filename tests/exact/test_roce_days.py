@@ -73,7 +73,8 @@ ecn = { kmin_bytes = 1, kmax_bytes = 1, pmax = 1 }""")
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        ('recovery = "selective"', "go_back_n"),
+        ('recovery = "other"', "go_back_n"),
+        ('recovery = "selective"', "retransmit_timeout_ns"),
         ("reorder_packets = 10", "selective"),
         ("retry_limit = 1", "selective"),
         ("feedback_priority = 8", "feedback_priority"),
@@ -86,6 +87,30 @@ def test_invalid_or_unsupported_options(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         simulate(tomllib.loads(line() + pair(options)), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("reorder_packets", None), ("retry_limit", None),
+        ("reorder_packets", 0), ("retry_limit", 0),
+        ("ack_every_packets", 2), ("duplicate_ack", False),
+        ("ack_size_bytes", 31),
+    ],
+)
+def test_selective_needs_a_window_retries_and_one_ack_per_frame(
+    tmp_path: Path, setting: str, value: int | None,
+) -> None:
+    options = 'recovery = "selective"\nreorder_packets = 2\nretry_limit = 3'
+    scenario = tomllib.loads(line() + pair(options))
+    settings = scenario["flow"][0]["traffic"]["roce"]
+    settings["retransmit_timeout_ns"] = 5000
+    if value is None:
+        del settings[setting]
+    else:
+        settings[setting] = value
+    with pytest.raises(ValueError, match=setting):
+        simulate(scenario, tmp_path)
 
 
 def test_nack_only_recovery_requires_an_explicit_zero_timeout(tmp_path: Path) -> None:
