@@ -268,6 +268,36 @@ schedulers of a switch.
 * [`benchmarks/fattree_tcp.py`](examples/benchmarks/fattree_tcp.py): a larger TCP workload on a fat tree, for timing the simulator.
 * [`real_traffic/`](examples/real_traffic/): real clients and servers talking through a simulated network, described below.
 
+## Speed compared with ns-3
+
+ns.py is written in pure Python. On one processor core it takes about twice as
+long as ns-3, which is written in C++, to simulate the same traffic:
+
+| Fat tree | Traffic | ns-3 | ns.py | ns.py / ns-3 |
+| --- | --- | ---: | ---: | ---: |
+| 16 hosts | UDP | 0.64 s | 1.26 s | 2.0 |
+| 128 hosts | UDP | 2.43 s | 5.17 s | 2.1 |
+| 16 hosts | TCP Reno | 0.52 s | 0.95 s | 1.8 |
+| 128 hosts | TCP Reno | 3.41 s | 5.84 s | 1.7 |
+
+Both simulators use the same paths, and they send, deliver and drop the same
+number of packets. All links run at 100 Gbit/s, and up to 200 packets wait at a
+switch output.
+
+* UDP: every host sends a packet of 1550 bytes every 205 ns, for 0.5 ms with 16
+  hosts and 0.2 ms with 128 hosts. Each link has a delay of 5 µs.
+* TCP: every host sends 1 MiB. Each link has a delay of 1 µs.
+
+The times are medians of 10 to 12 runs, with the two simulators taking turns.
+They do not include building the network. The computer was a virtual machine with
+Intel Xeon processors (Sapphire Rapids). Its speed changed between the rows, so
+compare the times within a row only. ns.py 0.6.0 ran on Python 3.15, and ns-3.46.1
+as a release build without MPI and tracing.
+
+ns-3 models more of each packet, such as its headers and the TCP handshake.
+Delayed ACKs, SACK and TCP timestamps were off in ns-3, because ns.py does not
+have them.
+
 ## ns.py and Days
 
 Days is a network simulator written in Rust by the same author. Large parts of
