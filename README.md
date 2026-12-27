@@ -12,6 +12,13 @@ interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/protocols.md) shows what is here, and the
 [changelog](CHANGELOG.md) what changed in version 0.6.0.
 
+**Its results are identical to those of Days, byte for byte.** Days is a network
+simulator written in Rust by the same author. For all
+[34 protocols](docs/protocols.md) that both have, the same scenario gives the same
+record of every packet: when it left and reached each link, in which order, and
+whether it was marked or dropped. So you can study a protocol in readable Python and
+[check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
+
 ## A first simulation
 
 A client sends 1 MB to a server with TCP CUBIC, through one switch. Save this
@@ -268,6 +275,39 @@ buffer, also around the schedulers of a switch.
 * [`benchmarks/fattree_tcp.py`](examples/benchmarks/fattree_tcp.py): a larger TCP workload on a fat tree, for timing the simulator.
 * [`real_traffic/`](examples/real_traffic/): real clients and servers talking through a simulated network, described below.
 
+## The same results as Days, byte for byte
+
+Two simulators of one protocol usually differ in small ways: which of two packets
+that arrive together goes first, or how a time is rounded. ns.py settles each of
+these like Days, from which large parts of it are ported. Both write three CSV
+files, and for the same scenario all bytes of them are equal:
+
+* `departures.csv`: when each packet left each link, in nanoseconds.
+* `arrivals.csv`: when it arrived, and whether it was admitted, dropped or delivered.
+* `packets.csv`: its flow, size, route and congestion mark.
+
+This holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and
+its congestion controls, routing and spraying, and the collectives. The tests compare
+ns.py with a recorded Days run in 34 scenarios, on every change. You can do the same
+without installing Days:
+
+```shell
+uv run --locked python scripts/compare_days.py tests/reference/days/swift
+```
+
+It simulates the scenario in ns.py, compares the files, and ends with:
+
+```text
+departures.csv, arrivals.csv, packets.csv equal Days byte for byte.
+87 SimPy events, 10 packets, 5 delivered, 0 dropped.
+```
+
+With a Days binary, further scripts generate random networks and traffic from a
+seed, run both simulators and compare them.
+[Comparing packet traces with Days](docs/exact.md) explains these checks and how to
+record your own simulation, and the [reference fixtures](tests/reference/README.md)
+hold the recorded runs.
+
 ## Speed compared with ns-3
 
 ns.py is written in pure Python. On one processor core it takes about twice as
@@ -297,15 +337,6 @@ as a release build without MPI and tracing.
 ns-3 models more of each packet, such as its headers and the TCP handshake.
 Delayed ACKs, SACK and TCP timestamps were off in ns-3, because ns.py does not
 have them.
-
-## ns.py and Days
-
-Days is a network simulator written in Rust by the same author. Large parts of
-ns.py are ported from it, and for the protocols that both have, the same
-scenario gives the same packet records byte for byte.
-[Comparing packet traces with Days](docs/exact.md) says what is compared and how
-to check it, and the [reference fixtures](tests/reference/README.md) hold
-recorded runs.
 
 ## Emulation mode
 
