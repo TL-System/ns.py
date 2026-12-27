@@ -20,12 +20,23 @@ use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-At admission, a FIFO `Port` reads its rate and schedules one delivery for the
-end of serialization. Service starts when both the packet and the link are
-ready. Changing `rate` affects later arrivals. Changing `out` also affects
-packets already queued, because the port reads it at delivery. Rate zero
-forwards inside `put()` without scheduling an event. The port's `store.items`
-shows pending packets, including local service and downstream retention.
+At admission, a FIFO `Port` reads its rate and schedules one delivery at the
+end of serialization plus a fixed propagation delay. Service starts when both
+the packet and the link are ready. Rate zero skips serialization and forwards
+inside `put()` when the delay is also zero. The port reads `out` at arrival,
+so changing it also affects packets in flight.
+
+Set `Port(env, rate, delay=5e-6)` or `switch.ports[i].delay = 5e-6` on a plain
+FIFO before the first packet. The delay is in seconds and defaults to zero.
+With a delay, the port accounts for finished transmissions on admission
+and when you read its counters or `store`. At the exact end of serialization
+the packet has left service, even if the simulation stops at that instant.
+A script that reads `packet_count` at exactly that nanosecond can therefore
+see one packet fewer than with a separate `Wire`. Drops are the same.
+An output with a scheduler (`FairPacketSwitch`, or a switch with `ecn`, `pfc`
+or `credit`) takes no delay and needs a `Wire`.
+Packets in flight only occupy the buffer with `zero_downstream_buffer=True`,
+in which case `store.items` includes them until downstream release.
 
 - `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
   local service and packets retained for a zero-buffer downstream component.
@@ -65,8 +76,10 @@ to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
 without a route raises an error. PAUSE frames and credits take the
 `reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
 link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Access the port and wire as `net.ports[u, v]` and
-`net.wires[u, v]`. For a [shared buffer](#scheduling-choices), use
+replace a transmitter. Access a port as `net.ports[u, v]`. A plain FIFO port
+includes the delay of its link, which saves an event per packet. For a tap
+or a stage between port and link, get the separate wire `net.wires[u, v]`
+before the first packet. For a [shared buffer](#scheduling-choices), use
 `net.switches[u].egress_ports[net.port_numbers[u, v]]`.
 
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
@@ -74,7 +87,8 @@ can drain with `env.run()` if no monitor or source runs forever; otherwise use a
 explicit observation boundary and inspect outstanding work. A user process
 that samples at a completion timestamp can run before the delivery.
 
-`Wire` tests loss on entry, then draws a delay in seconds for each survivor.
+Use a separate `Wire` for random delays, loss, a shared link, or a tap between
+port and link. `Wire` tests loss on entry, then draws a delay in seconds for each survivor.
 It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
 packets cannot overtake one another. Each survivor schedules one delivery.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.

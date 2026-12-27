@@ -3,7 +3,7 @@
 from collections.abc import Hashable, Sequence
 from itertools import pairwise
 from math import isfinite
-from typing import cast
+from typing import Any, cast
 
 import networkx as nx
 import simpy
@@ -17,7 +17,7 @@ from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
-from ns.utils.schedule import Origin
+from ns.utils.schedule import Origin, to_ns
 
 type Link = tuple[Hashable, Hashable]
 
@@ -36,6 +36,30 @@ class _NoRoute:
         )
 
 
+class _Wires(dict[Link, Wire]):
+    """Split a plain FIFO link into port and Wire when a script asks for the wire."""
+
+    def __init__(self) -> None:
+        self.folded: dict[Link, tuple[Port, Any]] = {}
+
+    def add(self, link: Link, tx: Any, delay: float, node: Any) -> Wire:
+        origin = tx.origin
+        wire = Wire(tx.env, lambda: delay, wire_id=origin.number, origin=origin)
+        wire.out = node
+        self[link] = wire
+        return wire
+
+    def __missing__(self, link: Link) -> Wire:
+        port, node = self.folded[link]
+        if port.packets_received:
+            raise ValueError(f"Get net.wires[{link}] before the first packet.")
+        wire = self.add(link, port, port.delay, node)
+        port.delay = 0
+        if port.out is node:  # Otherwise a later stage already follows the port.
+            port.out = wire
+        return wire
+
+
 class Network:
     """Connect each edge in both directions. Nodes have type host or switch.
 
@@ -46,8 +70,10 @@ class Network:
 
     Send via hosts[src].tx and register receivers on hosts[dst]. Give TCP and
     RoCE endpoints host=hosts[node]. Each ports[u, v] is the transmitting host
-    or switch port feeding wires[u, v]. PAUSE frames and credits take the
-    reverse_delay of pfc or credit, so set it to the link delay.
+    or switch port of a link. A plain FIFO port includes the link's delay, which
+    saves an event per packet. Get wires[u, v] before the first packet to have a
+    separate Wire on any link, for a tap or another stage. PAUSE frames and
+    credits take the reverse_delay of pfc or credit, so set it to the link delay.
     """
 
     def __init__(
@@ -91,7 +117,7 @@ class Network:
         self.switches: dict[Hashable, SimplePacketSwitch | FairPacketSwitch] = {}
         self.ports: dict[Link, Host | Port | Scheduler] = {}
         self.port_numbers: dict[Link, int] = {}
-        self.wires: dict[Link, Wire] = {}
+        self.wires = _Wires()
         self._routed: set[Hashable] = set()
 
         process_count = 2 * graph.number_of_edges()
@@ -136,10 +162,12 @@ class Network:
                 raise ValueError(f"Link {u!r} to {v!r} needs a positive finite rate.")
             if not isfinite(latency) or latency < 0:
                 raise ValueError(f"Link {u!r} to {v!r} needs a finite delay >= 0.")
-            origin = tx.origin
-            wire = Wire(env, lambda d=latency: d, wire_id=origin.number, origin=origin)
-            tx.out = self.wires[u, v] = wire
-            wire.out = self.hosts[v] if v in self.hosts else self.switches[v]
+            node = self.hosts[v] if v in self.hosts else self.switches[v]
+            if isinstance(tx, Port) and to_ns(latency):
+                tx.delay, tx.out = latency, node
+                self.wires.folded[u, v] = tx, node
+            else:
+                tx.out = self.wires.add((u, v), tx, latency, node)
 
     def route(self, flow_id: Hashable, path: Sequence[Hashable]) -> None:
         """Install one host-to-host path and the reverse route for its replies."""
@@ -153,7 +181,7 @@ class Network:
         if len(set(path)) != len(path):
             raise ValueError("A path cannot repeat a node.")
         for u, v in pairwise(path):
-            if (u, v) not in self.wires:
+            if (u, v) not in self.ports:
                 raise ValueError(f"No link from {u!r} to {v!r}.")
 
         for previous, u, v in zip(path, path[1:], path[2:]):
