@@ -14,7 +14,7 @@ Build the `days` executable once from a clean Days checkout at
 From the ns.py repository, with `DAYS_ROOT` pointing to that checkout, run
 
 ```sh
-export CARGO_TARGET_DIR="$HOME/.local/share/orchestrate/ns.py/artifacts/days-target"
+export CARGO_TARGET_DIR="$HOME/.cache/ns.py/days-target"
 cargo build --locked --manifest-path "$DAYS_ROOT/Cargo.toml" --release --bin days -j 8
 ```
 

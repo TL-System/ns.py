@@ -8,6 +8,8 @@ models deliberately omit some production protocol mechanisms; read the
 [model notes](docs/model_notes.md) before interpreting results as TCP, WFQ or
 RED behavior. The [test suite](tests/) groups checks by component. The
 [reference fixtures](tests/reference/README.md) document comparisons with Days.
+The [list of protocols](docs/protocols.md) shows which protocols of Days are here,
+and where to find each one.
 
 ## Installation
 

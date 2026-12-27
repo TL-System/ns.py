@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 COMMIT = "fa99eb32e57762c635f57904a269093d93f4fcbf"
-TARGET = Path.home() / ".local/share/orchestrate/ns.py/artifacts/days-target"
+TARGET = Path.home() / ".cache/ns.py/days-target"
 BINARY = TARGET / "release/days"
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/reference/days"
 PACKET_FILES = ("departures.csv", "arrivals.csv", "packets.csv")
