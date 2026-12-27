@@ -248,58 +248,34 @@ def test_no_timeout_wakeup_between_slow_paced_frames() -> None:
     assert to_ns(env.now) == 964 and sender.snd_una == 200
 
 
-def nack(target: int) -> Packet:
-    packet = Packet(0, 64, 0)
-    packet.kind = "roce_selective_nack"
-    packet.ack = target
-    return packet
-
-
-def test_targeted_nacks_are_ordered_and_only_the_first_gap_costs_a_retry() -> None:
-    env = simpy.Environment()
-    a, b = Host(env, 8e9), Host(env, 8e9)
-    a.out = PacketSink(env)
-    sink = SelectiveRoCESink(env, host=b, size=350, mtu=100)
-    sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=350), host=a, sink=sink,
-        rto=seconds(800), retry_limit=1,
-    )
-    frames: list[Packet] = []
-    sender.on_frame = frames.append
-    for when, psn in [(310, 300), (320, 0), (330, 0), (340, 100)]:
-        call_at(env, when, sender.put, nack(psn))
-    call_at(env, 650, sender.put, nack(0))
-    env.run()
-    assert sender.exhausted and sender.retry_count == 1 and sender.timeouts == 0
-    assert [(to_ns(p.time), p.packet_id) for p in frames[4:]] == [
-        (400, 0), (500, 100), (600, 300),
-    ]
-    assert to_ns(env.now) == 650
-
-
 @pytest.mark.parametrize("by_timeout", [True, False])
-def test_exhaustion_freezes_dcqcn_and_releases_a_paused_turn(by_timeout: bool) -> None:
+def test_the_end_freezes_dcqcn_and_releases_a_paused_turn(by_timeout: bool) -> None:
     env = simpy.Environment()
     a, b = Host(env, 8e9), Host(env, 8e9)
-    a.out = PacketSink(env)
+    a.out = sent = PacketSink(env)
     sink = SelectiveRoCESink(env, host=b, size=200, mtu=100)
     cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=199)
     sender = SelectiveRoCE(
         env, Flow(0, 0, 1, size=200), host=a, sink=sink, cc=cc,
-        rto=seconds(200 if by_timeout else 400), retry_limit=1,
+        rto=seconds(160 if by_timeout else 400), retry_limit=1,
     )
-    marked = nack(0)
+    marked = SelectiveAck(0, 64, 100)
+    marked.ack = 0
     marked.ece = True
     call_at(env, 120, sender.put, marked)
-    call_at(env, 220, a.pause, 0)
+    call_at(env, 150, a.pause, 0)
     if not by_timeout:
-        call_at(env, 320, sender.put, marked)
+        last = SelectiveAck(0, 64, 0)
+        last.ack = 200
+        call_at(env, 320, sender.put, last)
+    env.run(until=seconds(310))
+    assert sender.waiting == by_timeout  # The repair is held on the card.
     call_at(env, 500, a.resume, 0)
     env.run()
-    assert sender.exhausted and not sender.waiting
-    # The cut due at 320 precedes a timeout, but follows an arriving NACK.
+    assert sender.exhausted == by_timeout and not sender.waiting
+    # The cut due at 320 precedes a timeout, but follows an arriving ACK.
     assert sender.rate == cc.rate == (4_000_000_000 if by_timeout else 8_000_000_000)
-    assert sender.retransmissions == 1
+    assert sent.packets_received[0] == 2 and sender.retransmissions == 0
 
 
 def test_reading_sender_and_sink_between_events_leaves_the_trace_unchanged() -> None:

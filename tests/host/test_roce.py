@@ -98,7 +98,7 @@ def test_selective_replies_precede_data_on_the_same_card() -> None:
     host = Host(env, 8e9)
     host.out = link = Link(env)
     host.tx.put(Packet(0, 100, 0, flow_id=0))
-    for fid, kind in enumerate(("roce_selective_ack", "roce_selective_nack"), 1):
+    for fid, kind in enumerate(("roce_selective_ack", "roce_nack"), 1):
         reply = Packet(0, 32, 0, flow_id=fid)
         reply.kind = kind
         reply.ack = 0

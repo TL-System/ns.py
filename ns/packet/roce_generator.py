@@ -1,6 +1,5 @@
 """RoCE with one pacing tick and one retransmission timer per sender."""
 
-from bisect import insort
 from collections import deque
 from collections.abc import Callable, Hashable
 from math import isfinite
@@ -222,7 +221,7 @@ class RoCEPacketGenerator:
 
     def put(self, packet: Packet) -> None:
         """Advance cumulatively. A NACK at the frontier also requests replay."""
-        if packet.kind in ("roce_selective_ack", "roce_selective_nack"):
+        if packet.kind == "roce_selective_ack":
             raise ValueError("Go-back-N cannot use selective RoCE feedback.")
         ack = packet.ack
         if ack is None or ack > self.bytes_emitted:
@@ -322,25 +321,6 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self.retry_count = 0
         return self.snd_una > old
 
-    def _retry(self, target: int | None) -> bool:
-        """A NACK names one frame. A timeout queues all the remaining holes."""
-        if target is not None and (
-            target < self.snd_una or target in self._acked or target in self._repairs
-        ):
-            return False
-        if target is None or target == self.snd_una:
-            if self.retry_count == self.retry_limit:
-                self.exhausted = True
-                self._repairs.clear()
-                return False
-            self.retry_count += 1
-        if target is None:
-            sent = range(self.snd_una, self.bytes_emitted, self.mtu)
-            self._repairs = deque(psn for psn in sent if psn not in self._acked)
-        else:
-            insort(self._repairs, target)
-        return True
-
     def _settle(self, restart: bool, feedback: Packet | None = None) -> None:
         now = to_ns(self.env.now)
         self.next_psn = self._next_psn()
@@ -366,21 +346,25 @@ class SelectiveRoCE(RoCEPacketGenerator):
         self.host.tx.reconsider()
 
     def _timeout(self, _: int) -> None:
+        """Queue every remaining hole, or give up after retry_limit tries."""
         self.timeouts += 1
-        self._settle(self._retry(None))
+        if self.retry_count == self.retry_limit:
+            self.exhausted = True
+            self._repairs.clear()
+        else:
+            self.retry_count += 1
+            sent = range(self.snd_una, self.bytes_emitted, self.mtu)
+            self._repairs = deque(psn for psn in sent if psn not in self._acked)
+        self._settle(restart=True)
 
     def put(self, packet: Packet) -> None:
-        """Restart the timeout only for cumulative progress or a new repair."""
+        """Restart the timeout only for cumulative progress."""
         if self.action.triggered:
             return
         ack = packet.ack
         if (ack is None or not 0 <= ack <= self.bytes_emitted
                 or (ack != self.size and ack % self.mtu)):
             raise ValueError("Selective feedback must refer to sent whole frames.")
-        if isinstance(packet, SelectiveAck):
-            restart = self._acknowledge(packet, ack)
-        elif packet.kind == "roce_selective_nack" and ack < self.bytes_emitted:
-            restart = self._retry(ack)
-        else:
-            raise ValueError("Expected a selective RoCE ACK or targeted NACK.")
-        self._settle(restart, packet)
+        if not isinstance(packet, SelectiveAck):
+            raise ValueError("Expected a selective RoCE ACK.")
+        self._settle(self._acknowledge(packet, ack), packet)
