@@ -217,7 +217,11 @@ class RoCEPacketGenerator:
         if not self.rto_ns:
             return
         if self.snd_una == self.bytes_emitted:
-            if self.timer is not None:
+            # Nothing is in flight. The next frame can reuse the queued wakeup,
+            # but after the last ACK it would only prolong the run.
+            if self.timer is not None and self.snd_una == self.size:
+                self.timer.cancel()
+            elif self.timer is not None:
                 self.timer.stop()
         elif self.timer is None:
             self.timer = Timer(

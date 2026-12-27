@@ -377,12 +377,13 @@ class TCPPacketGenerator:
         # With nothing in flight there is nothing to time out. No flight means no
         # entry in timers, so an expiry would be ignored. If the next write
         # precedes expiry it can rearm the sleeping timer without an interrupt.
-        if (
-            self.last_ack == self.next_seq
-            and self.timer is not None
-            and (self._wake_ns is None or seconds(self._wake_ns) >= self.timer.timer_expiry)
-        ):
-            self.timer.stop()
+        if self.last_ack == self.next_seq and self.timer is not None:
+            if self._wake_ns is None:
+                # No write is to come either. Remove the queued wakeup, which
+                # would only prolong the run.
+                self.timer.cancel()
+            elif seconds(self._wake_ns) >= self.timer.timer_expiry:
+                self.timer.stop()
 
     def _restart_timer(self) -> None:
         """Arm one deadline from now for the oldest outstanding byte range."""
