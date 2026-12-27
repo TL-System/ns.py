@@ -34,8 +34,8 @@ Find the new files in `build/compare_days/wfq/` or set
 row on each side, counting the header as row 1. Each packet row shows the
 packet ID. Arrival and departure rows also show the time and process.
 
-With a Days binary, compare a fresh TOML scenario or run 200 seeded incasts
-per discipline.
+With a Days binary ([how to build it](../tests/reference/days/README.md#regeneration)),
+compare a fresh TOML scenario or run 200 seeded incasts per discipline.
 
 ```sh
 DAYS=/path/to/days
