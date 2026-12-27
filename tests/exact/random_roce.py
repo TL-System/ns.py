@@ -39,18 +39,24 @@ cnp_priority = {rng.randrange(3)}
     return settings
 
 
-def hpcc_options(rng: Random, mtu: int, rate: int, frame: int) -> str:
-    """Try turns longer than a base RTT, short tails and delayed feedback."""
-    rto = rng.choice([0, max(2000, 3 * frame), 10_000, 30_000, 100_000])
-    options = f"""[flow.traffic.roce]
-congestion_control = "hpcc"
+def feedback(rng: Random, control: str, rto: int, interval: int) -> str:
+    """Delay some replies, but always answer duplicates when a timer can fire."""
+    return f"""[flow.traffic.roce]
+congestion_control = "{control}"
 retransmit_timeout_ns = {rto}
 ack_every_packets = {rng.randint(1, 3) if rto else 1}
 ack_size_bytes = {rng.choice([40, 64, 128])}
 duplicate_ack = {str(bool(rto or rng.getrandbits(1))).lower()}
-nack_interval_ns = {rng.choice([0, 1000, 500000])}
+nack_interval_ns = {rng.choice([0, interval, 500000])}
 feedback_priority = {rng.randrange(3)}
-[flow.traffic.hpcc]
+"""
+
+
+def hpcc_options(rng: Random, mtu: int, rate: int, frame: int) -> str:
+    """Try turns longer than a base RTT, short tails and delayed feedback."""
+    rto = rng.choice([0, max(2000, 3 * frame), 10_000, 30_000, 100_000])
+    options = feedback(rng, "hpcc", rto, 1000)
+    options += f"""[flow.traffic.hpcc]
 base_rtt_ns = {rng.choice([frame, 4 * frame, 5000, rng.randint(1000, 30000)])}
 int_bytes_per_hop = {rng.choice([0, 1, 8, 12, 24])}
 """
@@ -64,6 +70,31 @@ max_rate_bps = {rng.choice([rate // 2, rate - 1, 2 * rate])}
     return options
 
 
+def swift_options(rng: Random, mtu: int, rate: int, frame: int) -> str:
+    """Vary the limiting pool and make some drains coincide with arrivals."""
+    rto = rng.choice([0, frame, 4 * frame, 10_000, 30_000, 100_000])
+    options = feedback(rng, "swift", rto, frame)
+    options += f"""[flow.traffic.swift]
+initial_cwnd_packets = {rng.choice([0.25, 0.75, 1, 2, 4, 8])}
+rx_packets = {rng.choice([1, 2, 4, 64])}
+rx_service_gbps = {rng.choice([0.125, 1, 2.500000001, rate // 10**9, 100])}
+"""
+    if rng.getrandbits(1):
+        options += f"""rx_bytes = {rng.choice([mtu, 2 * mtu - 1, 8 * mtu])}
+rx_target = {rng.randint(1, 31)}
+base_target_ns = {rng.choice([0, frame, 4 * frame, 25000])}
+hop_ns = {rng.choice([0, 200, 1000])}
+flow_scale_ns = {rng.choice([0, 1000, 12000])}
+min_cwnd_packets = {rng.choice([0.001, 0.1, 0.25])}
+max_cwnd_packets = {rng.choice([8, 16, 1000])}
+ai = {rng.choice([0.125, 0.3333333333333333, 1, 2])}
+beta = {rng.choice([0, 0.8, 1])}
+max_cut = {rng.choice([0.25, 0.5, 0.9])}
+ema_alpha = {rng.choice([0.1, 0.25, 0.5, 1])}
+"""
+    return options
+
+
 def scenario(
     seed: int,
     mixed: bool,
@@ -73,8 +104,9 @@ def scenario(
     """Several hosts share a trunk. The far host also sends data back."""
     rng = Random(seed)
     hpcc = transport == "hpcc"
+    swift = transport == "swift"
     # Change path length after a full cycle of ECN and link controls.
-    hops = 2 + (seed // 12) % 3 if hpcc else 3
+    hops = 2 + (seed // 12) % 3 if hpcc or swift else 3
     leaves = rng.randint(2, 4)
     target = leaves + hops - 2
     hosts = [*range(leaves), target]
@@ -157,6 +189,8 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
         params = traffic(size, mtu, start, rng.choice([1, frame]))
         if kind == "RoCE" and hpcc and not gbn:
             params += hpcc_options(rng, mtu, rate, frame)
+        elif kind == "RoCE" and swift and not gbn:
+            params += swift_options(rng, mtu, rate, frame)
         elif kind == "RoCE":
             if selective and not gbn:
                 rto = rng.choice([frame, 4 * frame, 10_000, 30_000, 100_000])
@@ -196,14 +230,14 @@ retry_limit = {rng.choice([1, 2, 3, 8, 16])}
     primary = "DCQCN" if transport == "dcqcn" else "RoCE"
     flows = [stream(i, target, primary) for i in range(leaves)]
     flows += [stream(0, target, primary), stream(target, 0, primary)]
-    if hpcc:
+    if hpcc or swift:
         flows.append(stream(target, 0, primary))
     if mixed:
         for src, dst in [(0, target), (target, 0)]:
             flows += [stream(src, dst, "TCP"), stream(src, dst, "PacketDistribution")]
-            if selective or hpcc:
+            if selective or hpcc or swift:
                 flows.append(stream(src, dst, "RoCE", gbn=True))
-            if hpcc:
+            if hpcc or swift:
                 flows.append(stream(src, dst, "RoCE", gbn=True, dcqcn=True))
                 flows.append(stream(src, dst, "DCQCN", dcqcn=True))
     rng.shuffle(flows)
@@ -229,8 +263,10 @@ def main() -> None:
             "selective-dcqcn-mixed",
             "hpcc",
             "hpcc-mixed",
+            "swift",
+            "swift-mixed",
         ],
-        help="Mixed runs add TCP and constant sources. HPCC adds Go-back-N and DCQCN.",
+        help="Mixed runs add TCP and constant sources. HPCC and Swift also add Go-back-N and DCQCN.",
     )
     parser.add_argument("--discipline", choices=DISCIPLINES)
     parser.add_argument("--seed", type=int, default=20261226)
@@ -238,7 +274,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.cases <= 0:
         parser.error("--cases must be positive")
-    packets = delivered = drops = marked = nacks = sacks = cnps = 0
+    packets = delivered = drops = marked = nacks = sacks = cnps = resource_nacks = 0
     mixed = args.traffic.endswith("mixed")
     transport = args.traffic.removesuffix("-mixed")
     with TemporaryDirectory() as tmp:
@@ -259,14 +295,16 @@ def main() -> None:
             with (output / "packets.csv").open(encoding="utf-8") as file:
                 for row in csv.DictReader(file):
                     marked += int(row["ecn_marked"])
-                    nacks += row["kind"] in ("roce_nack", "hpcc_nack")
+                    nacks += row["kind"] in ("roce_nack", "hpcc_nack", "swift_nack")
+                    resource_nacks += row["kind"] == "swift_resource_nack"
                     sacks += row["kind"] == "roce_selective_ack"
                     cnps += row["kind"] == "dcqcn_cnp"
+    extra = f", {resource_nacks} resource NACKs" if transport == "swift" else ""
     print(
         f"{args.cases} {args.traffic} {args.discipline or 'all disciplines'} scenarios "
         f"equal byte for byte. {packets} packets, {delivered} delivered, "
         f"{drops} dropped, {marked} marked, {nacks} NACKs, {sacks} selective ACKs, "
-        f"{cnps} CNPs."
+        f"{cnps} CNPs{extra}."
     )
 
 

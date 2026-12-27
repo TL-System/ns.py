@@ -30,6 +30,7 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
         "dcqcn",
         "roce_selective",
         "hpcc",
+        "swift",
     ],
 )
 def test_days_bytes(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
