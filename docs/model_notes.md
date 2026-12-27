@@ -264,6 +264,10 @@ flow IDs as priorities by default. For a custom priority function, give
 the host the same option with `Host(env, rate, pfc=control)`. A pause
 applies to the shared transmit queue, including TCP ACKs.
 
+Only hosts and schedulers can be paused. When you wire links by hand, do not
+put a plain `Port` or `SimplePacketSwitch` in front of a queue with PFC. The
+PAUSE would go to the last host or scheduler before it. A `FIFOServer` works.
+
 PFC counts whole bytes and rounds a fractional packet size up.
 Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
 `reverse_delay` seconds of reverse propagation. For unequal input delays

@@ -1,4 +1,10 @@
-"""Periodically sample the waiting packets and bytes of each scheduler class."""
+"""Periodically sample the waiting packets and bytes of each scheduler class.
+
+A monitor is a SimPy process that wakes up again and again, looks at a scheduler
+and appends what it sees to lists, which you can plot after the run. It changes
+nothing in the scheduler. The process never ends, so give `env.run` a time or an
+event to stop at.
+"""
 
 from collections import defaultdict as dd
 from collections.abc import Callable, Generator
@@ -18,7 +24,9 @@ class ServerMonitor:
 
     ``sizes`` and ``byte_sizes`` map class IDs to measurement lists. These IDs
     equal flow IDs under the default classifier. Optional service inclusion adds
-    the current packet to its mapped class once; downstream retention is excluded.
+    the current packet to its mapped class once; downstream retention (packets
+    that a later stage is serving while the scheduler still holds their buffer
+    place) is excluded.
 
         Parameters
         ----------
@@ -54,11 +62,14 @@ class ServerMonitor:
         dist: Callable[[], float],
         pkt_in_service_included: bool = False,
     ) -> None:
+        # What to watch, how often, and what to count.
         self.server = server
         self.env = env
         self.dist = dist
         self.pkt_in_service_included = pkt_in_service_included
 
+        # The samples: class ID to a list, one entry per sample, in packets and
+        # in bytes.
         self.sizes = dd(list)
         self.byte_sizes = dd(list)
 
@@ -67,6 +78,7 @@ class ServerMonitor:
     def run(self) -> Generator[simpy.Event]:
         """Sample after deliveries and service choices at each instant."""
         while True:
+            # Draw the next interval and turn it into whole nanoseconds.
             interval = self.dist()
             delay = to_ns(interval) if isfinite(interval) else 0
             if delay <= 0:
@@ -74,8 +86,11 @@ class ServerMonitor:
                     "Sampling interval must be positive and finite and round to "
                     "at least one nanosecond."
                 )
+
+            # Wake up in a phase after the choices of that nanosecond.
             yield ScheduledEvent(self.env, to_ns(self.env.now) + delay, AFTER_SERVICE)
 
+            # Find the packet on the link and the class it belongs to.
             current = self.server.packet_in_service() if self.pkt_in_service_included else None
             if current is not None:
                 if hasattr(self.server, "current_class"):
@@ -85,6 +100,7 @@ class ServerMonitor:
                 else:
                     service_class = current.flow_id
 
+            # Record one sample for every class seen so far.
             for class_id in self.server.all_flows():
                 total = self.server.size(class_id)
                 total_bytes = self.server.byte_size(class_id)
