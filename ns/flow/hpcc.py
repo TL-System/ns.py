@@ -198,7 +198,7 @@ class HPCC:
             self.snd_una = ack
             next_seq = ack if nack else max(ack, next_seq)
 
-        # A finished flow, or a reply without stamps, changes nothing.
+        # A finished flow, or a reply without stamps, leaves window and rate alone.
         if self.total_bytes is not None and self.snd_una >= self.total_bytes:
             return
         if not hops:

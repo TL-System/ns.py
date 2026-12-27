@@ -106,7 +106,7 @@ class Packet:
 
         # What meters and schedulers may attach.
         self.color = None  # String color used by two-rate shaping and TrTCM.
-        self.prio = {}  # Priorities. Splitters copy it; `SPServer` keeps its own table.
+        self.prio = {}  # Each `SPServer` notes its priority here, by its element ID.
 
         # In a reply: every byte before this offset has arrived ("cumulative").
         self.ack: int | None = None  # Cumulative byte frontier for TCP and RoCE.
