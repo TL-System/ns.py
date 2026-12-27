@@ -23,14 +23,7 @@ from ns.packet.packet import Packet
 from ns.scheduler.credit import refuse_loss
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore
-from ns.utils.schedule import (
-    Origin,
-    call_at,
-    processed,
-    seconds,
-    serialization_ns,
-    to_ns,
-)
+from ns.utils.schedule import Origin, call_at, processed, seconds, serialization_ns, to_ns
 
 
 class Transmissions(deque[tuple[int, Packet]]):
@@ -138,11 +131,7 @@ class PortStats(Occupancy):
         self._retained.put(packet)
 
         # Pass the packet on, along with the means to release its place later.
-        self.out.put(
-            packet,
-            upstream_update=self.update,
-            upstream_store=self._retained,
-        )
+        self.out.put(packet, upstream_update=self.update, upstream_store=self._retained)
 
         return self._accepted
 
