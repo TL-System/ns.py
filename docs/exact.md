@@ -252,17 +252,17 @@ uv run --locked python tests/exact/random_spray.py --days "$DAYS" \
 ```
 
 The [seeded check](../tests/exact/random_spray.py) reads the flow keys in
-sorted flow order from Days' `state.txt`. It runs the network from the
-scenario and those keys before comparing any CSVs. Omit `--mode` to cycle
-through the modes. Both entropy modes draw 1 to 64 values, sometimes
-fewer than the number of paths. Feedback runs enable ECN, draw holds of
-1 to 200 µs and saturation thresholds of 1 to 100 percent, and count
-marked replies that reach the sender. The check runs on fat trees and rail
-fabrics with all five queue disciplines. Traffic includes
-constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and
-without DCQCN, and plain DCQCN. Short queues cause drops and retries.
-Other runs enable PFC or link credits. To replay a mismatch, use the
-reported seed, mode and `--cases 1`. Inputs refused by Days are counted separately.
+sorted flow order from Days' `state.txt`. It runs the network from the scenario
+and those keys before comparing any CSVs. Omit `--mode` to cycle through the
+modes. `ecmp` runs draw 1 to 64 values, sometimes fewer than the number of
+paths. `feedback` runs draw 1 to 8 and longer flows, so that a flow returns to
+a value while it is held. They enable ECN, draw holds of 1 to 200 µs and
+saturation thresholds of 1 to 100 percent, and count holds and skips. The check
+runs on fat trees and rail fabrics with all five queue disciplines. Traffic
+includes constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and
+without DCQCN, and plain DCQCN. Short queues cause drops and retries. Other
+runs enable PFC or link credits. To replay a mismatch, use the reported seed,
+mode and `--cases 1`. Inputs refused by Days are counted separately.
 
 ## Switch settings
 

@@ -141,7 +141,11 @@ class TCPSink(PacketSink):
 
         # As in Days, only a sender that asked for marks (DCTCP) hears of them.
         acknowledgment.ece = packet.ect and packet.ce
-        acknowledgment.spray_value = packet.spray_value
+
+        # Echo the entropy value only if there is one. An attribute more on every
+        # ACK would make all TCP runs about 5% slower.
+        if packet.spray_value is not None:
+            acknowledgment.spray_value = packet.spray_value
 
         # Echo when this attempt was sent, so that the sender can time the round
         # trip.

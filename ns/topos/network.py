@@ -450,6 +450,8 @@ class Network:
         "feedback" uses the same values, skipping each for `hold` seconds
         after a congestion echo. Once at least `saturated_pct` percent
         (1 to 100) are held, the sender ignores holds until that share falls.
+        Only DCTCP, selective RoCE and DCQCN sources hear of marks. Any other
+        flow sprays as with "ecmp".
 
         The seed (default 0) and a numeric flow key make the choices repeatable.
         The key defaults to an integer flow ID. For a Days replay pass its

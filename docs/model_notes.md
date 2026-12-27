@@ -394,7 +394,9 @@ Even a full round can miss a path. More values spread the packets more evenly.
 the sender. Here each CNP holds one of the three values leading to core 1
 for 100 µs. Once all three are held, only the value leading to core 3
 remains. If at least `saturated_pct` percent of the values are held, the
-sender ignores the holds until the share drops below that threshold.
+sender ignores the holds until the share drops below that threshold. Only
+DCTCP, selective RoCE and DCQCN sources hear of marks. Any other flow sprays as
+with `ecmp`.
 
 With the same seed (default 0) and integer flow ID, the order repeats across
 runs. Supply an integer `flow_key` for a named flow or to

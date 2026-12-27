@@ -87,11 +87,15 @@ nvlink_delay_ns = 25
 """
     topology += f'[routing]\npolicy = "Spray"\nspray = "{mode}"\n'
     if mode in ("ecmp", "feedback"):
-        # Sometimes there are fewer entropy values than paths.
-        topology += f"entropy_count = {rng.randint(1, 64)}\n"
+        # Sometimes there are fewer entropy values than paths. With feedback a
+        # flow has to come back to the same value while it is held.
+        most = 8 if mode == "feedback" else 64
+        topology += f"entropy_count = {rng.randint(1, most)}\n"
+    longer = 1
     if mode == "feedback":
+        longer = rng.randint(4, 10)
         topology += f"hold_ns = {rng.randint(1, 200) * 1000}\n"
-        topology += f"saturated_pct = {rng.randint(1, 100)}\n"
+        topology += f"saturated_pct = {rng.randint(rng.choice([1, 50, 100]), 100)}\n"
 
     # Allow drops only when the fabric has no flow control. Marking replaces
     # the waiting limit in packets with a limit in bytes.
@@ -120,7 +124,7 @@ ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5
 
     # Let TCP's one-second timer expire on short queues. In shorter runs
     # a packet may still be on the card or in flight at the cutoff.
-    if capacity:
+    if capacity or mode == "feedback":
         config = config.replace("duration = 0.0001", "duration = 1.001")
 
     a, b, c = rng.sample(range(hosts), 3)
@@ -129,12 +133,12 @@ ecn = {{ kmin_bytes = {mtu // 2}, kmax_bytes = {min(limit, 2 * mtu)}, pmax = 0.5
     rng.shuffle(kinds)
     for (src, dst), kind in zip(pairs, kinds, strict=True):
         if kind == "constant":
-            params = traffic(8 * mtu, mtu, interval_ns=rng.choice([1, 100, 1000]))
+            params = traffic(longer * 8 * mtu, mtu, interval_ns=rng.choice([1, 100, 1000]))
             config += flow("PacketDistribution", params, src, dst)
         elif kind == "selective-dcqcn":
             # Reliable DCQCN echoes congestion on selective ACKs. The
             # unreliable source ("cnp") sends separate notifications.
-            params = traffic(rng.randint(4 * mtu, 8 * mtu), mtu)
+            params = traffic(longer * rng.randint(4 * mtu, 8 * mtu), mtu)
             params += f"""[flow.traffic.roce]
 congestion_control = "dcqcn"
 recovery = "selective"
@@ -147,7 +151,7 @@ max_rate_gbps = {gbps}
 """
             config += flow("RoCE", params, src, dst)
         else:
-            config += message(rng, src, dst, kind, mtu, gbps)
+            config += message(rng, src, dst, kind, mtu, gbps, longer)
     return config
 
 
@@ -361,6 +365,13 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
     counts["drops"] = sum(row[2] == "dropped" for row in rec.arrivals)
     counts["marks"] = sum(row.marked for row in rec.packets.values())
     counts.update(row.kind for row in rec.packets.values())
+
+    # Each send uses up one position of the permutation, and so does each skip.
+    if mode == "feedback":
+        positions = sum(
+            spray.cursor for host in net.hosts.values() for spray in host.spray_feedback.values()
+        )
+        counts["skips"] = positions - sum(row.kind.endswith("data") for row in rec.packets.values())
     return counts
 
 
@@ -445,6 +456,7 @@ def main() -> None:
         f"{totals['ecmp']} ecmp, {totals['feedback']} feedback. "
         f"{totals['packets']} packets, {totals['drops']} drops, "
         f"{totals['marks']} marks or echoes, {totals['holds']} holds or renewals, "
+        f"{totals['skips']} skips, "
         f"{totals['tcp retries']} TCP retries, "
         f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."
     )

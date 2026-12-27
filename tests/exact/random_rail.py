@@ -36,9 +36,11 @@ from tests.exact.random_fabric import DISCIPLINES
 from tests.topos.test_days_network import observe_path
 
 
-def message(rng: Random, src: int, dst: int, kind: str, mtu: int, gbps: int) -> str:
+def message(
+    rng: Random, src: int, dst: int, kind: str, mtu: int, gbps: int, longer: int = 1
+) -> str:
     """Give each message its own flow, sometimes starting in the same nanosecond."""
-    params = traffic(rng.randint(3 * mtu, 8 * mtu), mtu, rng.choice([0, 0, 1, 500]))
+    params = traffic(longer * rng.randint(3 * mtu, 8 * mtu), mtu, rng.choice([0, 0, 1, 500]))
     if kind in ("TCPReno", "TCPCubic", "DCTCP"):
         transport = "TCP"
         params += f'[flow.traffic.tcp]\ncc_algorithm = "{kind}"'
