@@ -1,7 +1,7 @@
 """Replay lossless v0.5.0 runs with distinct arrival times across flows."""
 
-from collections.abc import Generator, Hashable
 import json
+from collections.abc import Generator, Hashable
 from pathlib import Path
 
 import networkx as nx
@@ -137,7 +137,7 @@ def test_scheduler(name: str) -> None:
     trace = Trace(PacketSink(env))
     server.out = trace
 
-    def arrivals() -> Generator[simpy.Event, None, None]:
+    def arrivals() -> Generator[simpy.Event]:
         """Build two backlogs while the first packet is still in service."""
         packets = [
             (0, 1200),

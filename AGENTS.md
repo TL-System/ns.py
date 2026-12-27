@@ -12,6 +12,7 @@ editable mode, including pytest, ruff and ty. To refresh dependencies, run
 `uv lock --upgrade` followed by `uv sync --locked` and review the lockfile diff.
 
 - `uv run --locked ruff format` formats the code. CI fails if a file is not formatted.
+- `uv run --locked ruff check` lints the code. Add `--fix` to apply the safe fixes.
 - `uv run --locked ty check` checks the package, scripts, examples and tests.
 - `uv run --locked pytest -q` runs regressions. Add new suites under
   `tests/<module>/test_<feature>.py`.

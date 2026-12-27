@@ -35,7 +35,7 @@ def test_continuous_service_without_waiting(
     waiting = ServerMonitor(env, server, lambda: 1)
     total = ServerMonitor(env, server, lambda: 1, pkt_in_service_included=True)
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Supply one 1000-byte packet per second, exactly the link rate."""
         for i in range(5):
             server.put(Packet(env.now, 1000, i))

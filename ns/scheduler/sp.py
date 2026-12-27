@@ -1,7 +1,7 @@
 """Static priority with FIFO ties, as in Days' scalar/sp.rs."""
 
-from collections.abc import Hashable
 import uuid
+from collections.abc import Hashable
 
 import simpy
 

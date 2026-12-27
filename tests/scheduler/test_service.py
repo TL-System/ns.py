@@ -17,7 +17,6 @@ from ns.switch.fair import FairPacketSwitch
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import SERVICE, TIMER, Origin, call_at, seconds, to_ns
 
-
 SERVERS = [SPServer, DRRServer, WRRServer, VirtualClockServer, WFQServer]
 type ServerType = type[SPServer | DRRServer | WRRServer | VirtualClockServer | WFQServer]
 
@@ -58,7 +57,7 @@ def test_waiting_limit_and_yielding_a_shared_admission_event(kind: ServerType) -
     server = kind(env, 8_000_000_000, [1], waiting_limit=1)
     server.out = sink = Recorder(env)
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Fill the one waiting slot, then reuse it during serialization."""
         admitted = server.put(Packet(0, 10, 0))
         assert admitted is not None and admitted.processed

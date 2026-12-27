@@ -1,3 +1,4 @@
+import itertools
 import json
 from pathlib import Path
 
@@ -69,7 +70,7 @@ def test_fixed_flow_format_and_empty_trace(tmp_path):
     ],
 )
 def test_invalid_trace_timing_and_size_raise_value_error(tmp_path, rows):
-    env, source, sink = replay(tmp_path, rows)
+    env, _source, _sink = replay(tmp_path, rows)
     with pytest.raises(ValueError):
         env.run()
 
@@ -103,7 +104,7 @@ def test_sources_replay_actual_days_cpu_fifo_input(tmp_path, source_kind):
     else:
         intervals = iter(
             (later["arrival_ns"] - earlier["arrival_ns"]) / 1e9
-            for earlier, later in zip(rows, rows[1:])
+            for earlier, later in itertools.pairwise(rows)
         )
         sizes = iter(row["size_bytes"] for row in rows)
         source = DistPacketGenerator(

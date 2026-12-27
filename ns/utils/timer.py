@@ -49,7 +49,7 @@ class Timer:
         self._key = self.origin.draw() if self.origin is not None else None
         self.stopped = False
 
-    def run(self) -> Generator[simpy.Event, None, None]:
+    def run(self) -> Generator[simpy.Event]:
         """Check the current deadline after arrivals, before service selection."""
         while not self.stopped:
             if self._pending is None or self._pending.processed:

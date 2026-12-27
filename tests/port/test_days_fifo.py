@@ -11,7 +11,6 @@ from ns.packet.sink import PacketSink
 from ns.port.port import Port
 from ns.port.wire import Wire
 
-
 FIXTURE = Path(__file__).resolve().parents[1] / "reference" / "days_fifo.json"
 NS_PER_SECOND = 1_000_000_000
 # Floating-point accumulation only: 1 fs, far below Days' 1 ns time quantum.

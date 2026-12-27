@@ -14,7 +14,6 @@ from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 from ns.utils.schedule import Origin, call_at, seconds, to_ns
 
-
 DAYS = Path(__file__).resolve().parents[1] / "reference" / "days"
 SERVERS = {"sp": SPServer, "drr": DRRServer, "wrr": WRRServer, "wfq": WFQServer}
 FIXTURES = {name: json.loads((DAYS / f"{name}.json").read_text()) for name in SERVERS}

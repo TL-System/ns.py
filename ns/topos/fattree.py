@@ -47,7 +47,7 @@ def build(k: int) -> nx.Graph:
         raise ValueError("k must be a positive even integer")
 
     topo = nx.Graph()
-    topo.name = "fat_tree_topology(%d)" % (k)
+    topo.name = f"fat_tree_topology({k})"
 
     # Create core nodes
     n_core = (k // 2) ** 2

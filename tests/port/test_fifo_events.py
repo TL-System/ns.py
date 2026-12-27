@@ -67,7 +67,7 @@ def test_rate_at_arrival_output_at_delivery_and_rounding_per_packet() -> None:
     env = simpy.Environment()
     port = Port(env, 3_000_000_000)
 
-    def source() -> Generator[simpy.Event, None, None]:
+    def source() -> Generator[simpy.Event]:
         """A yielding source can enqueue a whole burst without advancing time."""
         for i in range(3):
             event = port.put(Packet(0, 1, i))
@@ -214,7 +214,7 @@ def test_wire_keeps_exact_delivery_times_after_repeated_timeouts() -> None:
     wire = Wire(env, lambda: seconds(100))
     wire.out = Sink(env)
 
-    def send() -> Generator[simpy.Event, None, None]:
+    def send() -> Generator[simpy.Event]:
         """Send every 0.1 s using SimPy's floating-point clock."""
         for i in range(1, 101):
             yield env.timeout(0.1)

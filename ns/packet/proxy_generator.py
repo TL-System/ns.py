@@ -126,7 +126,7 @@ class _ProxyIO:
             _, _, packet = heapq.heappop(self._pending)
             self.send_to_app(packet)
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Poll wall sockets, then yield positive simulation seconds each round.
 
         Plain Environment time catches up to elapsed monotonic time. If other

@@ -112,7 +112,7 @@ class TwoRateTokenBucketShaper:
             remove_packet(store, packet)
             callback(packet)
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait for FIFO work and missing gating tokens; colors precede waits."""
         while True:
             if self.zero_downstream_buffer:

@@ -5,8 +5,8 @@ packet size, and whose bucket rate is half of the input packet rate.
 This example also shows a method of plotting packet arrival and exit times.
 """
 
-import simpy
 import matplotlib.pyplot as plt
+import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink

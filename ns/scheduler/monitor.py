@@ -9,7 +9,6 @@ import simpy
 
 from ns.utils.schedule import SERVICE, ScheduledEvent, to_ns
 
-
 # A replacement arriving at a completion can enter service without waiting.
 AFTER_SERVICE = SERVICE + 1
 
@@ -65,7 +64,7 @@ class ServerMonitor:
 
         self.action = env.process(self.run())
 
-    def run(self) -> Generator[simpy.Event, None, None]:
+    def run(self) -> Generator[simpy.Event]:
         """Sample after deliveries and service choices at each instant."""
         while True:
             interval = self.dist()

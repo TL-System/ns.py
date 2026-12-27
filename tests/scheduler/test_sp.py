@@ -219,7 +219,7 @@ def test_arrivals_during_service_do_not_schedule_extra_wakeups() -> None:
     server.put(packets[0])
     next_events = []
 
-    def arrivals() -> Generator[simpy.Event, None, None]:
+    def arrivals() -> Generator[simpy.Event]:
         """Inject one packet halfway through each transmission."""
         yield env.timeout(0.5)
         for item in packets[1:]:

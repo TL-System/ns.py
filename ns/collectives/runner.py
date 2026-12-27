@@ -68,7 +68,7 @@ class Collective:
         self.done = env.all_of(self.acked or starts.values())
         self._last_ack = seconds(end_ns)
 
-        def transfer(m: Message, flow: Flow) -> Generator[simpy.Event, None, None]:
+        def transfer(m: Message, flow: Flow) -> Generator[simpy.Event]:
             """Release a message at the instant its last prerequisite completes."""
             src, dst = net.hosts[flow.src], net.hosts[flow.dst]
             waits = [

@@ -14,7 +14,6 @@ from ns.scheduler.drr import DRRServer
 from ns.scheduler.sp import SPServer
 from ns.scheduler.wfq import WFQServer
 
-
 REFERENCE = Path(__file__).resolve().parents[1] / "reference"
 FIXTURE = json.loads((REFERENCE / "days_schedulers.json").read_text(encoding="utf-8"))
 CASES = {case["name"]: case for case in FIXTURE["cases"]}
