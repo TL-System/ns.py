@@ -35,6 +35,8 @@ A script that reads `packet_count` at exactly that nanosecond can therefore
 see one packet fewer than with a separate `Wire`. Drops are the same.
 An output with a scheduler (`FairPacketSwitch`, or a switch with `ecn`, `pfc`
 or `credit`) takes no delay and needs a `Wire`.
+`Host(env, rate, delay=5e-6)` includes the delay of a host's link in the same
+way. It reads `out` when it starts to send a packet.
 Packets in flight only occupy the buffer with `zero_downstream_buffer=True`,
 in which case `store.items` includes them until downstream release.
 
@@ -76,8 +78,8 @@ to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
 without a route raises an error. PAUSE frames and credits take the
 `reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
 link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Access a port as `net.ports[u, v]`. A plain FIFO port
-includes the delay of its link, which saves an event per packet. For a tap
+replace a transmitter. Access a port as `net.ports[u, v]`. A host and a plain FIFO
+port include the delay of their link, which saves an event per packet. For a tap
 or a stage between port and link, get the separate wire `net.wires[u, v]`
 before the first packet. For a [shared buffer](#scheduling-choices), use
 `net.switches[u].egress_ports[net.port_numbers[u, v]]`.
@@ -171,6 +173,63 @@ travel one link back to the transmitter that sent the packet, on either path.
 Set `reverse_delay` to the link's propagation delay. [HPCC](#hpcc) reserves
 space for one stamp per data switch. ACKs and NACKs carry those stamps
 unchanged, even when they visit more or fewer switches on the way back.
+
+## Per-packet spraying
+
+ECMP chooses a path once per flow. [`net.spray`](../ns/topos/network.py)
+chooses again for every data packet. Here the same eight packets cross a
+fat tree three times. Each of the four paths passes through a different
+core switch, numbered 0 to 3.
+
+```python
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import fattree
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+graph = fattree.build(4)
+paths = all_shortest_paths(graph, 20, 32)
+
+for policy in ("ECMP", "random", "permute"):
+    env = simpy.Environment()
+    net = Network(env, graph, rate=8e9)
+    if policy == "ECMP":
+        net.route(0, ecmp(paths, 0, seed=7))
+    else:
+        net.spray(0, paths, mode=policy, seed=7)
+
+    net.hosts[32].receivers[0] = PacketSink(env)
+    ConstantSource(net.hosts[20], packet_size=1000, interval=1e-6, size=8000)
+    env.run()
+    print(policy, [net.switches[i].demux.packets_received for i in range(4)])
+```
+
+```text
+ECMP [0, 0, 8, 0]
+random [4, 2, 1, 1]
+permute [2, 2, 2, 2]
+```
+
+`random` draws independently for every send. `permute` (the default) visits
+each path once per round. Every round draws a new starting position and
+walks forward or backward from there. With the same seed (default 0) and
+integer flow ID, the order repeats across runs. Supply an integer
+`flow_key` for a named flow or to
+[repeat Days' choices](exact.md#per-packet-spraying).
+
+The first switch writes the path number into `packet.spray_index` before
+the output queue can drop it. A retransmission gets a fresh choice. The
+flow ID and scheduling class stay the same on every path. ACKs, NACKs,
+ECN echoes and CNPs retrace the first path in the list unless you give
+`reply_path` separately. PAUSE frames and credits still go back one link.
+
+Different queueing delays can reorder packets. TCP responds with duplicate
+ACKs and may retransmit a segment that is still on the way. For reliable
+RoCE, use selective recovery. Go-back-N treats reordering as loss. Days
+refuses spraying with Go-back-N, HPCC or Swift. ns.py does not check this.
 
 ## Scheduling choices
 

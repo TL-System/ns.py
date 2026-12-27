@@ -153,6 +153,8 @@ class Swift:
         self.mtu = mtu
         self.total_bytes = total_bytes
         self.snd_una = 0
+
+        # Set by the SwiftRoCE sender that takes this controller: one per flow.
         self._bound = False
 
         # Window limits and gains, all in Q16. The NIC target is a level.
@@ -167,6 +169,8 @@ class Swift:
         # Check after rounding. A tiny positive window can round down to zero
         # and would make the gap infinite.
         initial = _q16(initial_cwnd)
+
+        # The window limits, with 65536 packets as the most that Days accepts.
         if type(max_cwnd) is not int or not 1 <= max_cwnd <= 65536:
             raise ValueError(f"Swift max_cwnd must be an integer from 1 to 65536, got {max_cwnd}.")
         if not 0 < self.min_cwnd_q16 <= initial <= self.max_cwnd_q16:
@@ -174,21 +178,30 @@ class Swift:
                 f"Swift needs 0 < min_cwnd ({min_cwnd}) <= initial_cwnd ({initial_cwnd}) "
                 f"<= max_cwnd ({max_cwnd}) after Q16 rounding."
             )
+
+        # The gains. A cut of the whole window (max_cut = 1) is not allowed.
         if not 0 < self.ai_q16 <= self.max_cwnd_q16:
             raise ValueError(f"Swift ai must be positive and at most {max_cwnd}, got {ai}.")
         if not 0 <= self.beta_q16 <= Q16 or not 0 <= self.max_cut_q16 < Q16:
             raise ValueError(f"Need 0 <= beta ({beta}) <= 1 and 0 <= max_cut ({max_cut}) < 1.")
         if not 0 < self.ema_q16 <= Q16:
             raise ValueError(f"Swift needs 0 < ema_alpha <= 1, got {ema_alpha}.")
+
+        # A level is at most 31, and no level is below a target of 0.
         if type(rx_target) is not int or not 1 <= rx_target <= 31:
             raise ValueError(f"Swift rx_target must be an integer from 1 to 31, got {rx_target}.")
 
         # The target delay of this path in ns, and the table of adders.
         path = base_target_ns, hops, hop_ns, flow_scale_ns
+
+        # All four are whole numbers, and the times are in whole ns.
         if any(type(value) is not int or value < 0 for value in path):
             raise ValueError(
                 f"base_target_ns, hops, hop_ns, flow_scale_ns need integers >= 0. Got {path}."
             )
+
+        # Scaling depends on where the window is between its limits. With one
+        # possible window it would silently add nothing, so refuse it.
         if flow_scale_ns and self.min_cwnd_q16 == self.max_cwnd_q16:
             raise ValueError("Swift flow_scale_ns needs min_cwnd below max_cwnd.")
         self.base_target_ns = base_target_ns
@@ -216,9 +229,11 @@ class Swift:
 
     @property
     def target_delay(self) -> int:
-        """Add the delay of the bin containing the current fabric window.
+        """The delay in ns that the fabric delay is compared with.
 
-        The result, in ns, is what the fabric delay is compared with.
+        It is the base target, plus `hop_ns` for each link, plus an adder for a
+        small fabric window. The adder is looked up in a table: windows that are
+        close together share one entry (a "bin"), and so one value.
         """
         w = self.fcwnd_q16
 
@@ -229,6 +244,8 @@ class Swift:
         elif w >= self.max_cwnd_q16:
             index = -1
         else:
+            # `exponent` is the position of the leading bit of w, and `quarter`
+            # the value of the two bits below it (fewer for the tiniest w).
             exponent = w.bit_length() - 1
             quarter = (w - (1 << exponent)) >> max(0, exponent - 2)
             index = 1 + 4 * exponent + quarter

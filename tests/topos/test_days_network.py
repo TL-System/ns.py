@@ -1,22 +1,27 @@
 """Replay Days scalar packet traces through real switches."""
 
-from itertools import pairwise
+from itertools import count, pairwise
 from pathlib import Path
+from typing import Any
 
 import networkx as nx
+import pytest
 import simpy
 
 from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
+from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.ecn import ECNRamp
 from ns.topos import fattree, rail, routing
 from ns.topos.network import Network
-from ns.utils.recorder import Recorder
+from ns.utils.recorder import Recorder, Tap
 from scripts.days_reference import FIXTURES, PACKET_FILES
 
 
@@ -45,6 +50,74 @@ def observe_path(
         tx.out = FIBDemux(ends={fid: before}, default=tx.out)
         wire.out = FIBDemux(ends={fid: after}, default=wire.out)
     return links
+
+
+def observe_spray(
+    net: Network,
+    rec: Recorder,
+    fid: int,
+    paths: list[list[int]],
+    key: int,
+    mode: str,
+    seed: int,
+    *,
+    kind: str | None = None,
+    card: bool = False,
+) -> Tap:
+    """Predict the route at the source and check it against the real switches."""
+    src, dst = paths[0][0], paths[0][-1]
+    routes = [[net.ports[edge].origin.number for edge in pairwise(path)] for path in paths]
+
+    # Days counts sends at the host, even when the packet has to wait there.
+    # A RoCE frame is already on the card when it is built.
+    source = rec.source(None if card else net.hosts[src].tx, route=[], kind=kind)
+    sends = count()
+    pending: dict[int, list[int]] = {}
+
+    def enqueue(packet: Packet) -> Any:
+        result = source.put(packet)
+        assert packet.uid is not None
+        pending[packet.uid] = routing.spray(routes, key, next(sends), mode, seed)
+        return result
+
+    def tap(edge: tuple[int, int]) -> None:
+        tx, wire = net.ports[edge], net.wires[edge]
+        link = tx.origin.number
+        before, after = tx.out, wire.out
+
+        # The next output is the target in both CSVs. At the last link the
+        # target is the destination host itself.
+        def target(packet: Packet) -> int:
+            assert packet.uid is not None
+            row = rec.packets[packet.uid]
+            assert row.route[row.hop] == link
+            if edge[1] == dst:
+                return net.hosts[dst].origin.number
+            return row.route[row.hop + 1]
+
+        def depart(packet: Packet) -> Any:
+            # Days leaves the route empty until the first departure.
+            if edge[0] == src:
+                assert packet.uid is not None
+                rec.packets[packet.uid].route = pending.pop(packet.uid)
+            return rec.departure(before, link=link, source=link, target=target(packet)).put(packet)
+
+        def arrive(packet: Packet) -> Any:
+            end = "delivered" if edge[1] == dst else None
+            result = rec.arrival(after, link=link, node=target(packet), disposition=end).put(packet)
+
+            # Check the choice even if the first output dropped this packet.
+            assert packet.uid is not None and packet.spray_index is not None
+            assert routes[packet.spray_index] == rec.packets[packet.uid].route
+            return result
+
+        tx.out = FIBDemux(ends={fid: Tap(depart)}, default=before)
+        wire.out = FIBDemux(ends={fid: Tap(arrive)}, default=after)
+
+    # Shared links see the packet once, whichever path the switch chose.
+    for edge in {edge for path in paths for edge in pairwise(path)}:
+        tap(edge)
+    return Tap(enqueue)
 
 
 def check_trace(rec: Recorder, tmp_path: Path, name: str) -> None:
@@ -118,6 +191,27 @@ def test_days_rail_ecmp(tmp_path: Path) -> None:
 
     env.run()
     check_trace(rec, tmp_path, "ecmp_rail")
+
+
+@pytest.mark.parametrize("mode", ["random", "permute"])
+def test_days_spray(tmp_path: Path, mode: str) -> None:
+    """Eight sends through a k=4 fat tree with one host per edge switch."""
+    env = simpy.Environment()
+    rec = Recorder(env)
+    graph = fattree.build(4)
+    graph.remove_nodes_from(range(21, 36, 2))
+    net = Network(env, graph, rate=8e9, delay=100e-9, waiting_limit=32)
+
+    # The two references have the same traffic and hence the same flow key.
+    paths = routing.all_shortest_paths(graph, 20, 32)
+    key = 7044965913799401231
+    net.spray(0, paths, mode=mode, seed=7, flow_key=key)
+    net.hosts[32].receivers[0] = PacketSink(env)
+    source = ConstantSource(net.hosts[20], 1000, 1e-6, size=8000)
+    source.out = observe_spray(net, rec, 0, paths, key, mode, 7)
+
+    env.run()
+    check_trace(rec, tmp_path, f"spray_{mode}")
 
 
 def test_days_dcqcn_notifications_retrace_the_data_path(tmp_path: Path) -> None:

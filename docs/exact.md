@@ -212,6 +212,36 @@ scenario and first differing row. The count excludes inputs Days refused.
 uv run --locked python tests/exact/random_rail.py --days "$DAYS" --seed 20261227 --cases 200
 ```
 
+## Per-packet spraying
+
+The [network tests](../tests/topos/test_days_network.py) check all three
+CSVs for [`spray_random`](../tests/reference/days/spray_random.json) and
+[`spray_permute`](../tests/reference/days/spray_permute.json). Each sends
+eight packets from host 0 to host 6 on a four-port fat tree. These are
+nodes 20 and 32 in the [Python example](model_notes.md#per-packet-spraying).
+To replay these references, use `seed=7` and `flow_key=7044965913799401231`.
+
+Days draws a path when a host queues a data packet or builds a RoCE frame.
+The host has one link and sends each flow's data in order. Pauses, credits
+and other flows can delay a packet without changing that order. So
+`Network.spray` counts attempts at the first switch. The test also counts
+at the host and checks the path index on arrival, even on a drop. Replies
+use the first path from receiver to sender.
+
+```sh
+uv run --locked pytest -q tests/topos/test_days_network.py -k spray
+uv run --locked python tests/exact/random_spray.py --days "$DAYS" --seed 834120000 --cases 1500
+```
+
+The [seeded check](../tests/exact/random_spray.py) reads the flow keys in
+sorted flow order from Days' `state.txt`. It runs the network from the
+scenario and those keys before comparing any CSVs. Both modes run on fat
+trees and rail fabrics with all five queue disciplines. Traffic includes
+constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and
+without DCQCN, and plain DCQCN. Short queues cause drops and retries.
+Other runs enable PFC or link credits. To replay a mismatch, use the
+reported seed and `--cases 1`. Inputs refused by Days are counted separately.
+
 ## Switch settings
 
 Each directed switch link has its own queue. The scenario's `[switch]`
@@ -299,10 +329,10 @@ serialization up to whole nanoseconds. The run includes the final nanosecond
 of the scenario. A queued packet has a descriptor, and a packet in flight
 can have a departure without a matching arrival.
 
-The [ECMP checks](#rail-ecmp) run `ecmp_fat_tree` and `ecmp_rail` separately
+The [ECMP](#rail-ecmp) and [spraying](#per-packet-spraying) checks run
+`ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute` separately
 from `scripts/compare_days.py`. The remaining references are outside these checks.
 
-- Routing includes `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
   `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.

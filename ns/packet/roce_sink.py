@@ -175,11 +175,19 @@ class RoCESink(PacketSink):
         return self._accepted
 
     def _reserve(self, packet: Packet) -> bool:
-        """Make room for an arriving frame. This receiver never runs out of it."""
+        """Make room for an arriving frame, or say that there is none.
+
+        `put` asks before it looks at the frame's offset, and answers False with
+        a "resource_nack". This receiver never runs out of room. `SwiftSink` can.
+        """
         return True
 
     def _inform(self, reply: Packet, packet: Packet, kind: str) -> None:
-        """Name the reply and add what the sender's congestion control reads."""
+        """Name the reply and add what the sender's congestion control reads.
+
+        `kind` is "ack", "nack" or "resource_nack". The reply's own kind adds the
+        protocol as a prefix, and a subclass may replace this method to do so.
+        """
 
         # DCQCN's sender needs the echo of the congestion mark.
         reply.ece = packet.ce
@@ -197,9 +205,34 @@ class RoCESink(PacketSink):
 class SwiftSink(RoCESink):
     """Receive one Swift flow, draining the card at rx_service_rate bits/s.
 
-    The card keeps every arriving frame in a buffer until the application has
-    read it. Even a duplicate or a frame beyond a gap must fit there before the
-    card can look at its offset. A full buffer refuses the frame with a NACK.
+    **The buffer.** The card keeps every arriving frame in a buffer until the
+    application has read it. The application reads one frame at a time, in the
+    order of arrival. Even a duplicate or a frame beyond a gap must fit there
+    before the card can look at its offset. The buffer has two limits (the
+    "pools"), one in frames and one in payload bytes. A frame that would exceed
+    either is refused with a resource NACK.
+
+    **No events for reads.** When a frame is admitted, the time at which the
+    application will finish it is already known: it starts after the frame ahead
+    of it and takes size / rate. The buffer only matters when a frame arrives or
+    someone asks how full it is. So the sink does nothing until then, and first
+    removes the frames that have been read in the meantime.
+
+    **Ties.** A frame that arrives in the very nanosecond in which the
+    application finishes another one comes first: it still finds that one in the
+    buffer. A fixed rule keeps the result independent of the order in which
+    events of one nanosecond run, and this is the order Days uses.
+
+    **Smoothed fill.** The sender should react to a buffer that stays full, not
+    to one short burst. So the sink keeps a moving average of the frames and of
+    the bytes in use: new = (1 - a) * old + a * sample, with a sample after each
+    admission and each read. The gain a is the sender's `ema_alpha`. Averages and
+    gain are Q16.16 fixed-point numbers: integers that count units of 1 / 65536,
+    which keeps fractions and gives the same result on every machine.
+
+    **The level.** Replies report `rx_level`, the fuller of the two averages as
+    a fraction of its limit, in steps of 1 / 32 rounded down and at most 31. The
+    number fits in five bits of a Falcon header.
 
     Parameters
     ----------
@@ -241,6 +274,8 @@ class SwiftSink(RoCESink):
             rec_arrivals=rec_arrivals,
             rec_waits=rec_waits,
         )
+
+        # The rate must be whole bits/s. 4096 frames is the limit that Days has.
         if host.env is not env:
             raise ValueError("The sink and its host must share an environment.")
         if not rx_service_rate.is_integer() or rx_service_rate <= 0:
@@ -250,12 +285,16 @@ class SwiftSink(RoCESink):
         if rx_bytes is not None and (type(rx_bytes) is not int or rx_bytes <= 0):
             raise ValueError(f"rx_bytes must be a positive integer, got {rx_bytes}.")
 
-        # The sender supplies the default byte limit and its smoothing gain.
+        # How fast the application reads, and the two limits of the buffer.
         self.rx_service_rate = int(rx_service_rate)  # bits/s
         self.rx_packets = rx_packets
+
+        # The sender supplies the default byte limit (0 until then) and its
+        # smoothing gain in Q16 (0 means that no sender is connected).
         self.rx_bytes = rx_bytes or 0
         self._weight = 0
 
+        # One entry per frame in the buffer, oldest first, and the bytes in it.
         # Each reservation records when the application finishes reading it.
         self._queue: deque[tuple[int, int]] = deque()  # (finish ns, bytes)
         self._bytes = 0
@@ -264,6 +303,8 @@ class SwiftSink(RoCESink):
 
     def _sample(self) -> None:
         """Sample both pools after every admission and every release."""
+
+        # `keep` is 1 - a in Q16.
         # The new sample is a whole count. Multiplying by the Q16 gain
         # already gives a Q16 value, so only the old term needs division.
         keep = Q16 - self._weight
@@ -272,6 +313,9 @@ class SwiftSink(RoCESink):
 
     def _drain(self, now: int) -> None:
         """Catch up without events. Arrivals precede drains at the same ns."""
+
+        # Remove, oldest first, every frame read before `now` (ns), and take the
+        # samples one by one. The strict `<` is the tie rule.
         while self._queue and self._queue[0][0] < now:
             _, size = self._queue.popleft()
             self._bytes -= size
@@ -291,16 +335,24 @@ class SwiftSink(RoCESink):
 
     @property
     def rx_level(self) -> int:
-        """Report the fuller pool on Falcon's 32-level scale."""
+        """Report the fuller pool on Falcon's 32-level scale, from 0 to 31."""
         self._drain(to_ns(self.env.now))
+
+        # average / limit * 32, rounded down. The average is in Q16, so the
+        # limit is scaled by Q16 too. A full pool gives 32, which is capped.
         packets = self._packets_q16 * 32 // (self.rx_packets * Q16)
         size = self._bytes_q16 * 32 // (self.rx_bytes * Q16) if self.rx_bytes else 0
         return min(31, max(packets, size))
 
     def _reserve(self, packet: Packet) -> bool:
         """An arrival needs room in both pools before Go-back-N inspects it."""
+
+        # A SwiftRoCE sender must have set up this sink.
         if packet.kind != "swift_data" or packet.sent_time is None or not self._weight:
             raise ValueError("Connect a SwiftRoCE sender to this SwiftSink with sink=.")
+
+        # Free what has been read, then check both limits. A refused frame takes
+        # no room and adds no sample.
         now = to_ns(self.env.now)
         self._drain(now)
         size = int(packet.size)

@@ -54,14 +54,15 @@ def test_link_settings_apply_in_both_directions() -> None:
     assert net.switches["s"].demux.packets_received == 2
 
 
-@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize("split", [[], [("s", "b")], [("a", "s")], [("a", "s"), ("s", "b")]])
 def test_a_plain_link_needs_one_event_unless_a_script_asks_for_its_wire(
-    split: bool,
+    split: list[tuple[str, str]],
 ) -> None:
     env = CountingEnvironment()
     net = Network(env, line(), rate=8e9, delay=seconds(4))
-    if split:
-        assert net.wires["s", "b"].out is net.hosts["b"]
+    ends = {("a", "s"): net.switches["s"], ("s", "b"): net.hosts["b"]}
+    for link in split:
+        assert net.wires[link].out is ends[link]
     net.route(0, ["a", "s", "b"])
     net.hosts["b"].receivers[0] = sink = PacketSink(env)
     for i in range(3):
@@ -69,10 +70,10 @@ def test_a_plain_link_needs_one_event_unless_a_script_asks_for_its_wire(
     env.run()
     # At 8 and 4 Gbit/s serialization takes 1 and 2 ns per byte.
     assert sink.arrivals[0] == [seconds(10 + 4 + 20 * i + 7) for i in (1, 2, 3)]
-    assert env.steps == (16 if split else 13)  # One more for each packet.
-    if not split:
+    assert env.steps == 10 + 3 * len(split)  # One more for each packet and wire.
+    for link in ends.keys() - set(split):
         with pytest.raises(ValueError, match="before the first packet"):
-            net.wires["s", "b"]
+            net.wires[link]
 
 
 def test_a_stage_set_before_asking_for_the_wire_stays_in_place() -> None:

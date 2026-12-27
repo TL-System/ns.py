@@ -100,6 +100,8 @@ The network components that have already been implemented include:
 
 * [Rail ECMP](docs/model_notes.md#rail-ecmp) lets data and replies use different spines.
 
+* [Per-packet spraying](docs/model_notes.md#per-packet-spraying) spreads a flow across paths.
+
 * `TokenBucketShaper`: a token bucket shaper.
 
 * `TwoRateTokenBucketShaper`: a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.

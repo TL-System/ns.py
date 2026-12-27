@@ -9,8 +9,10 @@ called equal-cost paths. There are two ways to use them:
 - Spraying gives each packet its own choice of path. This spreads the load more
   evenly, but packets can arrive out of order.
 
-Compute all_shortest_paths once per host pair, and pass the list to `ecmp`,
-`fat_tree_ecmp` or `spray`.
+Compute all_shortest_paths once per host pair, and pass the list to `ecmp` or
+`fat_tree_ecmp` for one path, or to `Network.spray` for a choice per packet.
+The function `spray` here answers a single question: which path would packet
+number n of this flow take?
 
 Every choice here depends only on its arguments, so a simulation repeats
 exactly from one run to the next. That is why the code does not use Python's
@@ -22,11 +24,12 @@ The functions that follow Days, a simulator written in Rust, reproduce its
 numbers bit by bit, so that both simulators send a flow the same way.
 """
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from hashlib import blake2b
 from heapq import heappop, heappush
+from itertools import count
 from math import isqrt
 
 import networkx as nx
@@ -278,6 +281,39 @@ def _permutation(seed: int, key: int, epoch: int) -> tuple[int, int]:
     return offset, -1 if descending else 1
 
 
+def _spray_index(path_count: int, flow_key: int, packet_number: int, mode: str, seed: int) -> int:
+    """Choose a path by its position in the list, as in Days."""
+
+    # An independent draw for each (flow, packet number).
+    if mode == "random":
+        draw = mix(seed ^ int.from_bytes(b"SPRAY_RN"), flow_key, packet_number)
+        return draw % path_count
+
+    # Walk through the whole list once per round, forwards or backwards.
+    if mode == "permute":
+        epoch, position = divmod(packet_number, path_count)
+        offset, stride = _permutation(seed, flow_key, epoch)
+        return (offset + stride * position) % path_count
+
+    raise ValueError("mode must be 'round_robin', 'random' or 'permute'")
+
+
+def spray_indices(path_count: int, flow_key: int, mode: str, seed: int) -> Iterator[int]:
+    """Give the first switch one path index per send, starting at send zero.
+
+    The switch needs only the number of paths, so it need not keep or search
+    the list of paths. Check the settings before the network installs a route.
+    """
+    if path_count < 1:
+        raise ValueError("Give at least one path for spraying.")
+    if mode not in ("random", "permute"):
+        raise ValueError("Choose 'random' or 'permute' as the spray mode.")
+    if not isinstance(seed, int):
+        raise ValueError("Give an integer seed for spraying.")
+
+    return (_spray_index(path_count, flow_key, n, mode, seed) for n in count())
+
+
 def spray(
     paths: Sequence[list[int]],
     flow_key: int,
@@ -323,15 +359,4 @@ def spray(
     if mode == "round_robin":
         return paths[(_region(paths, flow_key, seed) + packet_number) % count]
 
-    # An independent draw for each (flow, packet number).
-    if mode == "random":
-        draw = mix(seed ^ int.from_bytes(b"SPRAY_RN"), flow_key, packet_number)
-        return paths[draw % count]
-
-    # Walk through the whole list once per round, forwards or backwards.
-    if mode == "permute":
-        epoch, position = divmod(packet_number, count)
-        offset, stride = _permutation(seed, flow_key, epoch)
-        return paths[(offset + stride * position) % count]
-
-    raise ValueError("mode must be 'round_robin', 'random' or 'permute'")
+    return paths[_spray_index(count, flow_key, packet_number, mode, seed)]

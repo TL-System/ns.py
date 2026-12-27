@@ -98,13 +98,26 @@ class HPCCKey(NamedTuple):
 
 @dataclass(frozen=True, order=True)
 class SwiftKey:
-    """Days sorts the receive pools between the window limits and the gains."""
+    """The Swift settings of a flow, in the order in which Days compares them.
 
+    Flows are sorted by their settings to number them as Days does. Days sorts
+    the receive pools between the window limits and the gains, so the fields of
+    this dataclass follow that order.
+    """
+
+    # Base target and hop delay and flow scaling (ns), then the smallest, largest
+    # and initial window (Q16 packets).
     targets_and_windows: tuple[int, ...]
+
+    # The receiver: frames and payload bytes in its buffer, and its read rate.
     rx_packets: int
     rx_bytes: int
     rx_service_bps: int
+
+    # ai, beta, max_cut and ema_alpha (all Q16), then the target NIC level.
     gains_and_target: tuple[int, ...]
+
+    # The controller built from these settings. It takes no part in comparisons.
     cc: Swift = field(compare=False)
 
 
@@ -226,7 +239,11 @@ def dcqcn_key(
 
 
 def swift_key(options: Table, mtu: int) -> SwiftKey:
-    """Keep decimal gains until the controller rounds them to Q16.16."""
+    """Read a [flow.traffic.swift] table and build the controller of one flow.
+
+    Keep decimal gains until the controller rounds them to Q16.16 (integers that
+    count units of 1 / 65536). `mtu` is the payload of a frame in bytes.
+    """
 
     # The receiver counts slots and bytes separately. Convert Gbit/s to
     # whole bit/s before using the drain rate to order flows.
@@ -247,11 +264,14 @@ def swift_key(options: Table, mtu: int) -> SwiftKey:
         if config[name] != int(config[name]):
             raise ValueError(f"Swift {name} must give whole nanoseconds.")
         config[name] = int(config[name])
+
+    # `Swift` names the windows without the "_packets" suffix.
     for name in windows & config.keys():
         config[name.removesuffix("_packets")] = config.pop(name)
 
     # Sort the same rounded values that the controller will use. Comparing
-    # the input decimals can assign different flow IDs on a tie.
+    # the input decimals can assign different flow IDs on a tie. Options that
+    # are left out take the defaults of `Swift`.
     cc = Swift(**config)
     return SwiftKey(
         (
