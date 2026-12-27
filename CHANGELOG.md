@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Emulation mode keeps simulated links at their rate again. Old, since 0.5.0: each
+  proxy read one chunk or datagram per 10 ms, so real traffic was held to that pace,
+  and with both proxies busy the simulated clock could run ahead of the real one.
 - A scheduler or shaper behind a stage with `zero_downstream_buffer=True` raises a
   `ValueError` if it lacks `zero_buffer=True`. Old: it never released a packet's
   place, so the shared buffer filled up and dropped everything after that.
