@@ -132,15 +132,18 @@ class ProxySink(_ProxyIO, PacketSink):
             # rather than silently claiming success or replaying duplicate bytes.
             self._disconnect(sock)
 
-    def put(self, packet: Packet) -> None:
+    def put(self, packet: Packet) -> simpy.Event | None:
         """Record data arrival once and schedule real delivery in wall seconds.
 
-        The simulated network calls this for each packet that arrives.
+        The simulated network calls this for each packet that arrives. Returns
+        None, which means dropped, once the proxy is closed.
         """
         if self.closed:
-            return
+            return None
 
         # Statistics describe arrival here, before the real delivery.
         if packet.payload is not None:  # EOF is control traffic, not application data.
             PacketSink.put(self, packet)
         self._schedule(packet)
+
+        return self._accepted
