@@ -90,9 +90,12 @@ explicit observation boundary and inspect outstanding work. A user process
 that samples at a completion timestamp can run before the delivery.
 
 Use a separate `Wire` for random delays, loss, a shared link, or a tap between
-port and link. `Wire` tests loss on entry, then draws a delay in seconds for each survivor.
-It rounds entry time and delay to the nearest nanosecond. Delays overlap, but
-packets cannot overtake one another. Each survivor schedules one delivery.
+port and link. `Wire(env, 5e-6)` gives every packet a fixed delay of 5 µs.
+With `Wire(env, delay_dist)` the wire calls the function for each survivor
+after testing loss at entry. It rounds entry time and delay in seconds to
+the nearest nanosecond. Delays overlap, but packets cannot overtake one
+another. Each survivor schedules one delivery. `wire.packets_rec` counts
+entries including losses and `wire.store.items` lists the packets in flight.
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with random loss or delay can now differ.
 

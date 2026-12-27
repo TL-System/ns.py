@@ -3,6 +3,7 @@ import simpy
 from ns.packet.packet import Packet
 from ns.port.port import Port
 from ns.port.wire import Wire
+from ns.utils.schedule import seconds
 
 
 class CaptureSink:
@@ -100,3 +101,53 @@ def test_numeric_stop_excludes_delivery_at_boundary():
     assert wire.out.received == []
     env.run()
     assert wire.out.received == [(1, packet)]
+
+
+def test_only_a_positive_number_without_loss_or_debug_is_fixed() -> None:
+    env = simpy.Environment()
+    assert Wire(env, 5e-6).fixed_ns == 5000
+    assert Wire(env, 1).fixed_ns == 1_000_000_000
+    assert not Wire(env, 0.4e-9).fixed_ns
+    assert not Wire(env, -1).fixed_ns
+    assert not Wire(env, lambda: 5e-6).fixed_ns
+    assert not Wire(env, 5e-6, loss_dist=lambda packet_id: 0).fixed_ns
+    assert not Wire(env, 5e-6, debug=True).fixed_ns
+
+
+def test_booked_packets_enter_the_wire_only_when_sending_finishes() -> None:
+    env = simpy.Environment()
+    wire = Wire(env, 4.6e-9)
+    wire.out = sink = CaptureSink(env)
+    first, second = Packet(0, 2, 1), Packet(0, 3, 2)
+    wire.carry(first, 2)
+    wire.carry(second, 5)
+
+    # Neither entry needs an event. At 2 ns only the first packet has entered.
+    assert env.peek() == seconds(7)
+    assert wire.packets_rec == 0 and not wire.store.items
+    env.run(until=seconds(2))
+    assert wire.packets_rec == 1 and wire.store.items == [first]
+    assert first.current_time == seconds(2)
+    env.run(until=seconds(5))
+    assert wire.packets_rec == 2 and wire.store.items == [first, second]
+    assert second.current_time == seconds(5)
+    env.run(until=seconds(8))
+    assert wire.packets_rec == 2 and wire.store.items == [second]
+    env.run()
+    assert wire.packets_rec == 2 and not wire.store.items
+    assert sink.received == [(seconds(7), first), (seconds(10), second)]
+
+
+def test_numeric_delay_tests_loss_at_entry_and_counts_drops() -> None:
+    env = simpy.Environment(initial_time=seconds(1))
+    wire = Wire(env, seconds(3), loss_dist=lambda packet_id: float(packet_id == 1))
+    wire.out = sink = CaptureSink(env)
+    first, second = Packet(0, 1, 1), Packet(0, 1, 2)
+    assert wire.put(first) is None
+    accepted = wire.put(second)
+    assert accepted is not None and accepted.processed
+    assert first.current_time == second.current_time == seconds(1)
+    assert wire.packets_rec == 2 and wire.store.items == [second]
+    env.run()
+    assert sink.received == [(seconds(4), second)]
+    assert wire.packets_rec == 2 and not wire.store.items
