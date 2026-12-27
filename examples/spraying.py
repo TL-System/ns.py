@@ -16,11 +16,16 @@ Paths differ in delay, so packets arrive out of order. The `DCQCNSource` used he
 sends at a fixed rate and resends nothing, so nothing else reacts to the order.
 
 Host 6 sends 100 packets of 1000 bytes to host 7, one per microsecond: its DCQCN
-rate is pinned at 8 Gbit/s, so only the choice of paths differs. A packet takes
-1 µs on a fast link and 8 µs on the slow one. The slow output marks every packet
-that finds another waiting, and the receiver answers each mark with a congestion
-notification (CNP). The last arrival is set by the slow link: about 8 µs for every
-packet sent through it, so 100 packets need 800 µs and a quarter of them 200 µs.
+rate is pinned at 8 Gbit/s, so only the choice of paths differs. A packet takes 1 µs
+on a fast link and 8 µs on the slow one. The slow output marks every packet that it
+sends, and the receiver answers each mark with a congestion notification (CNP). The
+last arrival is set by the slow link: about 8 µs for every packet sent through it,
+so 100 packets need 800 µs and a quarter of them 200 µs.
+
+"One path" is a flow without spraying that got the slow spine, the worst case: on any
+other spine it would be done at 103 µs. Spraying avoids that bad luck, but then every
+flow sends some packets over the slow link.
+
 Here "ecmp" does worse than "permute" because 6 of its 16 values lead to spine 1,
 not the 4 of an even share. "feedback" learns to avoid them from the CNPs. "Late"
 counts the packets that arrive after a packet that was sent after them.
@@ -53,8 +58,9 @@ def run(mode: str) -> None:
     graph = leaf_spine.build(leaves=2, spines=4)
     graph[1][5]["rate"] = 1e9  # bits/s: a degraded link from spine 1 to leaf 5
 
-    # ECN marking: a step, so a queue marks every packet that finds `kmin` bytes
-    # or more waiting. Only the slow output gets a low threshold.
+    # ECN marking: a step, so a queue marks every packet that brings the waiting bytes,
+    # its own included, to `kmin` or more. Only the slow output gets a low threshold:
+    # one packet, so it marks all that it gets.
     never = ECNRamp(kmin=64_000, kmax=64_000, pmax=1, capacity=200_000)  # bytes
     net = Network(env, graph, rate=8e9, ecn=never)
     slow = net.ports[1, 5]

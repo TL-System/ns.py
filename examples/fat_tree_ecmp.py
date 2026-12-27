@@ -15,15 +15,19 @@ bits choose the core switch above it. Going down there is only one way.
 `routing.fat_tree_flow_hash` makes the hash from what the flow carries (its hosts,
 sizes and timing), not from its flow ID.
 
-Hosts 20 to 23 each send 100 packets of 1000 bytes, one per microsecond, to hosts
-28 to 31. Alone, a flow finishes at 105 µs: 99 µs, then six links of 1 µs each,
-all 8 Gbit/s. A link that two flows share gets two packets per microsecond and
-sends one. With the flow hashes, flows 2 and 3 share the link from switch 7 to
-switch 5, which needs 200 µs for their 200 packets. Flows 1 and 2 also share the
-link from switch 5 to core 3: flow 2 arrives there at half its rate, so about 50
-of its packets get in between the 100 of flow 1, which is done near 150 µs. Flow 2
-waits twice. Choosing the two halves of the hash by hand gives every flow a core
-of its own.
+Hosts 20 to 23 each send 100 packets of 1000 bytes, one per microsecond, to hosts 28
+to 31. Alone, a flow finishes at 105 µs: 99 µs, then six links of 1 µs each, all 8
+Gbit/s. A link that two flows share gets two packets per microsecond and sends one.
+With the flow hashes, flows 2 and 3 share the link from switch 7 to switch 5, which
+needs 200 µs for their 200 packets. Flows 1 and 2 also share the link from switch 5
+to core 3: flow 2 arrives there at half its rate, so about 50 of its packets get in
+between the 100 of flow 1, which is done near 150 µs. The packets of flow 2 that
+queued there then leave faster than they came, and on the way down they meet flow 3
+again, on the link from switch 13 to edge switch 15. About 25 packets pile up on it,
+so flows 2 and 3 end near 230 µs, not 205 µs.
+
+Choosing the two halves of the hash by hand gives every flow a core of its own, and no
+link carries two flows.
 
 Output:
     Paths from host 20: to 21 has 1, to 22 has 2, to 28 has 4
