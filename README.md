@@ -469,6 +469,8 @@ backend and a 90-second timeout each:
 uv run --locked python scripts/run_examples.py
 ```
 
-It runs `basic.py`, `parallel_sweep.py`, `tcp.py`, `roce.py`, `allreduce.py`,
-`fattree.py` and `composed_network.py`. Real-traffic proxy and server examples
-need their local client/server setup described above and are run separately.
+It runs every example in [`examples/`](examples/), several at the same time. If an
+example's docstring shows its output, the script checks that the program still prints
+it. The [real-traffic examples](examples/real_traffic/) need the clients and servers
+described above, and the [benchmarks](examples/benchmarks/) take long, so run those
+yourself.
