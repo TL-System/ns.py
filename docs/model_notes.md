@@ -474,6 +474,15 @@ counterpart.
 To share one buffer across stages, set `zero_downstream_buffer=True` on the
 owner and `zero_buffer=True` on its consumer. The owner retains each packet
 until the final consumer releases that exact object, even after reordering.
+Every scheduler and shaper can stand anywhere in such a chain, with both flags in
+the middle. A `Port`, `REDPort` or switch output can only come first. A consumer
+that lacks its flag raises a `ValueError`. If the owner lacks its flag, there is
+no error, but its limit covers just its own stage.
+
+To limit the whole chain, use the `qlimit` of a `Port` or `REDPort`, or the
+`buffer_size` of a switch. A `waiting_limit` counts only the packets waiting for
+the link of its own stage.
+
 A custom consumer calls [`remove_packet`](../ns/utils/retained_store.py)
 with `upstream_store` and `packet`, then calls `upstream_update(packet)`.
 A scheduler's `RetainedStore` returns the packet immediately. A SimPy store
@@ -510,6 +519,19 @@ options, or `telemetry=True` for [HPCC](#hpcc), `SimplePacketSwitch` uses a
 each output is a one-event `Port`. A queue rejection takes no buffer slot. Each
 control message adds one arrival event, outside the data queue. A stopped link
 finishes its current transmission, then schedules nothing until a packet can go.
+
+Each option looks only at the packets waiting in its own stage. If stages
+[share one buffer](#scheduling-choices), most packets wait at the slowest one:
+
+- Give `ecn` to the slowest stage. A faster stage marks too few packets, or none.
+- Give the same `pfc` to the slowest stage and to every scheduler before it, so
+  that a pause travels back from stage to stage. If one lacks it, the pause never
+  reaches the sender, and the shared buffer overflows.
+- Give `credit` to every scheduler before the slowest stage, which returns the
+  credits.
+
+Shapers take none of these options. In such a chain, let a scheduler be the
+slowest stage.
 
 ### ECN
 
