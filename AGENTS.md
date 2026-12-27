@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-The `ns/` package contains the simulator core, grouped by concern (`flow`, `packet`, `port`, `scheduler`, `switch`, `shaper`, `demux`, `topos`). Mirror that layout when adding primitives so imports stay predictable. Keep runnable scenarios in `examples/` so they double as integration tests (e.g., `uv run python examples/basic.py`). Architecture notes, diagrams, and references belong in `docs/`. Treat `build/` as disposable packaging output and keep generated wheels out of commits.
+The `ns/` package contains the simulator core, grouped by concern (`collectives`, `demux`, `flow`, `host`, `packet`, `port`, `scheduler`, `shaper`, `switch`, `topos`, `utils`). Mirror that layout when adding primitives so imports stay predictable. Keep runnable scenarios in `examples/` so they double as integration tests (e.g., `uv run python examples/basic.py`). Architecture notes, diagrams, and references belong in `docs/`. Treat `build/` as disposable packaging output and keep generated wheels out of commits.
 
 ## Build, Test, and Development Commands
 Develop on Python 3.15 (see `.python-version`). Keep Python 3.14 support,
@@ -16,8 +16,8 @@ editable mode, including pytest, ruff and ty. To refresh dependencies, run
 - `uv run --locked ty check` checks the package, scripts, examples and tests.
 - `uv run --locked pytest -q` runs regressions. Add new suites under
   `tests/<module>/test_<feature>.py`.
-- `uv run --locked python scripts/run_examples.py` runs the basic, TCP, FatTree
-  and composed network examples headlessly with a 90-second timeout per example.
+- `uv run --locked python scripts/run_examples.py` runs the basic, parallel
+  sweep, TCP, RoCE, AllReduce, FatTree and composed network examples headlessly with a 90-second timeout per example.
 - `uv build` must pass before publishing. Check that the wheel imports and its
   version matches `ns/__init__.py`.
 

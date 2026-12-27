@@ -770,8 +770,7 @@ def simulate(scenario: Table, output: Path) -> Counts:
             continue
 
         destination.receivers[fid] = PacketSink(env, rec_arrivals=False, rec_waits=False)
-        # Every nonempty flow reserves its first ID, even beyond the cutoff.
-        finish = max(horizon, flow.start_ns + 1)
+        finish = horizon
         if kind == "duration":
             finish = min(finish, flow.start_ns + limit)
         source = ConstantSource(
@@ -780,7 +779,8 @@ def simulate(scenario: Table, output: Path) -> Counts:
             seconds(flow.interval_ns),
             initial_delay=seconds(flow.start_ns),
             finish=seconds(finish),
-            size=limit if kind == "bytes" else None,
+            # A flow that lasts zero seconds is empty, so it takes no packet ID.
+            size=limit if kind == "bytes" or limit == 0 else None,
             flow_id=fid,
             dst=flow.target,
         )

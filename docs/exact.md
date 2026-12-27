@@ -83,7 +83,8 @@ For a byte-limited `TCP` flow, the constant packet size gives the MSS.
 The checker passes Days' starting windows of two segments for Reno and
 one for CUBIC. ACKs drive later sends. Days ignores `arr_dist` on TCP
 flows and uses a zero interval when assigning flow numbers. If two TCP
-flows otherwise have the same key, Reno precedes CUBIC.
+flows otherwise have the same key, Reno precedes CUBIC, and CUBIC precedes
+DCTCP.
 
 Each host queues data, retries and 40-byte ACKs together. An ACK keeps the
 data flow number, takes a fresh transmission ID and follows the reverse
@@ -352,5 +353,6 @@ just before `until`. For a duration of `d` nanoseconds, run until
 Give the same time to sources that can still have packets to send then:
 `finish` for a `ConstantSource`, and `finish_time` of the `Flow` for a
 `DCQCNSource`. These sources reserve the ID of their next packet in advance.
-Days reserves none for a packet after the stop. Without the stop time, later
-packets of the same host would have different IDs than in Days.
+As in Days, they then reserve none for a packet after the stop, except for the
+first packet of each flow. Without the stop time, later packets of the same host
+would have different IDs than in Days.
