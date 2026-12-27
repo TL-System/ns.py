@@ -12,6 +12,7 @@ EXAMPLES = (
     "parallel_sweep.py",
     "tcp.py",
     "roce.py",
+    "allreduce.py",
     "fattree.py",
     "composed_network.py",
 )
