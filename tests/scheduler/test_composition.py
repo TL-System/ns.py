@@ -12,6 +12,8 @@ from ns.scheduler.sp import SPServer
 from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
+from ns.shaper.token_bucket import TokenBucketShaper
+from ns.shaper.two_rate_token_bucket import TwoRateTokenBucketShaper
 from ns.switch.fair import FairPacketSwitch as FairSwitch
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.utils.taggedstore import TaggedStore
@@ -194,6 +196,20 @@ def test_zero_buffer_accepts_direct_input_without_upstream_hooks(kind):
     assert element.out.observed == [(original, 1)]
     assert not element.upstream_stores
     assert not element.upstream_updates
+
+
+@pytest.mark.parametrize("kind", [*KINDS, "token bucket", "two-rate token bucket"])
+def test_a_stage_that_would_never_release_a_place_raises_an_error(kind: str) -> None:
+    env = simpy.Environment()
+    buffer = Port(env, 0, qlimit=2, zero_downstream_buffer=True)
+    if kind == "token bucket":
+        buffer.out = TokenBucketShaper(env, 8, 1)
+    elif kind == "two-rate token bucket":
+        buffer.out = TwoRateTokenBucketShaper(env, 8, 1)
+    else:
+        buffer.out = server(env, kind, {0: 1})
+    with pytest.raises(ValueError, match="give this one zero_buffer=True"):
+        buffer.put(packet(0, 0))
 
 
 @pytest.mark.parametrize("kind", KINDS)
