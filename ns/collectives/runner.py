@@ -297,7 +297,9 @@ class Collective:
             # Days fills the whole window in the releasing event, before a
             # tied arrival can start another collective on this same host.
             sender, sink = self._tcp(flow, src, dst)
-            sender.start_now()
+            # A caller's own sender class starts by itself.
+            if isinstance(sender, TCPPacketGenerator):
+                sender.start_now()
 
         else:
             # Nothing to wait for: the message starts as the collective does.
