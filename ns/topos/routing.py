@@ -14,8 +14,8 @@ Compute all_shortest_paths once per host pair, and pass the list to `ecmp` or
 The function `spray` here answers a single question: which path would packet
 number n of this flow take?
 
-Every choice here depends only on its arguments, so a simulation repeats
-exactly from one run to the next. That is why the code does not use Python's
+Every draw depends only on its arguments. With feedback, congestion marks
+also decide which values to skip. The code does not use Python's
 built-in `hash`, which gives different values for strings and bytes in
 different processes, nor a shared random generator, whose answers depend on who
 else has drawn from it.
@@ -24,7 +24,7 @@ The functions that follow Days, a simulator written in Rust, reproduce its
 numbers bit by bit, so that both simulators send a flow the same way.
 """
 
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -356,6 +356,47 @@ def entropy_paths(
         return candidates[0]
 
     return [choose(value) for value in range(entropy_count)]
+
+
+@dataclass
+class SprayFeedback:
+    """One flow's entropy permutation and holds (Ultra Ethernet 1.0.2 §3.6.16.4)."""
+
+    paths: list[int]  # Path index for each entropy value.
+    key: int
+    seed: int
+    hold_ns: int
+    saturated_pct: int
+    cursor: int = 0  # Positions used, including skips.
+    held: OrderedDict[int, int] = field(default_factory=OrderedDict)
+
+    def penalize(self, value: int, now_ns: int) -> None:
+        """A marked reply starts a fresh hold, even for an already held value."""
+        # All holds last equally long, so the latest mark expires last.
+        self.held[value] = now_ns + self.hold_ns
+        self.held.move_to_end(value)
+
+    def choose(self, now_ns: int) -> tuple[int, int]:
+        """Return the entropy value and path index at the time of this send."""
+        # Expire holds only when the sender needs them. A value is free
+        # again at the exact nanosecond its hold ends.
+        while self.held and next(iter(self.held.values())) <= now_ns:
+            self.held.popitem(last=False)
+
+        size = len(self.paths)
+        epoch, position = divmod(self.cursor, size)
+        offset, stride = _permutation(self.seed, self.key, epoch)
+        value = (offset + stride * position) % size
+        self.cursor += 1
+
+        # At saturation, use the original choice. Otherwise Days searches
+        # within this round's permutation, even when the search wraps.
+        if len(self.held) * 100 < size * self.saturated_pct:
+            while value in self.held:
+                value = (value + stride) % size
+                self.cursor += 1
+
+        return value, self.paths[value]
 
 
 def spray(

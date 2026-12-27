@@ -190,13 +190,17 @@ unchanged, even when they visit more or fewer switches on the way back.
 Ordinary ECMP chooses a path once per flow. [`net.spray`](../ns/topos/network.py)
 chooses again for every data packet. Try each policy on the same eight packets
 in a fat tree. Each of the four paths passes through a different core switch,
-numbered 0 to 3.
+numbered 0 to 3. To see the effect of congestion, set the queue leading to
+core 1 to mark every 1,000-byte packet. The [DCQCN](#dcqcn) receiver sends
+a notification (CNP) for each mark.
 
 ```python
 import simpy
 
-from ns.packet.constant import ConstantSource
-from ns.packet.sink import PacketSink
+from ns.flow.dcqcn import DCQCN
+from ns.flow.flow import Flow
+from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
+from ns.scheduler.ecn import ECNRamp
 from ns.topos import fattree
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, ecmp
@@ -204,20 +208,27 @@ from ns.topos.routing import all_shortest_paths, ecmp
 graph = fattree.build(4)
 paths = all_shortest_paths(graph, 20, 32)
 
-for policy in ("per-flow", "random", "permute", "ecmp"):
+for policy in ("per-flow", "random", "permute", "ecmp", "feedback"):
     env = simpy.Environment()
-    net = Network(env, graph, rate=8e9)
+    net = Network(env, graph, rate=8e9, ecn=ECNRamp(64000, 64000, 1, 64000))
+    net.ports[4, 1].ecn = ECNRamp(1000, 1000, 1, 64000)
+
     if policy == "per-flow":
         net.route(0, ecmp(paths, 0, seed=7))
+    elif policy == "feedback":
+        net.spray(0, paths, mode=policy, seed=7, entropy_count=4, hold=100e-6, saturated_pct=100)
     elif policy == "ecmp":
         net.spray(0, paths, mode=policy, seed=7, entropy_count=4)
     else:
         net.spray(0, paths, mode=policy, seed=7)
 
-    net.hosts[32].receivers[0] = PacketSink(env)
-    ConstantSource(net.hosts[20], packet_size=1000, interval=1e-6, size=8000)
+    flow = Flow(0, 20, 32, size=8000)
+    sink = DCQCNSink(env, host=net.hosts[32])
+    DCQCNSource(env, flow, DCQCN(2e9), host=net.hosts[20], mtu=1000, sink=sink)
     env.run()
-    print(policy, [net.switches[i].demux.packets_received for i in range(4)])
+
+    # Count only the upward links from aggregation to core, so CNPs stay out.
+    print(policy, [net.wires[p[2], p[3]].packets_rec for p in paths])
 ```
 
 ```text
@@ -225,6 +236,7 @@ per-flow [0, 0, 8, 0]
 random [4, 2, 1, 1]
 permute [2, 2, 2, 2]
 ecmp [0, 6, 0, 2]
+feedback [0, 3, 0, 5]
 ```
 
 `random` draws independently for every send. `permute` (the default) visits
@@ -236,12 +248,20 @@ a choice hashes the flow key and the value to pick an output. With
 `entropy_count=4`, a round uses values 0 to 3 once each. Here three values
 lead to core 1 and one to core 3. Even a full round can miss a path.
 
+`feedback` skips a value for `hold` seconds after a marked reply reaches
+the sender. Here each CNP holds one of the three values leading to core 1
+for 100 µs. Once all three are held, only the value leading to core 3
+remains. If at least `saturated_pct` percent of the values are held, the
+sender ignores the holds until the share drops below that threshold.
+
 With the same seed (default 0) and integer flow ID, the order repeats across
 runs. Supply an integer `flow_key` for a named flow or to
 [repeat Days' choices](exact.md#per-packet-spraying).
 
-The first switch writes the path number into `packet.spray_index` before
-the output queue can drop it. A retransmission gets a fresh choice. The
+With `feedback`, the sending host chooses `packet.spray_value` and writes
+the path number into `packet.spray_index` when it queues the packet or
+builds the RoCE frame. In the other modes the first switch writes the path
+number before admission. A retransmission gets a fresh choice. The
 flow ID and scheduling class stay the same on every path. ACKs, NACKs,
 ECN echoes and CNPs retrace the first path in the list unless you give
 `reply_path` separately. PAUSE frames and credits still go back one link.

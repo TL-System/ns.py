@@ -72,10 +72,11 @@ def observe_spray(
     # At the host predict the route in entropy order. The switch still has
     # to choose the right path, including when several values share a route.
     choices = routes
-    if mode == "ecmp":
+    if mode in ("ecmp", "feedback"):
         ranks = routing.entropy_paths(paths, net.switches, key, seed, entropy_count)
         choices = [routes[index] for index in ranks]
-        mode = "permute"
+        if mode == "ecmp":
+            mode = "permute"
 
     # Days counts sends at the host, even when the packet has to wait there.
     # A RoCE frame is already on the card when it is built.
@@ -108,7 +109,13 @@ def observe_spray(
             # Days leaves the route empty until the first departure.
             if edge[0] == src:
                 assert packet.uid is not None
-                rec.packets[packet.uid].route = pending.pop(packet.uid)
+                if mode == "feedback":
+                    # The host has already committed to an entropy value.
+                    # Check the actual path against that value at every hop.
+                    assert packet.spray_value is not None
+                    rec.packets[packet.uid].route = choices[packet.spray_value]
+                else:
+                    rec.packets[packet.uid].route = pending.pop(packet.uid)
             return rec.departure(before, link=link, source=link, target=target(packet)).put(packet)
 
         def arrive(packet: Packet) -> Any:
@@ -126,7 +133,7 @@ def observe_spray(
     # Shared links see the packet once, whichever path the switch chose.
     for edge in {edge for path in paths for edge in pairwise(path)}:
         tap(edge)
-    return Tap(enqueue)
+    return source if mode == "feedback" else Tap(enqueue)
 
 
 def check_trace(rec: Recorder, tmp_path: Path, name: str) -> None:

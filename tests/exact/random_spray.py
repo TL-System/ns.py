@@ -8,6 +8,7 @@ import re
 import subprocess
 import tomllib
 from collections import Counter
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 from random import Random
@@ -40,7 +41,7 @@ from tests.exact.random_fabric import DISCIPLINES
 from tests.exact.random_rail import link_control, message
 from tests.topos.test_days_network import observe_path, observe_spray
 
-MODES = ("random", "permute", "ecmp")
+MODES = ("random", "permute", "ecmp", "feedback")
 
 
 def scenario(seed: int, mode: str) -> str:
@@ -85,9 +86,12 @@ link_delay_ns = {delay}
 nvlink_delay_ns = 25
 """
     topology += f'[routing]\npolicy = "Spray"\nspray = "{mode}"\n'
-    if mode == "ecmp":
+    if mode in ("ecmp", "feedback"):
         # Sometimes there are fewer entropy values than paths.
         topology += f"entropy_count = {rng.randint(1, 64)}\n"
+    if mode == "feedback":
+        topology += f"hold_ns = {rng.randint(1, 200) * 1000}\n"
+        topology += f"saturated_pct = {rng.randint(1, 100)}\n"
 
     # Allow drops only when the fabric has no flow control. Marking replaces
     # the waiting limit in packets with a limit in bytes.
@@ -98,7 +102,7 @@ nvlink_delay_ns = 25
         switch = f"{table} = {[rng.randint(1, 5) for _ in range(3)]}\n"
 
     kinds = ["constant", "TCPReno", "TCPCubic", "selective"]
-    if rng.randrange(4):
+    if mode == "feedback" or rng.randrange(4):
         kinds.extend(["DCTCP", "selective-dcqcn", "cnp"])
         limit = capacity * mtu if capacity else 256000
         switch += f"""ecn_capacity_bytes = {limit}
@@ -284,14 +288,27 @@ def attach(
     ack.out = rec.source(dst.tx, route=reply, kind="tcp_ack")
 
 
+def count_echoes(receive: Callable[[Packet], None], counts: Counter[str]) -> Tap:
+    """Count holds at the sender, leaving out marks whose replies were lost."""
+
+    def put(packet: Packet) -> None:
+        if packet.ece or packet.kind == "dcqcn_cnp":
+            assert packet.spray_value is not None
+            counts["holds"] += 1
+        receive(packet)
+
+    return Tap(put)
+
+
 def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
     """Read just the input and Days' flow keys before writing the three CSVs."""
     env = simpy.Environment()
     rec = Recorder(env)
     flows = sorted(map(flow_key, config["flow"]))
     net = build(env, config, flows)
-    mode = config["routing"]["spray"]
-    entropy_count = config["routing"].get("entropy_count")
+    policy = config["routing"]
+    mode = policy["spray"]
+    entropy_count = policy.get("entropy_count")
     seed = config["seed"]
     counts = Counter[str]()
 
@@ -302,7 +319,16 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
         src, dst = hosts[stream.source], hosts[stream.target]
         assert isinstance(src, int) and isinstance(dst, int)
         paths = routing.all_shortest_paths(net.graph, src, dst)
-        net.spray(fid, paths, mode=mode, seed=seed, flow_key=key, entropy_count=entropy_count)
+        net.spray(
+            fid,
+            paths,
+            mode=mode,
+            seed=seed,
+            flow_key=key,
+            entropy_count=entropy_count,
+            hold=seconds(policy["hold_ns"]) if mode == "feedback" else None,
+            saturated_pct=policy.get("saturated_pct"),
+        )
 
         # Observe the real switch outputs. Replies always take path zero
         # from receiver to sender, even after a retransmission.
@@ -322,6 +348,9 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
         reply = routing.all_shortest_paths(net.graph, dst, src)[0]
         reverse = observe_path(net, rec, fid, reply, feedback=True)
         attach(net, rec, fid, stream._replace(source=src, target=dst), data, reverse, counts)
+        senders = net.hosts[src].senders
+        if mode == "feedback" and fid in senders:
+            senders[fid] = count_echoes(senders[fid].put, counts)
 
     # Include events at the final nanosecond as Days does.
     env.run(until=seconds(to_ns(config["duration"]) + 1))
@@ -412,9 +441,11 @@ def main() -> None:
     print(
         f"{args.cases - refused} sprayed networks equal byte for byte, {refused} refused. "
         f"{totals['FatTree']} fat trees, {totals['SpectrumX']} rail fabrics, "
-        f"{totals['random']} random, {totals['permute']} permute, {totals['ecmp']} ecmp. "
+        f"{totals['random']} random, {totals['permute']} permute, "
+        f"{totals['ecmp']} ecmp, {totals['feedback']} feedback. "
         f"{totals['packets']} packets, {totals['drops']} drops, "
-        f"{totals['marks']} marks or echoes, {totals['tcp retries']} TCP retries, "
+        f"{totals['marks']} marks or echoes, {totals['holds']} holds or renewals, "
+        f"{totals['tcp retries']} TCP retries, "
         f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."
     )
 
