@@ -16,23 +16,44 @@ from ns.topos import fattree, rail, routing
     ],
 )
 def test_days_tcp_hash(
-    transport: str, start: float, priority: int, expected: int,
+    transport: str,
+    start: float,
+    priority: int,
+    expected: int,
 ) -> None:
     # Days' rng_state with seed 7 XOR ECMP_HAS. The endpoints are host
     # ordinals, independent of the graph labels and the assigned flow ID.
-    assert routing.fat_tree_flow_hash(
-        0, 6, seed=7, packet_size=1000, size=2000, transport=transport,
-        initial_delay=start, priority=priority,
-    ) == expected
+    assert (
+        routing.fat_tree_flow_hash(
+            0,
+            6,
+            seed=7,
+            packet_size=1000,
+            size=2000,
+            transport=transport,
+            initial_delay=start,
+            priority=priority,
+        )
+        == expected
+    )
 
 
 def test_days_constant_hash_distinguishes_termination_and_duplicates() -> None:
     def key(
-        size: int | None = None, duration: float | None = None, duplicate: int = 0,
+        size: int | None = None,
+        duration: float | None = None,
+        duplicate: int = 0,
     ) -> int:
         return routing.fat_tree_flow_hash(
-            0, 6, seed=7, priority=2, packet_size=1000, interval=1e-6,
-            size=size, duration=duration, duplicate=duplicate,
+            0,
+            6,
+            seed=7,
+            priority=2,
+            packet_size=1000,
+            interval=1e-6,
+            size=size,
+            duration=duration,
+            duplicate=duplicate,
         )
 
     assert key(size=2000) == 11071010282813666877

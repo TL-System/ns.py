@@ -28,8 +28,14 @@ class PortStats(Occupancy):
     zero_downstream_buffer = True
 
     def __init__(
-        self, env: simpy.Environment, qlimit: int | None, element_id: int | str | None,
-        debug: bool, origin: Origin | None = None, *, out: Any = None,
+        self,
+        env: simpy.Environment,
+        qlimit: int | None,
+        element_id: int | str | None,
+        debug: bool,
+        origin: Origin | None = None,
+        *,
+        out: Any = None,
     ) -> None:
         super().__init__()
         self.env = env
@@ -64,7 +70,9 @@ class PortStats(Occupancy):
         assert self._retained is not None
         self._retained.put(packet)
         self.out.put(
-            packet, upstream_update=self.update, upstream_store=self._retained,
+            packet,
+            upstream_update=self.update,
+            upstream_store=self._retained,
         )
         return self._accepted
 
@@ -115,11 +123,16 @@ class Port(PortStats):
     """
 
     def __init__(
-        self, env: simpy.Environment, rate: float,
-        qlimit: int | None = None, limit_bytes: bool = False,
+        self,
+        env: simpy.Environment,
+        rate: float,
+        qlimit: int | None = None,
+        limit_bytes: bool = False,
         zero_downstream_buffer: bool = False,
-        element_id: int | str | None = None, debug: bool = False,
-        origin: Origin | None = None, waiting_limit: int | None = None,
+        element_id: int | str | None = None,
+        debug: bool = False,
+        origin: Origin | None = None,
+        waiting_limit: int | None = None,
         delay: float = 0,
     ) -> None:
         super().__init__(env, qlimit, element_id, debug, origin)

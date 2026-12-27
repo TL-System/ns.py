@@ -42,7 +42,9 @@ def scenario(seed: int) -> str:
     edges, attrs = zip(*links, strict=True)
     topology = network(
         f"edges = {list(edges)}\nhosts = {hosts}",
-        capacity=rng.randrange(1, center), port_rate=rate, seed=seed,
+        capacity=rng.randrange(1, center),
+        port_rate=rate,
+        seed=seed,
         link=f"""[link]
 propagation_ns = {rng.choice([0, 1, 10, 1000])}
 edge_attributes = [{", ".join(attrs)}]""",
@@ -104,10 +106,11 @@ def main() -> None:
             ties += split
     elapsed = perf_counter() - start
     print(f"{args.cases} TCP scenarios equal byte for byte in {elapsed:.3f} s")
-    print(f"{events} SimPy events, {packets} packets, {delivered} delivered, "
-          f"{feedback} feedback, {dropped} dropped")
-    print(f"{ties} ties with admissions and drops, "
-          f"{after_timeout} cases with traffic after 1 s")
+    print(
+        f"{events} SimPy events, {packets} packets, {delivered} delivered, "
+        f"{feedback} feedback, {dropped} dropped"
+    )
+    print(f"{ties} ties with admissions and drops, {after_timeout} cases with traffic after 1 s")
 
 
 if __name__ == "__main__":

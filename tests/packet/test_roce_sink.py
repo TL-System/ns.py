@@ -45,7 +45,9 @@ def test_only_in_order_bytes_count_and_the_last_short_frame_gets_an_ack() -> Non
     assert sink.bytes_received[4] == 450
     assert link.departures == [40, 60, 80]
     assert [(p.kind, p.ack, p.ece) for p in link.packets] == [
-        ("roce_nack", 0, True), ("roce_ack", 200, False), ("roce_ack", 350, True),
+        ("roce_nack", 0, True),
+        ("roce_ack", 200, False),
+        ("roce_ack", 350, True),
     ]
     for uid, reply in enumerate(link.packets):
         assert (reply.uid, reply.flow_id, reply.src, reply.dst) == (uid, 4, "b", "a")
@@ -59,15 +61,23 @@ def test_default_nack_interval_is_inclusive_and_per_missing_byte() -> None:
     host.out = link = Replies(env)
     sink = RoCESink(env, host=host, size=500, ack_every_packets=2)
     for when, psn in [
-        (0, 100), (499_999, 200), (500_000, 300), (500_001, 0), (500_002, 200),
-        (500_003, 100), (500_004, 200),
+        (0, 100),
+        (499_999, 200),
+        (500_000, 300),
+        (500_001, 0),
+        (500_002, 200),
+        (500_003, 100),
+        (500_004, 200),
     ]:
         call_at(env, when, sink.put, data(psn))
     env.run()
     # The third NACK starts a new two-packet group.
     assert link.departures == [64, 500_064, 500_128, 500_192]
     assert [(p.kind, p.ack) for p in link.packets] == [
-        ("roce_nack", 0), ("roce_nack", 0), ("roce_nack", 100), ("roce_ack", 300),
+        ("roce_nack", 0),
+        ("roce_nack", 0),
+        ("roce_nack", 100),
+        ("roce_ack", 300),
     ]
     assert sink.bytes_delivered == 300
     assert host.next_packet_id() == 4
@@ -79,7 +89,11 @@ def test_a_duplicate_resets_the_cadence_only_if_answered(duplicate_ack: bool) ->
     host = Host(env, 8e9)
     host.out = link = Replies(env)
     sink = RoCESink(
-        env, host=host, size=400, ack_every_packets=2, duplicate_ack=duplicate_ack,
+        env,
+        host=host,
+        size=400,
+        ack_every_packets=2,
+        duplicate_ack=duplicate_ack,
     )
     for psn in (0, 0, 100, 200, 300, 300):
         sink.put(data(psn))

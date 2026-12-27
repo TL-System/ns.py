@@ -66,8 +66,12 @@ class ConstantSource:
             tick, packet_id = self._next
             yield tick
             packet = Packet(
-                self.env.now, self.packet_size, packet_id,
-                src=self.host.origin.number, dst=self.dst, flow_id=self.flow_id,
+                self.env.now,
+                self.packet_size,
+                packet_id,
+                src=self.host.origin.number,
+                dst=self.dst,
+                flow_id=self.flow_id,
             )
             packet.uid = packet_id
             self.packets_sent += 1

@@ -44,8 +44,12 @@ def test_gap_closure_duplicates_and_both_window_edges() -> None:
     assert sink.packets_received[4] == 9
     assert sink.bytes_delivered == 450
     assert [(p.packet_id, p.ack, p.sack) for p in replies] == [
-        (200, 0, {200}), (200, 0, {200}), (0, 100, {200}),
-        (100, 300, set()), (400, 300, {400}), (300, 450, set()),
+        (200, 0, {200}),
+        (200, 0, {200}),
+        (0, 100, {200}),
+        (100, 300, set()),
+        (400, 300, {400}),
+        (300, 450, set()),
         (200, 450, set()),
     ]
     assert replies[0].ece and not replies[1].ece
@@ -56,15 +60,23 @@ def test_gap_closure_duplicates_and_both_window_edges() -> None:
 def test_each_report_keeps_its_own_trigger_relative_64_packet_slice() -> None:
     env = simpy.Environment()
     sink = SelectiveRoCESink(
-        env, host=Host(env, 8e9), size=9000, mtu=100, reorder_packets=90,
+        env,
+        host=Host(env, 8e9),
+        size=9000,
+        mtu=100,
+        reorder_packets=90,
     )
     replies: list[SelectiveAck] = []
     sink.out = Tap(replies.append)
     for psn in (100, 200, 6400, 6500, 6600, 0):
         sink.put(data(psn))
     assert [p.sack for p in replies] == [
-        {100}, {100, 200}, {100, 200, 6400}, {200, 6400, 6500},
-        {6400, 6500, 6600}, {6400, 6500, 6600},
+        {100},
+        {100, 200},
+        {100, 200, 6400},
+        {200, 6400, 6500},
+        {6400, 6500, 6600},
+        {6400, 6500, 6600},
     ]
     assert replies[-1].ack == 300
 
@@ -81,19 +93,29 @@ def test_receiver_requires_aligned_whole_frames(psn: int, size: int) -> None:
 @pytest.mark.parametrize(
     ("size", "mtu", "reorder", "ack", "name"),
     [
-        (0, 100, 1, 32, "size"), (100, 0, 1, 32, "mtu"),
-        (100, 100, 0, 32, "reorder_packets"), (100, 100, 32641, 32, "reorder_packets"),
+        (0, 100, 1, 32, "size"),
+        (100, 0, 1, 32, "mtu"),
+        (100, 100, 0, 32, "reorder_packets"),
+        (100, 100, 32641, 32, "reorder_packets"),
         (100, 100, 1, 31, "ack_size"),
     ],
 )
 def test_invalid_receiver_settings(
-    size: int, mtu: int, reorder: int, ack: int, name: str,
+    size: int,
+    mtu: int,
+    reorder: int,
+    ack: int,
+    name: str,
 ) -> None:
     env = simpy.Environment()
     with pytest.raises(ValueError, match=name):
         SelectiveRoCESink(
-            env, host=Host(env, 8e9), size=size, mtu=mtu,
-            reorder_packets=reorder, ack_size=ack,
+            env,
+            host=Host(env, 8e9),
+            size=size,
+            mtu=mtu,
+            reorder_packets=reorder,
+            ack_size=ack,
         )
 
 
@@ -105,7 +127,11 @@ def test_one_repair_after_a_drop_in_a_shared_buffer() -> None:
     fifo.out, b.out = b, a
     sink = SelectiveRoCESink(env, host=b, size=400, mtu=100, reorder_packets=4)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=400), host=a, sink=sink, rto=1e-6,
+        env,
+        Flow(0, 0, 1, size=400),
+        host=a,
+        sink=sink,
+        rto=1e-6,
     )
     frames: list[Packet] = []
     sender.on_frame = frames.append
@@ -118,7 +144,11 @@ def test_one_repair_after_a_drop_in_a_shared_buffer() -> None:
     assert env.run(until=sender.action) is True
     assert to_ns(env.now) == 1928
     assert [(to_ns(p.time), p.packet_id, p.uid) for p in frames] == [
-        (0, 0, 1), (100, 100, 2), (200, 200, 3), (300, 300, 4), (1564, 200, 5),
+        (0, 0, 1),
+        (100, 100, 2),
+        (200, 200, 3),
+        (300, 300, 4),
+        (1564, 200, 5),
     ]
     assert sender.timeouts == sender.retransmissions == 1
     assert sender.snd_una == sink.bytes_delivered == sender.bytes_emitted == 400
@@ -133,7 +163,11 @@ def test_reordered_reports_cancel_repairs_and_never_remove_evidence() -> None:
     a.out = PacketSink(env)
     sink = SelectiveRoCESink(env, host=b, size=450, mtu=100)
     sender = SelectiveRoCE(
-        env, Flow(4, 0, 1, size=450), host=a, sink=sink, rto=seconds(500),
+        env,
+        Flow(4, 0, 1, size=450),
+        host=a,
+        sink=sink,
+        rto=seconds(500),
     )
     frames: list[Packet] = []
     sender.on_frame = frames.append
@@ -148,7 +182,8 @@ def test_reordered_reports_cancel_repairs_and_never_remove_evidence() -> None:
     call_at(env, 540, sender.put, replies[0])
     env.run(until=seconds(700))
     assert [(to_ns(p.time), p.packet_id, p.size) for p in frames[5:]] == [
-        (500, 0, 100), (600, 400, 50),
+        (500, 0, 100),
+        (600, 400, 50),
     ]
     assert sender.timeouts == 1 and sender.retry_count == 1
     assert sender.snd_una == 0 and sender.bytes_emitted == 450
@@ -156,13 +191,18 @@ def test_reordered_reports_cancel_repairs_and_never_remove_evidence() -> None:
 
 @pytest.mark.parametrize(("window", "reorder"), [(0, 2), (101, 10)])
 def test_repair_precedes_new_data_and_bypasses_both_limits(
-    window: int, reorder: int,
+    window: int,
+    reorder: int,
 ) -> None:
     env = simpy.Environment()
     a, b = Host(env, 8e9), Host(env, 8e9)
     sink = SelectiveRoCESink(env, host=b, size=350, mtu=100, reorder_packets=reorder)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=350), host=a, sink=sink, window=window,
+        env,
+        Flow(0, 0, 1, size=350),
+        host=a,
+        sink=sink,
+        window=window,
         rto=seconds(500),
     )
     a.out = Tap(lambda p: b.put(p) if p.uid != 1 else None)
@@ -171,7 +211,11 @@ def test_repair_precedes_new_data_and_bypasses_both_limits(
     sender.on_frame = frames.append
     env.run()
     assert [(to_ns(p.time), p.packet_id) for p in frames] == [
-        (0, 0), (100, 100), (500, 0), (664, 200), (764, 300),
+        (0, 0),
+        (100, 100),
+        (500, 0),
+        (664, 200),
+        (764, 300),
     ]
     assert sender.snd_una == 350 and sender.retry_count == 0
 
@@ -184,8 +228,13 @@ def test_exhaustion_stops_a_paced_flow_and_ignores_late_acks() -> None:
     b.out = a
     sink = SelectiveRoCESink(env, host=b, size=300, mtu=100)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=300), host=a, sink=sink, rate=1e9,
-        retry_limit=2, rto=seconds(200),
+        env,
+        Flow(0, 0, 1, size=300),
+        host=a,
+        sink=sink,
+        rate=1e9,
+        retry_limit=2,
+        rto=seconds(200),
     )
     # The next turn (800 ns) is later than all three timeout instants.
     assert env.run(until=sender.action) is False
@@ -206,7 +255,11 @@ def test_ack_beats_a_tied_timeout_and_stops_further_retries(rto: int) -> None:
     a.out, b.out = b, a
     sink = SelectiveRoCESink(env, host=b, size=100, mtu=100)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=100), host=a, sink=sink, rto=seconds(rto),
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        sink=sink,
+        rto=seconds(rto),
     )
     assert env.run(until=sender.action) is True
     assert to_ns(env.now) == 164
@@ -222,8 +275,12 @@ def test_lost_last_ack_is_repaired_after_previous_loss_used_the_retry_limit() ->
     b.out = Tap(lambda p: a.put(p) if p.uid != 1 else None)
     sink = SelectiveRoCESink(env, host=b, size=150, mtu=100, reorder_packets=1)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=150), host=a, sink=sink,
-        rto=seconds(500), retry_limit=1,
+        env,
+        Flow(0, 0, 1, size=150),
+        host=a,
+        sink=sink,
+        rto=seconds(500),
+        retry_limit=1,
     )
     env.run()
     assert sink.packet_sizes[0] == [100, 50, 50]
@@ -237,7 +294,11 @@ def test_no_timeout_wakeup_between_slow_paced_frames() -> None:
     a.out, b.out = b, a
     sink = SelectiveRoCESink(env, host=b, size=200, mtu=100)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=200), host=a, sink=sink, rate=1e9,
+        env,
+        Flow(0, 0, 1, size=200),
+        host=a,
+        sink=sink,
+        rate=1e9,
         rto=seconds(200),
     )
     while env.peek() <= seconds(180):
@@ -256,8 +317,13 @@ def test_the_end_freezes_dcqcn_and_releases_a_paused_turn(by_timeout: bool) -> N
     sink = SelectiveRoCESink(env, host=b, size=200, mtu=100)
     cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=199)
     sender = SelectiveRoCE(
-        env, Flow(0, 0, 1, size=200), host=a, sink=sink, cc=cc,
-        rto=seconds(160 if by_timeout else 400), retry_limit=1,
+        env,
+        Flow(0, 0, 1, size=200),
+        host=a,
+        sink=sink,
+        cc=cc,
+        rto=seconds(160 if by_timeout else 400),
+        retry_limit=1,
     )
     marked = SelectiveAck(0, 64, 100)
     marked.ack = 0
@@ -285,8 +351,14 @@ def test_reading_sender_and_sink_between_events_leaves_the_trace_unchanged() -> 
         cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=99)
         sink = SelectiveRoCESink(env, host=b, size=950, mtu=100)
         sender = SelectiveRoCE(
-            env, Flow(0, 0, 1, size=950), host=a, sink=sink, cc=cc,
-            rto=seconds(500), window=501, variable_window=True,
+            env,
+            Flow(0, 0, 1, size=950),
+            host=a,
+            sink=sink,
+            cc=cc,
+            rto=seconds(500),
+            window=501,
+            variable_window=True,
         )
         rows: list[tuple[int, int, int]] = []
 
@@ -313,10 +385,12 @@ def test_mismatched_ends_fail_before_registration_or_on_misrouted_feedback() -> 
     env = simpy.Environment()
     a, b = Host(env, 8e9), Host(env, 8e9)
     flow = Flow(0, 0, 1, size=100)
-    b.receivers.update({
-        1: RoCESink(env, host=b, size=100),
-        2: SelectiveRoCESink(env, host=b, size=100, mtu=100),
-    })
+    b.receivers.update(
+        {
+            1: RoCESink(env, host=b, size=100),
+            2: SelectiveRoCESink(env, host=b, size=100, mtu=100),
+        }
+    )
     with pytest.raises(ValueError, match="SelectiveRoCESink"):
         SelectiveRoCE(env, flow, host=a, sink=b.receivers[1], rto=1e-6)
     with pytest.raises(ValueError, match="Go-back-N"):

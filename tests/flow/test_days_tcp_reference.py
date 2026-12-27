@@ -31,8 +31,9 @@ def controller(case: Row) -> TCPReno | TCPCubic:
     inputs = case["input"]
     initial = inputs["initial_control"]
     cls = TCPReno if inputs["controller"] == "reno" else TCPCubic
-    return cls(mss=inputs["mss_bytes"], cwnd=initial["cwnd_bytes"],
-               ssthresh=initial["ssthresh_bytes"])
+    return cls(
+        mss=inputs["mss_bytes"], cwnd=initial["cwnd_bytes"], ssthresh=initial["ssthresh_bytes"]
+    )
 
 
 def assert_control(sender: TCPPacketGenerator, expected: Row) -> None:
@@ -101,11 +102,11 @@ def test_cpu_provenance_and_real_loss_coverage() -> None:
     assert reference["workers"] == 2
     assert reference["observation_mode"] == "full"
     assert reference["scalar_equal"] is True
-    for filename, key in [("days_tcp.rs", "helper_source_sha256"),
-                          ("days_tcp.Cargo.lock", "helper_lock_sha256")]:
-        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (
-            reference[key]
-        )
+    for filename, key in [
+        ("days_tcp.rs", "helper_source_sha256"),
+        ("days_tcp.Cargo.lock", "helper_lock_sha256"),
+    ]:
+        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (reference[key])
     for case in CASES.values():
         output = case["output"]
         assert output["pending_events"] == output["resident_packets"] == 0
@@ -114,17 +115,18 @@ def test_cpu_provenance_and_real_loss_coverage() -> None:
         if case["input"]["bottleneck_loss"]:
             assert output["dropped_packets"] > 0
             assert any(p.get("retransmission") for p in output["packets"])
-    assert any(t["input"]["kind"] == "timeout" for t in
-               CASES["reno_bottleneck_timeout"]["output"]["transitions"])
+    assert any(
+        t["input"]["kind"] == "timeout"
+        for t in CASES["reno_bottleneck_timeout"]["output"]["transitions"]
+    )
     for name in ("reno_bottleneck_loss", "cubic_bottleneck_loss"):
         transitions = CASES[name]["output"]["transitions"]
-        assert any(t["before"]["phase"] == 0 and t["after"]["phase"] == 2
-                   for t in transitions)
-        assert any(t["input"]["kind"] == "new_ack" and
-                   t["before"]["phase"] == t["after"]["phase"] == 2
-                   for t in transitions)  # a real partial recovery ACK
-        assert any(t["before"]["phase"] == 2 and t["after"]["phase"] == 1
-                   for t in transitions)
+        assert any(t["before"]["phase"] == 0 and t["after"]["phase"] == 2 for t in transitions)
+        assert any(
+            t["input"]["kind"] == "new_ack" and t["before"]["phase"] == t["after"]["phase"] == 2
+            for t in transitions
+        )  # a real partial recovery ACK
+        assert any(t["before"]["phase"] == 2 and t["after"]["phase"] == 1 for t in transitions)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -137,15 +139,17 @@ def test_timeout_fixture_records_its_one_packet_waiting_room() -> None:
     assert case["input"]["waiting_capacity_packets"] == 1
     assert case["input"]["total_bytes"] == 6 * case["input"]["mss_bytes"] + 123
     assert case["output"]["dropped_packets"] == 2
-    assert sum(t["input"]["kind"] == "timeout"
-               for t in case["output"]["transitions"]) == 1
+    assert sum(t["input"]["kind"] == "timeout" for t in case["output"]["transitions"]) == 1
 
 
 class Recorder:
     """Record sequence or ACK bytes, packet size and exact nanoseconds."""
 
     def __init__(
-        self, env: simpy.Environment, downstream: Any, records: list[Record],
+        self,
+        env: simpy.Environment,
+        downstream: Any,
+        records: list[Record],
     ) -> None:
         self.env = env
         self.downstream = downstream
@@ -160,8 +164,11 @@ class Recorder:
 def expected_records(case: Row, records: list[Row], kind: str) -> list[Record]:
     packets = {p["packet_id"]: p for p in case["output"]["packets"]}
     field = "acknowledgment" if kind == "ack" else "sequence"
-    return [(p[field], p["size_bytes"], r["time_ns"]) for r in records
-            if (p := packets[r["packet_id"]])["kind"] == kind]
+    return [
+        (p[field], p["size_bytes"], r["time_ns"])
+        for r in records
+        if (p := packets[r["packet_id"]])["kind"] == kind
+    ]
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -188,8 +195,7 @@ def test_aligned_end_to_end_packet_departures_and_acks(name: str) -> None:
     reverse.out = Recorder(env, feedback, ack_departures)
     feedback.out = Recorder(env, sender, ack_arrivals)
     if inputs["bottleneck_loss"]:
-        port = Port(env, inputs["rate_bps"],
-                    waiting_limit=inputs["waiting_capacity_packets"])
+        port = Port(env, inputs["rate_bps"], waiting_limit=inputs["waiting_capacity_packets"])
         data.out = port
         data = Wire(env, delay)
         port.out = Recorder(env, data, data_departures)
@@ -223,7 +229,8 @@ def test_reference_comparator_rejects_one_mss_transition_change(name: str) -> No
 
 @pytest.mark.parametrize("mutation", ["identity", "one_nanosecond"])
 def test_reference_comparator_rejects_departure_change(
-    monkeypatch: pytest.MonkeyPatch, mutation: str,
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
 ) -> None:
     name = "reno_growth_short_tail"
     changed = deepcopy(CASES[name])

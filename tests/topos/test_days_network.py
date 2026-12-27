@@ -21,7 +21,12 @@ from scripts.days_reference import FIXTURES, PACKET_FILES
 
 
 def observe_path(
-    net: Network, rec: Recorder, fid: int, path: list[int], *, feedback: bool = False,
+    net: Network,
+    rec: Recorder,
+    fid: int,
+    path: list[int],
+    *,
+    feedback: bool = False,
 ) -> list[int]:
     """Tap both sides of each wire without replacing the forwarding decision."""
     links = [net.ports[edge].origin.number for edge in pairwise(path)]
@@ -32,7 +37,9 @@ def observe_path(
         end = "feedback" if feedback else "delivered"
         before = rec.departure(tx.out, link=link, source=link, target=target)
         after = rec.arrival(
-            wire.out, link=link, node=target,
+            wire.out,
+            link=link,
+            node=target,
             disposition=end if edge[1] == path[-1] else None,
         )
         tx.out = FIBDemux(ends={fid: before}, default=tx.out)
@@ -58,8 +65,13 @@ def test_days_fat_tree_ecmp(tmp_path: Path) -> None:
     paths = routing.all_shortest_paths(graph, src, dst)
     for fid, start in enumerate([0, 10e-6]):
         key = routing.fat_tree_flow_hash(
-            left.origin.number, right.origin.number, seed=7, transport="reno",
-            initial_delay=start, packet_size=1000, size=2000,
+            left.origin.number,
+            right.origin.number,
+            seed=7,
+            transport="reno",
+            initial_delay=start,
+            packet_size=1000,
+            size=2000,
         )
         path = routing.fat_tree_ecmp(paths, key)
         net.route(fid, path)
@@ -90,13 +102,23 @@ def test_days_dcqcn_notifications_retrace_the_data_path(tmp_path: Path) -> None:
     forward = observe_path(net, rec, 0, path)
     reverse = observe_path(net, rec, 0, path[::-1], feedback=True)
     cc = DCQCN(
-        8e9, min_rate=10**9, g=0.25, ai_rate=125_000_000, hai_rate=500_000_000,
-        alpha_resume_interval_ns=2000, rate_decrease_interval_ns=2000,
+        8e9,
+        min_rate=10**9,
+        g=0.25,
+        ai_rate=125_000_000,
+        hai_rate=500_000_000,
+        alpha_resume_interval_ns=2000,
+        rate_decrease_interval_ns=2000,
         rp_timer_ns=2000,
     )
     sink = DCQCNSink(env, host=net.hosts[3], cnp_interval=8e-6)
     sender = DCQCNSource(
-        env, Flow(0, 0, 3, size=16_000), cc, host=net.hosts[0], mtu=1000, sink=sink,
+        env,
+        Flow(0, 0, 3, size=16_000),
+        cc,
+        host=net.hosts[0],
+        mtu=1000,
+        sink=sink,
     )
     sender.out = rec.source(net.hosts[0].tx, route=forward)
     sink.out = rec.source(net.hosts[3].tx, route=reverse)

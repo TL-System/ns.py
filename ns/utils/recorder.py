@@ -63,9 +63,7 @@ class Recorder:
             self.packets[payload] = _Record(packet.flow_id, size, packet.kind)
         record = self.packets[payload]
         if record.flow != packet.flow_id:
-            raise ValueError(
-                f"Packet ID {payload} is shared by multiple flows. {_ID_HINT}"
-            )
+            raise ValueError(f"Packet ID {payload} is shared by multiple flows. {_ID_HINT}")
         if link is not None and len(record.route) == record.hop:
             record.route.append(link)
         # Days keeps the RoCE echo in its ACK header, separate from the CE bit.
@@ -73,7 +71,11 @@ class Recorder:
         return record
 
     def source(
-        self, out: Any = None, *, route: Sequence[int], kind: str | None = None,
+        self,
+        out: Any = None,
+        *,
+        route: Sequence[int],
+        kind: str | None = None,
     ) -> Tap:
         """Record a route at creation. Omit out for a card-built frame."""
         assign_uid = getattr(out, "assign_uid", None)
@@ -98,9 +100,7 @@ class Recorder:
 
         def put(packet: Packet, **kwargs: Any) -> Any:
             self._observe(packet, link)
-            self.departures.append(
-                (_payload(packet), to_ns(self.env.now), link, source, target)
-            )
+            self.departures.append((_payload(packet), to_ns(self.env.now), link, source, target))
             return out.put(packet, **kwargs)
 
         return Tap(put)
@@ -148,18 +148,23 @@ class Recorder:
 
         # A single sender cannot finish two transmissions in one nanosecond.
         write_csv(
-            "departures.csv", "payload time_ns link source target",
+            "departures.csv",
+            "payload time_ns link source target",
             sorted(self.departures, key=itemgetter(1, 3)),
         )
+        write_csv("arrivals.csv", "payload time_ns disposition node link", self.arrivals)
         write_csv(
-            "arrivals.csv", "payload time_ns disposition node link", self.arrivals
-        )
-        write_csv(
-            "packets.csv", "payload flow kind size_bytes route hop ecn_marked",
+            "packets.csv",
+            "payload flow kind size_bytes route hop ecn_marked",
             (
                 (
-                    payload, p.flow, p.kind, p.size,
-                    ";".join(map(str, p.route)), p.hop, int(p.marked),
+                    payload,
+                    p.flow,
+                    p.kind,
+                    p.size,
+                    ";".join(map(str, p.route)),
+                    p.hop,
+                    int(p.marked),
                 )
                 for payload, p in sorted(self.packets.items())
             ),

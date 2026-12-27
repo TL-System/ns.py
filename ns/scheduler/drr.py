@@ -14,7 +14,13 @@ import simpy
 
 from ns.packet.packet import Packet
 from ns.scheduler.base import (
-    FIFO, Classifier, QueuedPacket, Scheduler, by_flow, class_order, class_values,
+    FIFO,
+    Classifier,
+    QueuedPacket,
+    Scheduler,
+    by_flow,
+    class_order,
+    class_values,
 )
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
@@ -50,8 +56,17 @@ class DRRServer(Scheduler):
         credit: Credit | None = None,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
         )
         if not isfinite(mtu_bytes) or mtu_bytes <= 0:
             raise ValueError("mtu_bytes must be finite and positive.")
@@ -68,10 +83,7 @@ class DRRServer(Scheduler):
         shares = {key: Fraction(str(weight)) for key, weight in classes.items()}
         minimum = min(shares.values())
         # Days multiplies first and rounds the grant down to whole bytes.
-        self.quantum = {
-            key: self.base_quantum * share // minimum
-            for key, share in shares.items()
-        }
+        self.quantum = {key: self.base_quantum * share // minimum for key, share in shares.items()}
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
         if class_id not in self._rank:

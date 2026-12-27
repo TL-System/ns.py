@@ -12,7 +12,9 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.pfc import PFC
 from ns.switch.fair import (
-    FairPacketSwitch as FairPacketSwitch, PortCredits, port_credits,
+    FairPacketSwitch as FairPacketSwitch,
+    PortCredits,
+    port_credits,
 )
 
 
@@ -44,8 +46,9 @@ class SimplePacketSwitch:
         self.env = env
         if ecn is None and pfc is None and credit is None:
             self.ports = self.egress_ports = [
-                Port(env, port_rate, qlimit=buffer_size,
-                     element_id=f"{element_id}_{i}", debug=debug)
+                Port(
+                    env, port_rate, qlimit=buffer_size, element_id=f"{element_id}_{i}", debug=debug
+                )
                 for i in range(nports)
             ]
         else:
@@ -53,8 +56,14 @@ class SimplePacketSwitch:
             self.egress_ports: list[PortStats] = []
             for i, pool in enumerate(port_credits(credit, nports)):
                 output = FIFOServer(
-                    env, port_rate, flow_classes, zero_buffer=True, debug=debug,
-                    ecn=ecn, pfc=pfc, credit=pool,
+                    env,
+                    port_rate,
+                    flow_classes,
+                    zero_buffer=True,
+                    debug=debug,
+                    ecn=ecn,
+                    pfc=pfc,
+                    credit=pool,
                 )
                 self.ports.append(output)
                 name = f"{element_id}_{i}"

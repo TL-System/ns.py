@@ -38,9 +38,7 @@ class TCPSink(PacketSink):
         *,
         host: Host | None = None,
     ) -> None:
-        super().__init__(
-            env, rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids, debug
-        )
+        super().__init__(env, rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids, debug)
         self.recv_buffer = []
         # RCV.NXT is the first missing byte, also the application-delivery frontier.
         self.next_seq_expected = 0

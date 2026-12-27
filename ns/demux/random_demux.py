@@ -37,8 +37,7 @@ class RandomDemux:
             or sum(self.probs) <= 0
         ):
             raise ValueError(
-                "Probability weights must be finite, nonnegative, "
-                "and have a positive total."
+                "Probability weights must be finite, nonnegative, and have a positive total."
             )
         self.n_ports = len(self.probs)
         self.outs: list[Any] = [None for __ in range(self.n_ports)]

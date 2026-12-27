@@ -35,14 +35,10 @@ class PFC:
         priority: Callable[[Packet], Hashable] | None = None,
         host_links: bool = False,
     ) -> None:
-        if isinstance(xoff, int) and isinstance(xon, int) and isinstance(
-            buffer_capacity, int
-        ):
+        if isinstance(xoff, int) and isinstance(xon, int) and isinstance(buffer_capacity, int):
             self.thresholds = [(xoff, xon, buffer_capacity)]
             self.by_priority = False
-        elif isinstance(xoff, list) and isinstance(xon, list) and isinstance(
-            buffer_capacity, list
-        ):
+        elif isinstance(xoff, list) and isinstance(xon, list) and isinstance(buffer_capacity, list):
             self.thresholds = list(zip(xoff, xon, buffer_capacity, strict=True))
             self.by_priority = True
         else:
@@ -63,9 +59,7 @@ class PFC:
         if upstream is None or (not self.host_links and isinstance(upstream, Host)):
             return None
         if self.by_priority:
-            if not isinstance(priority, int) or not (
-                0 <= priority < len(self.thresholds)
-            ):
+            if not isinstance(priority, int) or not (0 <= priority < len(self.thresholds)):
                 raise ValueError(f"No PFC thresholds for priority {priority!r}.")
             high, low, capacity = self.thresholds[priority]
             if high == 0:
@@ -109,6 +103,9 @@ class PFCMonitor:
             return
         # As in Days, the control descriptor and event share one origin number.
         call_at(
-            self.upstream.env, now + self.latency, receive, self.priority,
+            self.upstream.env,
+            now + self.latency,
+            receive,
+            self.priority,
             key=origin.draw(),
         )

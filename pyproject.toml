@@ -43,6 +43,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "ruff>=0.17.8",
     "ty==1.5.0",
 ]
 
@@ -52,6 +53,9 @@ Repository = "https://github.com/TL-System/ns.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ns"]
+
+[tool.ruff]
+line-length = 100
 
 [tool.ty.analysis]
 strict-equality-semantics = true

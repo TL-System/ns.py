@@ -17,7 +17,13 @@ from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
-    SERVICE, Origin, ScheduledEvent, call_at, processed, serialization_ns, to_ns,
+    SERVICE,
+    Origin,
+    ScheduledEvent,
+    call_at,
+    processed,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -31,16 +37,17 @@ def by_flow(packet: Packet) -> Hashable:
 
 
 def class_values(
-    values: list | dict, name: str, *, positive: bool = True,
+    values: list | dict,
+    name: str,
+    *,
+    positive: bool = True,
 ) -> dict[Hashable, float]:
     """Index a list by class number or keep the caller's class names."""
     if not isinstance(values, (list, dict)) or not values:
         raise ValueError(f"Provide a nonempty list or dictionary of {name}.")
     pairs = enumerate(values) if isinstance(values, list) else values.items()
     classes: dict[Hashable, float] = {key: value for key, value in pairs}
-    if positive and any(
-        not isfinite(value) or value <= 0 for value in classes.values()
-    ):
+    if positive and any(not isfinite(value) or value <= 0 for value in classes.values()):
         raise ValueError(f"All {name} must be positive and finite.")
     return classes
 
@@ -76,29 +83,45 @@ class Scheduler:
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
-        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_default_origin",
-        "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
-        "_returns", "resident", "__dict__", "__weakref__",
+        "_waiting",
+        "_choice",
+        "_admitted",
+        "_has_policy",
+        "ecn",
+        "_default_origin",
+        "pfc",
+        "_paused",
+        "_priorities",
+        "_monitors",
+        "credit",
+        "available_credits",
+        "_returns",
+        "resident",
+        "__dict__",
+        "__weakref__",
     )
 
     def __init__(
-        self, env: simpy.Environment, rate: float, flow_classes: Classifier,
-        zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
-        origin: Origin | None, waiting_limit: int | None,
-        ecn: ECNRamp | None = None, pfc: PFC | None = None,
+        self,
+        env: simpy.Environment,
+        rate: float,
+        flow_classes: Classifier,
+        zero_buffer: bool,
+        zero_downstream_buffer: bool,
+        debug: bool,
+        origin: Origin | None,
+        waiting_limit: int | None,
+        ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
         credit: Credit | None = None,
     ) -> None:
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
         if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
-            raise ValueError(
-                "Give PFC priority= so that the sender pauses the same packets."
-            )
+            raise ValueError("Give PFC priority= so that the sender pauses the same packets.")
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
-        if waiting_limit is not None and (
-            not isinstance(waiting_limit, int) or waiting_limit < 0
-        ):
+        if waiting_limit is not None and (not isinstance(waiting_limit, int) or waiting_limit < 0):
             raise ValueError("waiting_limit must be a nonnegative packet count.")
         self.env = env
         self.rate = rate
@@ -141,9 +164,7 @@ class Scheduler:
 
     @delay.setter
     def delay(self, _: float) -> None:
-        raise ValueError(
-            "A scheduled output has no delay of its own. Connect its out to a Wire."
-        )
+        raise ValueError("A scheduled output has no delay of its own. Connect its out to a Wire.")
 
     def set_buffer(self, limit: int | None, name: str) -> PortStats:
         """Attach a switch's resident counters before the first arrival."""
@@ -204,7 +225,9 @@ class Scheduler:
         return class_id not in self._paused
 
     def _from_fifo(
-        self, queue: deque[QueuedPacket], peek: bool,
+        self,
+        queue: deque[QueuedPacket],
+        peek: bool,
     ) -> QueuedPacket | None:
         if not self._paused:
             return queue[0] if peek else queue.popleft()
@@ -216,7 +239,9 @@ class Scheduler:
         return None
 
     def _from_heap[T: (float, Fraction)](
-        self, queue: list[tuple[T, int, QueuedPacket]], peek: bool,
+        self,
+        queue: list[tuple[T, int, QueuedPacket]],
+        peek: bool,
     ) -> QueuedPacket | None:
         if not self._paused or self._open(*queue[0][2]):
             return queue[0][2] if peek else heappop(queue)[2]
@@ -237,7 +262,11 @@ class Scheduler:
         return None
 
     def _admit(
-        self, packet: Packet, class_id: Hashable, now: int, upstream: Any,
+        self,
+        packet: Packet,
+        class_id: Hashable,
+        now: int,
+        upstream: Any,
     ) -> bool:
         """Check the waiting limit and link before enqueueing or marking."""
         limit = self.waiting_limit
@@ -281,7 +310,8 @@ class Scheduler:
         return True
 
     def put(
-        self, packet: Packet,
+        self,
+        packet: Packet,
         upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: Any = None,
     ) -> simpy.Event | None:
@@ -321,9 +351,7 @@ class Scheduler:
             self._returns[upstream].waiting += incoming.units(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
-        if self.current_packet is None and (
-            not self._paused or self._open(class_id, packet)
-        ):
+        if self.current_packet is None and (not self._paused or self._open(class_id, packet)):
             self._schedule_choice(now)
         return self._admitted
 
@@ -342,9 +370,7 @@ class Scheduler:
                     self._choice = None
                 return
         if self._choice is None:
-            self._choice = call_at(
-                self.env, now, self._choose, now, SERVICE, self.origin.draw()
-            )
+            self._choice = call_at(self.env, now, self._choose, now, SERVICE, self.origin.draw())
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
@@ -379,10 +405,7 @@ class Scheduler:
         if self._has_policy or self._returns:
             self._start(packet, now)
         if self.debug:
-            print(
-                f"At {self.env.now} started packet {packet.packet_id} "
-                f"in class {class_id}"
-            )
+            print(f"At {self.env.now} started packet {packet.packet_id} in class {class_id}")
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
         call_at(self.env, end, self._deliver, end, key=self.origin.draw())
@@ -398,7 +421,8 @@ class Scheduler:
             # The later stage frees the packet's place, here or further upstream.
             here = self.resident is not None and packet not in self.upstream_stores
             self.out.put(
-                packet, upstream_update=self.resident.update if here else self.update,
+                packet,
+                upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
@@ -413,7 +437,10 @@ class Scheduler:
             self._schedule_choice(now)
 
     def retain(
-        self, packet: Packet, update: Callable[[Packet], None], store: Any,
+        self,
+        packet: Packet,
+        update: Callable[[Packet], None],
+        store: Any,
     ) -> None:
         """Remember where to release an accepted packet after service."""
         self.upstream_updates[packet] = update

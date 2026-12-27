@@ -20,8 +20,7 @@ from ns.utils.schedule import Origin, call_at, seconds
 
 def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     env = simpy.Environment()
-    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port",
-                delay=seconds(10))
+    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port", delay=seconds(10))
     arrivals: list[tuple[float, Packet, float]] = []
 
     class Sink:
@@ -45,9 +44,7 @@ def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     assert port.byte_size == port.packet_count == port.busy == 0
     assert not port.store.items and not arrivals
     env.run()
-    assert arrivals == [
-        (seconds(11), first, seconds(1)), (seconds(13), second, seconds(3))
-    ]
+    assert arrivals == [(seconds(11), first, seconds(1)), (seconds(13), second, seconds(3))]
     assert first.perhop_time == second.perhop_time == {"port": 0}
 
 
@@ -200,7 +197,8 @@ def test_tap_or_loss_draw_runs_at_departure(lossy: bool) -> None:
 @pytest.mark.parametrize("stage_first", [False, True])
 @pytest.mark.parametrize("delay", [None, 0, 5])
 def test_switch_releases_after_both_stages_before_propagation(
-    stage_first: bool, delay: int | None,
+    stage_first: bool,
+    delay: int | None,
 ) -> None:
     env = simpy.Environment()
     switch = FairPacketSwitch(env, 1, 8e9, 1, [1], "DRR")
@@ -230,7 +228,10 @@ def test_switch_releases_after_both_stages_before_propagation(
 
 
 def network(
-    seed: int, hops: int, fixed: bool, patch: pytest.MonkeyPatch,
+    seed: int,
+    hops: int,
+    fixed: bool,
+    patch: pytest.MonkeyPatch,
 ) -> tuple[list[object], list[float]]:
     """Work backwards from a sink, joining two of each tier's three ports."""
     rng = Random(seed)
@@ -250,11 +251,16 @@ def network(
             port = self.port
             current_time = packet.current_time
             admitted = port is None or port.put(packet) is not None
-            trace.append((
-                env.now, packet.packet_id, current_time,
-                packet.perhop_time.copy(), admitted,
-                port.average_queue_size if isinstance(port, REDPort) else None,
-            ))
+            trace.append(
+                (
+                    env.now,
+                    packet.packet_id,
+                    current_time,
+                    packet.perhop_time.copy(),
+                    admitted,
+                    port.average_queue_size if isinstance(port, REDPort) else None,
+                )
+            )
 
     class RetainedLink:
         """Carry a single port's release callback across its reference wire."""
@@ -268,8 +274,9 @@ def network(
             if retention:
                 self.wire.put(packet)
             else:
-                self.stage.put(packet, upstream_update=self.port.update,
-                               upstream_store=self.port.store)
+                self.stage.put(
+                    packet, upstream_update=self.port.update, upstream_store=self.port.store
+                )
 
     inputs = [Probe()]
     for level in range(hops):
@@ -298,14 +305,15 @@ def network(
                 port.delay = delay
             if port.zero_downstream_buffer:
                 first = FIFOServer(
-                    env, 16e9, zero_buffer=True, zero_downstream_buffer=True,
+                    env,
+                    16e9,
+                    zero_buffer=True,
+                    zero_downstream_buffer=True,
                 )
                 last = SPServer(env, 4e9, [1, 2], zero_buffer=True)
                 first.out = last
                 last.out = shared if seed % 3 == 1 else rng.choice(targets)
-                port.out = (
-                    first if fixed or not delay else RetainedLink(port, first, delay)
-                )
+                port.out = first if fixed or not delay else RetainedLink(port, first, delay)
             elif fixed:
                 port.out = shared
             else:
@@ -327,8 +335,15 @@ def network(
     samples: list[float] = []
     for monitor in monitors:
         port = monitor.port
-        trace.append((monitor.sizes, port.packets_received, port.packets_dropped,
-                      port.packet_count, port.byte_size))
+        trace.append(
+            (
+                monitor.sizes,
+                port.packets_received,
+                port.packets_dropped,
+                port.packet_count,
+                port.byte_size,
+            )
+        )
         samples.extend(monitor.sizes_byte)
     trace.append([wire.packets_rec for wire in wires])
     return trace, samples
@@ -336,7 +351,8 @@ def network(
 
 @pytest.mark.parametrize("hops", range(1, 5))
 def test_random_networks_match_fixed_draws(
-    hops: int, monkeypatch: pytest.MonkeyPatch,
+    hops: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for seed in range(16):
         expected, sizes = network(seed, hops, False, monkeypatch)
@@ -352,7 +368,8 @@ def test_random_networks_match_fixed_draws(
 def test_a_scheduled_output_refuses_a_delay(server: str) -> None:
     env = simpy.Environment()
     switch = (
-        FairPacketSwitch(env, 1, 8e9, 4, [1], "DRR") if server == "DRR"
+        FairPacketSwitch(env, 1, 8e9, 4, [1], "DRR")
+        if server == "DRR"
         else SimplePacketSwitch(env, 1, 8e9, 4, credit=[None])
     )
     assert switch.ports[0].delay == 0

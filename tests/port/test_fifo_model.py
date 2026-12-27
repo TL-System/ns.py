@@ -22,18 +22,32 @@ class Service(NamedTuple):
 
 @pytest.mark.parametrize("retain", [False, True])
 @pytest.mark.parametrize("rate", [0, 8_000_000_000])
-@pytest.mark.parametrize("limit_bytes,qlimit,waiting_limit", [
-    (False, 4, 0), (True, 13, None), (False, None, 2), (True, 9, 2),
-])
+@pytest.mark.parametrize(
+    "limit_bytes,qlimit,waiting_limit",
+    [
+        (False, 4, 0),
+        (True, 13, None),
+        (False, None, 2),
+        (True, 9, 2),
+    ],
+)
 def test_fifo_against_list(
-    retain: bool, rate: int, limit_bytes: bool, qlimit: int | None,
+    retain: bool,
+    rate: int,
+    limit_bytes: bool,
+    qlimit: int | None,
     waiting_limit: int | None,
 ) -> None:
     rng = Random(3901)
     env = simpy.Environment()
     port = Port(
-        env, rate, qlimit, limit_bytes, zero_downstream_buffer=retain,
-        origin=Origin(1), waiting_limit=waiting_limit,
+        env,
+        rate,
+        qlimit,
+        limit_bytes,
+        zero_downstream_buffer=retain,
+        origin=Origin(1),
+        waiting_limit=waiting_limit,
     )
     services: list[Service] = []
     departures: list[tuple[Packet, int]] = []
@@ -41,13 +55,15 @@ def test_fifo_against_list(
 
     class Receiver:
         def put(
-            self, packet: Packet,
+            self,
+            packet: Packet,
             upstream_update: Callable[[Packet], None] | None = None,
             upstream_store: RetainedStore | None = None,
         ) -> None:
             now = to_ns(env.now)
             departures.append((packet, now))
             if retain:
+
                 def release(item: Packet) -> None:
                     assert upstream_store is not None and upstream_update is not None
                     assert upstream_store.get(item) is item
@@ -62,8 +78,10 @@ def test_fifo_against_list(
         depth = sum(p.size for p in residents) if limit_bytes else len(residents)
         cost = packet.size if limit_bytes else 1
         full = (
-            qlimit is not None and depth + cost > qlimit
-            or bool(waiting_limit) and waiting >= waiting_limit
+            qlimit is not None
+            and depth + cost > qlimit
+            or bool(waiting_limit)
+            and waiting >= waiting_limit
         )
         assert (port.put(packet) is None) == full
         if not full:

@@ -47,8 +47,12 @@ def test_days_explicit_ring_orders() -> None:
     assert len(messages) == 24
     assert all(m.size == 2000 for m in messages)
     assert [(m.channel, m.dst, m.offset) for m in messages if m.src == 1] == [
-        (0, 2, 4000), (0, 2, 0), (0, 2, 12000),
-        (1, 3, 6000), (1, 3, 10000), (1, 3, 2000),
+        (0, 2, 4000),
+        (0, 2, 0),
+        (0, 2, 12000),
+        (1, 3, 6000),
+        (1, 3, 10000),
+        (1, 3, 2000),
     ]
 
 
@@ -76,9 +80,7 @@ def test_days_recursive_and_hierarchical_exchanges() -> None:
         (hierarchical_all_reduce(4, 2000, gpus_per_server=2), 131074),
     ):
         assert {m.channel for m in messages} == {channel}
-        assert [
-            (m.id, m.dst, m.offset, m.size, m.after) for m in messages if m.src == 1
-        ] == [
+        assert [(m.id, m.dst, m.offset, m.size, m.after) for m in messages if m.src == 1] == [
             (2, 0, 0, 1000, ()),
             (3, 3, 1500, 500, (2, 0)),
             (10, 3, 1000, 500, (3, 7)),
@@ -91,10 +93,22 @@ def test_days_odd_tree_joins() -> None:
     # the scalar run. Rank 0 is the first root and a relay on channel 1.
     messages = double_tree_all_reduce(5, 2001)
     assert [(m.src, m.dst, m.after) for m in messages] == [
-        (1, 2, ()), (2, 4, (0, 2)), (3, 2, ()), (4, 0, (1,)),
-        (0, 1, (6,)), (2, 3, ()), (3, 0, (5, 7)), (4, 3, ()),
-        (0, 4, (3,)), (2, 3, (11,)), (2, 1, (11,)), (4, 2, (8,)),
-        (0, 3, (13,)), (1, 0, (4,)), (3, 4, (12,)), (3, 2, (12,)),
+        (1, 2, ()),
+        (2, 4, (0, 2)),
+        (3, 2, ()),
+        (4, 0, (1,)),
+        (0, 1, (6,)),
+        (2, 3, ()),
+        (3, 0, (5, 7)),
+        (4, 3, ()),
+        (0, 4, (3,)),
+        (2, 3, (11,)),
+        (2, 1, (11,)),
+        (4, 2, (8,)),
+        (0, 3, (13,)),
+        (1, 0, (4,)),
+        (3, 4, (12,)),
+        (3, 2, (12,)),
     ]
     assert [m.size for m in messages] == ([1000] * 4 + [1001] * 4) * 2
 

@@ -37,9 +37,7 @@ for grp_id in range(total_groups):
         group_weights[f"grp_{grp_id}_flow_{flow_id}"] = 1
 
 ps = PacketSink(env)
-drr_server = DRRServer(
-    env, service_rate_L1, group_weights, zero_buffer=True, debug=False
-)
+drr_server = DRRServer(env, service_rate_L1, group_weights, zero_buffer=True, debug=False)
 drr_server.out = ps
 
 # Setting up the DRR server for each group
@@ -68,9 +66,7 @@ for grp_id in range(total_groups):
             flow_id=f"grp_{grp_id}_flow_{flow_id}",
             debug=True,
         )
-        tail_drop_buffer = Port(
-            env, 0, qlimit=None, zero_downstream_buffer=True, debug=True
-        )
+        tail_drop_buffer = Port(env, 0, qlimit=None, zero_downstream_buffer=True, debug=True)
 
         pg.out = tail_drop_buffer
         tail_drop_buffer.out = drr_server_per_group[f"grp_{grp_id}"]

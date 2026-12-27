@@ -17,7 +17,7 @@ S = TCPCubic.scale
 def check_k(cubic: TCPCubic, gap: int) -> None:
     # With C = 2/5, K³ is the gap in segments times 5/2 seconds cubed.
     cube = gap * 5 * NS_PER_SECOND**3 // 2
-    assert cubic.k_ns**3 <= cube < (cubic.k_ns + 1)**3
+    assert cubic.k_ns**3 <= cube < (cubic.k_ns + 1) ** 3
 
 
 def test_public_times_remain_writable_in_seconds() -> None:

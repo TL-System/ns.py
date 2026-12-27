@@ -82,9 +82,7 @@ class Swift:
         self.ema_q16 = _q16(ema_alpha)
         self.rx_target = rx_target
         self._path_target = base_target_ns + hops * hop_ns
-        self.scale_table = _scale_table(
-            self.min_cwnd_q16, self.max_cwnd_q16, flow_scale_ns
-        )
+        self.scale_table = _scale_table(self.min_cwnd_q16, self.max_cwnd_q16, flow_scale_ns)
 
         self.fcwnd_q16 = self.ncwnd_q16 = _q16(initial_cwnd)
         self.ncwnd_direction = INCREASE
@@ -124,8 +122,13 @@ class Swift:
         return max(1, self.cwnd_q16 // Q16)
 
     def on_ack(
-        self, now_ns: int, delay_ns: int, *,
-        ack: int | None = None, rtt_ns: int | None = None, rx_level: int = 0,
+        self,
+        now_ns: int,
+        delay_ns: int,
+        *,
+        ack: int | None = None,
+        rtt_ns: int | None = None,
+        rx_level: int = 0,
         kind: Literal["ack", "nack", "resource_nack"] = "ack",
     ) -> None:
         """Consume fabric delay (RTT minus turnaround) and NIC level 0–31.
@@ -146,9 +149,7 @@ class Swift:
         weight = self.ema_q16 if self.has_sample else Q16
         keep = Q16 - weight
         self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt_ns) // Q16
-        self.smoothed_delay_ns = (
-            keep * self.smoothed_delay_ns + weight * delay_ns
-        ) // Q16
+        self.smoothed_delay_ns = (keep * self.smoothed_delay_ns + weight * delay_ns) // Q16
         self.has_sample = True
         self.retransmit_count = 0
         packets = (ack - self.snd_una + self.mtu - 1) // self.mtu

@@ -98,9 +98,7 @@ def test_disconnected_demux_output_is_dropped(kind):
     assert demux.packets_dropped == 1
 
 
-@pytest.mark.parametrize(
-    "weights", [[], [0, 0], [-1, 2], [float("nan"), 1], [float("inf"), 1]]
-)
+@pytest.mark.parametrize("weights", [[], [0, 0], [-1, 2], [float("nan"), 1], [float("inf"), 1]])
 def test_random_demux_rejects_invalid_probability_weights(weights):
     with pytest.raises(ValueError, match="weights"):
         RandomDemux(simpy.Environment(), weights)

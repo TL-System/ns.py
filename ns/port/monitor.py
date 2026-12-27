@@ -30,7 +30,10 @@ class PortMonitor:
     """
 
     def __init__(
-        self, env: simpy.Environment, port: PortStats, dist: Callable[[], float],
+        self,
+        env: simpy.Environment,
+        port: PortStats,
+        dist: Callable[[], float],
         pkt_in_service_included: bool = False,
     ) -> None:
         self.port = port

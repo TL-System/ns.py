@@ -114,7 +114,12 @@ def test_fat_tree_numbers_all_ports_including_idle_links() -> None:
     # Days' first k=4 benchmark path, from host 0 to host 4.
     path = [20, 6, 5, 2, 13, 14, 28]
     assert [net.ports[e].origin.number for e in pairwise(path)] == [
-        0, 19, 54, 90, 68, 32,
+        0,
+        19,
+        54,
+        90,
+        68,
+        32,
     ]
 
 
@@ -198,11 +203,18 @@ def test_tcp_without_its_hosts_says_what_is_missing() -> None:
 @pytest.mark.parametrize("server", ["FIFO", "DRR"])
 @pytest.mark.parametrize("before", [True, False])
 def test_added_stage_keeps_the_shared_buffer_limit(
-    server: str, before: bool, ecn: ECNRamp | None,
+    server: str,
+    before: bool,
+    ecn: ECNRamp | None,
 ) -> None:
     env = simpy.Environment()
     net = Network(
-        env, line(), rate=8e9, buffer_size=2, server=server, weights=[1],
+        env,
+        line(),
+        rate=8e9,
+        buffer_size=2,
+        server=server,
+        weights=[1],
         ecn=ecn,
     )
     net.route(0, ["a", "s", "b"])

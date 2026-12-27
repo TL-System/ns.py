@@ -100,9 +100,7 @@ def test_stopping_finishes_the_waiting_process_without_advancing_to_expiry() -> 
 
 
 @pytest.mark.parametrize("first_ns, second_ns", [(2, 3), (7, 7)])
-def test_timer_ties_follow_last_arm_even_after_lazy_wakeups(
-    first_ns: int, second_ns: int
-) -> None:
+def test_timer_ties_follow_last_arm_even_after_lazy_wakeups(first_ns: int, second_ns: int) -> None:
     env = simpy.Environment()
     origin = Origin(2)
     order: list[int] = []

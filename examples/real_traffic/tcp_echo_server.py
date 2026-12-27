@@ -6,9 +6,7 @@ import time
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "listen_port", help="The port this process will listen on.", type=int
-    )
+    parser.add_argument("listen_port", help="The port this process will listen on.", type=int)
 
     args = parser.parse_args()
 

@@ -40,7 +40,10 @@ cnp_priority = {rng.randrange(3)}
 
 
 def scenario(
-    seed: int, mixed: bool, discipline: str, transport: str = "roce",
+    seed: int,
+    mixed: bool,
+    discipline: str,
+    transport: str = "roce",
 ) -> str:
     """Several hosts share a trunk. The far host also sends data back."""
     rng = Random(seed)
@@ -96,8 +99,12 @@ coalesce_units = {rng.randint(1, grant)}
 ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
 """
     topology = network(
-        f"edges = {edges}\nhosts = {hosts}", seed=seed, port_rate=rate,
-        link=link, switch=switch, discipline=discipline,
+        f"edges = {edges}\nhosts = {hosts}",
+        seed=seed,
+        port_rate=rate,
+        link=link,
+        switch=switch,
+        discipline=discipline,
         capacity=rng.randint(1, 3) if mode == "None" else 0,
     )
     duration = rng.choice([0.00001, 0.0001, 0.0003, 0.001])
@@ -164,10 +171,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=Path, required=True)
     parser.add_argument(
-        "--traffic", required=True,
+        "--traffic",
+        required=True,
         choices=[
-            "roce", "mixed", "roce-dcqcn", "roce-dcqcn-mixed", "dcqcn", "dcqcn-mixed",
-            "selective", "selective-mixed", "selective-dcqcn", "selective-dcqcn-mixed",
+            "roce",
+            "mixed",
+            "roce-dcqcn",
+            "roce-dcqcn-mixed",
+            "dcqcn",
+            "dcqcn-mixed",
+            "selective",
+            "selective-mixed",
+            "selective-dcqcn",
+            "selective-dcqcn-mixed",
         ],
         help="Mixed runs add TCP and constant sources, plus Go-back-N for selective.",
     )

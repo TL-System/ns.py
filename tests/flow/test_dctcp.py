@@ -149,7 +149,10 @@ def test_days_trace_rounds_marked_bytes_loss_and_credit() -> None:
     for now, (nxt, ack, ece, alpha, cwnd, threshold, credit) in enumerate(events, 17):
         cc.on_ack(now, ack, nxt, ece)
         assert (cc.alpha_q16, cc.cwnd, cc.ssthresh, cc.ca_credit) == (
-            alpha, cwnd, threshold, credit,
+            alpha,
+            cwnd,
+            threshold,
+            credit,
         )
         assert isinstance(cc.cwnd, int)
 

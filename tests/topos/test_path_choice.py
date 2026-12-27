@@ -51,8 +51,7 @@ def test_fattree_search_matches_paths_through_each_switch_at_k4() -> None:
             expected = [[src, left, dst]]
         elif graph.nodes[left]["pod"] == graph.nodes[right]["pod"]:
             expected = [
-                [src, left, agg, right, dst]
-                for agg in nx.common_neighbors(graph, left, right)
+                [src, left, agg, right, dst] for agg in nx.common_neighbors(graph, left, right)
             ]
             assert len(expected) == 2
         else:
@@ -110,9 +109,7 @@ def test_ecmp_spreads_flows_across_all_paths(
 ) -> None:
     paths = all_shortest_paths(graph, src, dst)
     expected = 4096
-    loads = Counter(
-        tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count)
-    )
+    loads = Counter(tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count))
     assert len(loads) == count
     for path in paths:
         assert loads[tuple(path)] == pytest.approx(expected, rel=0.06)

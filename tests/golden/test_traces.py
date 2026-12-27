@@ -58,7 +58,9 @@ def test_fifo_chain() -> None:
     source.out, first.out, wire.out, second.out = first, wire, second, trace
     env.run()
     trace.check(
-        "fifo", sent=source.packets_sent, propagated=wire.packets_rec,
+        "fifo",
+        sent=source.packets_sent,
+        propagated=wire.packets_rec,
         dropped=first.packets_dropped + second.packets_dropped,
         resident_bytes=first.byte_size + second.byte_size,
     )
@@ -80,15 +82,21 @@ def test_udp_fattree() -> None:
     trace = Trace(PacketSink(env))
     for fid, flow in flows.items():
         source = DistPacketGenerator(
-            env, flow.src, lambda: 0.0008, lambda: 500,
-            initial_delay=fid * 0.000337, size=1500, flow_id=fid,
+            env,
+            flow.src,
+            lambda: 0.0008,
+            lambda: 500,
+            initial_delay=fid * 0.000337,
+            size=1500,
+            flow_id=fid,
         )
         source.out = switches[flow.src]
         switches[flow.dst].demux.ends = {fid: trace}
     env.run()
     ports = [p for switch in switches.values() for p in switch.ports]
     trace.check(
-        "udp", hops=sum(p.packets_received for p in ports),
+        "udp",
+        hops=sum(p.packets_received for p in ports),
         dropped=sum(p.packets_dropped for p in ports)
         + sum(s.demux.packets_dropped for s in switches.values()),
     )
@@ -106,8 +114,11 @@ def test_tcp_cubic() -> None:
     sink.out, acks.out = acks, sender
     env.run()
     trace.check(
-        "tcp", delivered=sink.bytes_delivered, acknowledged=sender.last_ack,
-        in_flight=sender.bytes_in_flight, acks=acks.packets_rec,
+        "tcp",
+        delivered=sink.bytes_delivered,
+        acknowledged=sender.last_ack,
+        in_flight=sender.bytes_in_flight,
+        acks=acks.packets_rec,
         dropped=port.packets_dropped,
     )
 
@@ -129,8 +140,14 @@ def test_scheduler(name: str) -> None:
     def arrivals() -> Generator[simpy.Event, None, None]:
         """Build two backlogs while the first packet is still in service."""
         packets = [
-            (0, 1200), (0, 700), (1, 950), (0, 1930),
-            (1, 1480), (1, 820), (0, 400), (1, 1200),
+            (0, 1200),
+            (0, 700),
+            (1, 950),
+            (0, 1930),
+            (1, 1480),
+            (1, 820),
+            (0, 400),
+            (1, 1200),
         ]
         for pid, (fid, size) in enumerate(packets):
             yield env.timeout(0.000031)
@@ -139,6 +156,7 @@ def test_scheduler(name: str) -> None:
     env.process(arrivals())
     env.run()
     trace.check(
-        name, received=server.packets_received,
+        name,
+        received=server.packets_received,
         waiting_bytes=server.byte_size(0) + server.byte_size(1),
     )
