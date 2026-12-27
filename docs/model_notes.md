@@ -521,7 +521,8 @@ and the last in-order byte of each incoming message in that list. It can
 then start immediately, even if other ranks are still busy. Yield
 `run.received[i]` or `run.acked[i]` for either time in seconds. After
 `env.run(until=run.done)`, `run.completion_time` gives the time of the last
-ACK. Use a SimPy timeout between calls for computation. To reproduce a
+ACK. A second collective that starts at `done` therefore waits for all
+ranks. Use a SimPy timeout between calls for computation. To reproduce a
 Days start marker, `compute=1e-9` gives each rank a one-nanosecond timer
 with its own packet ID.
 

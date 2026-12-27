@@ -212,6 +212,12 @@ def test_message_ids_index_the_schedule(message: Message) -> None:
         Collective(network(simpy.Environment()), [message], ["a", "b"])
 
 
+def test_a_rank_cannot_wait_for_a_message_between_two_others() -> None:
+    messages = [Message(0, 1, 2, 100, ()), Message(1, 0, 1, 100, (0,))]
+    with pytest.raises(ValueError, match="Message 1 waits for one its rank never"):
+        Collective(network(simpy.Environment()), messages, ["a", "b", "c"])
+
+
 @pytest.mark.parametrize("length", [1, 2])
 def test_cyclic_wait(length: int) -> None:
     messages = [Message(i, 0, 1, 100, ((i + 1) % length,)) for i in range(length)]

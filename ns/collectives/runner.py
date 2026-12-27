@@ -47,6 +47,8 @@ class Collective:
                 raise ValueError(f"Message {i} needs a host for each rank.")
             if m.id != i or any(p not in range(len(messages)) for p in m.after):
                 raise ValueError("Message IDs must index the schedule.")
+            if any(m.src not in (messages[p].src, messages[p].dst) for p in m.after):
+                raise ValueError(f"Message {i} waits for one its rank never sees.")
         TopologicalSorter({m.id: m.after for m in messages}).prepare()
         env = net.hosts[hosts[0]].env
         self.received = [env.event() for _ in messages]
