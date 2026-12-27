@@ -535,10 +535,14 @@ when its message is ready.
 
 ## NVLink on a rail fabric
 
-Pass the same graph to `Network` and `NVLink`. Each host's `server` attribute
-identifies its local peers. Here the GPUs reduce and scatter locally, exchange
-blocks over TCP between servers, then gather locally. Omit `nvlink` to route
-every message through the network.
+Pass the rail graph to `Network` once. With `nvlink=NVLink(rate, delay)`,
+`Collective` reads each participating host's `server` attribute from
+`net.graph` when it starts. Give the NVLink rate in bits per second and the
+delay of one hop in seconds. Omit `nvlink` to route every message through
+the network.
+
+Here the GPUs reduce and scatter locally, exchange blocks over TCP between
+servers, then gather locally.
 
 ```python
 import simpy
@@ -552,7 +556,7 @@ env = simpy.Environment()
 graph = rail.build(4, gpus_per_server=2, nics_per_asw=2, psws=1)
 net = Network(env, graph, rate=8e9, delay=100e-9)
 messages = hierarchical_all_reduce(4, 2000, gpus_per_server=2)
-run = Collective(net, messages, range(4), nvlink=NVLink(graph, 32e9, 25e-9))
+run = Collective(net, messages, range(4), nvlink=NVLink(32e9, 25e-9))
 env.run(until=run.done)
 print(run.completion_time)  # 4.06e-06 seconds
 ```

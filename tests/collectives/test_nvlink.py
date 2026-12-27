@@ -91,9 +91,7 @@ def test_days_nvlink(tmp_path: Path, name: str, messages: list[Message]) -> None
         sink.out = rec.source(dst.tx, route=reverse, kind="tcp_ack")
         return sender, sink
 
-    run = Collective(
-        net, messages, range(n), tcp=pair, compute=1e-9, nvlink=NVLink(graph, 32e9, 25e-9)
-    )
+    run = Collective(net, messages, range(n), tcp=pair, compute=1e-9, nvlink=NVLink(32e9, 25e-9))
     env.run(until=run.done)
     check_trace(rec, tmp_path, name)
     with (FIXTURES / "nvlink_times.csv").open() as file:
@@ -118,7 +116,7 @@ def test_only_the_network_path_creates_endpoints() -> None:
     graph = rail.build(4, 2, 2, 1)
     env = simpy.Environment()
     net = Network(env, graph, 8e9, delay=10e-9)
-    nvlink = NVLink(graph, 32e9, 25e-9)
+    nvlink = NVLink(32e9, 25e-9)
     local = Collective(net, send_recv(2, 1250), [1, 0], nvlink=nvlink)
     env.run(until=local.acked[0])
     assert env.now == seconds(1) and not local.done.triggered
@@ -131,6 +129,29 @@ def test_only_the_network_path_creates_endpoints() -> None:
     assert 0 in net.hosts[1].senders and 0 in net.hosts[0].receivers
 
 
+def test_nvlink_uses_each_networks_own_graph() -> None:
+    env = simpy.Environment()
+    nvlink = NVLink(32e9, 25e-9)
+    messages = send_recv(2, 1000)
+
+    # The same two host labels share a server only on the first fabric.
+    shared = rail.build(2, gpus_per_server=2, nics_per_asw=2, psws=1)
+    separate = rail.build(2, gpus_per_server=1, nics_per_asw=2, psws=1)
+    first = Network(env, shared, 8e9)
+    second = Network(env, separate, 8e9)
+    assert first.graph is shared
+    assert second.graph is separate
+
+    local = Collective(first, messages, [0, 1], nvlink=nvlink)
+    remote = Collective(second, messages, [0, 1], nvlink=nvlink)
+    env.run()
+
+    assert local.completion_time == seconds(550)
+    assert remote.completion_time == seconds(2080)
+    assert not first.hosts[0].senders
+    assert 0 in second.hosts[0].senders
+
+
 def test_local_timer_needs_no_path_and_rounds_each_hop_up() -> None:
     graph = nx.Graph()
     graph.add_nodes_from(["left", "right"], type="host", server="shared")
@@ -141,7 +162,7 @@ def test_local_timer_needs_no_path_and_rounds_each_hop_up() -> None:
         Network(env, graph, 8e9),
         send_recv(2, 1),
         ["right", "left"],
-        nvlink=NVLink(graph, 25e9, 1e-9),
+        nvlink=NVLink(25e9, 1e-9),
     )
     env.run(until=run.done)
     # At 25 Gb/s each one-byte hop rounds from 0.32 ns to 1 ns.
@@ -171,7 +192,7 @@ def test_mixed_all_to_all(roce: bool, end: int) -> None:
         all_to_all(4, 4004),
         range(4),
         compute=1e-9,
-        nvlink=NVLink(graph, 32e9, 25e-9),
+        nvlink=NVLink(32e9, 25e-9),
         roce=pair if roce else None,
     )
     env.run(until=run.done)
@@ -189,7 +210,7 @@ def test_nvls_reuses_heads_and_clips_the_last_stripe() -> None:
     env = simpy.Environment()
     messages = nvls_all_reduce(3, 23, heads=[0, 2], chunk_bytes=5, reduce=7e-9)
     run = Collective(
-        Network(env, graph, 8e9), messages, range(3), compute=1e-9, nvlink=NVLink(graph, 8e9, 10e-9)
+        Network(env, graph, 8e9), messages, range(3), compute=1e-9, nvlink=NVLink(8e9, 10e-9)
     )
     env.run()
     # Head 0 shares three stripes, head 2 shares two. The last has three bytes.
@@ -208,7 +229,7 @@ def test_shared_lane_and_dependencies() -> None:
         Message(3, 1, 2, 1, (1,)),
     ]
     run = Collective(
-        Network(env, graph, 8e9), messages, [0, 1, 2], nvlink=NVLink(graph, 8e9, 10e-9, mtu=10)
+        Network(env, graph, 8e9), messages, [0, 1, 2], nvlink=NVLink(8e9, 10e-9, mtu=10)
     )
     env.run()
     # At one ns/byte the first two delays are 36 and 53 ns. The lane takes 35.
@@ -225,9 +246,7 @@ def test_local_arrival_releases_before_a_tied_sender_timer() -> None:
         Message(2, 0, 2, 1, (1,)),
         Message(3, 1, 2, 1, (0,)),
     ]
-    run = Collective(
-        Network(env, graph, 8e9), messages, range(3), nvlink=NVLink(graph, 8e9, 10e-9, mtu=1)
-    )
+    run = Collective(Network(env, graph, 8e9), messages, range(3), nvlink=NVLink(8e9, 10e-9, mtu=1))
     env.run()
     assert run.received[0].value == run.acked[1].value == seconds(22)
     assert list(run.started) == [0, 1, 3, 2]
@@ -242,7 +261,7 @@ def test_unequal_all_to_all_shares_only_local_bytes(
     graph = rail.build(4, 4, 1, 1)
     env = simpy.Environment()
     messages = expert_all_to_all(4, 17, seed=7, tokens=2, experts_per_rank=1)
-    nvlink = NVLink(graph, 8e9, 10e-9, mtu=5, model=model)
+    nvlink = NVLink(8e9, 10e-9, mtu=5, model=model)
     run = Collective(Network(env, graph, 8e9), messages, range(4), nvlink=nvlink)
     env.run()
     # 0 sends 8 and 5 bytes. 2 sends 4 and 9, but 0 receives 17 in total.
@@ -268,7 +287,7 @@ def test_one_server_ring(messages: list[Message], end: int) -> None:
         messages,
         range(3),
         compute=1e-9,
-        nvlink=NVLink(graph, 32e9, 25e-9),
+        nvlink=NVLink(32e9, 25e-9),
     )
     env.run(until=run.done)
     assert env.now == run.completion_time == seconds(end)
@@ -277,38 +296,41 @@ def test_one_server_ring(messages: list[Message], end: int) -> None:
 
 @pytest.mark.parametrize("bad", [0, -1, nan, inf, -inf])
 def test_nvlink_parameters(bad: float) -> None:
-    graph = rail.build(2, 2, 1, 1)
     with pytest.raises(ValueError, match="rate"):
-        NVLink(graph, bad, 25e-9)
+        NVLink(bad, 25e-9)
     with pytest.raises(ValueError, match="delay"):
-        NVLink(graph, 32e9, bad)
+        NVLink(32e9, bad)
 
 
 @pytest.mark.parametrize("missing", [True, False])
 def test_nvlink_needs_server_labels(missing: bool) -> None:
     graph = rail.build(2, 2, 1, 1)
+    net = Network(simpy.Environment(), graph, 8e9)
+    nvlink = NVLink(32e9, 25e-9)
+
+    # Look up the participating hosts when the collective starts.
     if missing:
         del graph.nodes[1]["server"]
     else:
         graph.nodes[1]["server"] = None
-    net = Network(simpy.Environment(), graph, 8e9)
+
     with pytest.raises(ValueError, match="server"):
-        Collective(net, send_recv(2, 10), [0, 1], nvlink=NVLink(graph, 32e9, 25e-9))
+        Collective(net, send_recv(2, 10), [0, 1], nvlink=nvlink)
 
 
 def test_invalid_nvlink_options() -> None:
     graph = rail.build(4, 2, 2, 1)
     with pytest.raises(ValueError, match="rate"):
-        NVLink(graph, 8000.5, 25e-9)
+        NVLink(8000.5, 25e-9)
     with pytest.raises(ValueError, match="delay"):
-        NVLink(graph, 32e9, 0.1e-9)
+        NVLink(32e9, 0.1e-9)
     with pytest.raises(ValueError, match="model"):
-        NVLink(graph, 32e9, 25e-9, model="other")
+        NVLink(32e9, 25e-9, model="other")
     with pytest.raises(ValueError, match="mtu"):
-        NVLink(graph, 32e9, 25e-9, mtu=0)
+        NVLink(32e9, 25e-9, mtu=0)
     with pytest.raises(ValueError, match="reduce"):
         nvls_all_reduce(2, 10, reduce=-1)
-    nvlink = NVLink(graph, 32e9, 25e-9)
+    nvlink = NVLink(32e9, 25e-9)
     net = Network(simpy.Environment(), graph, 8e9)
     with pytest.raises(ValueError, match="one server"):
         Collective(net, nvls_all_reduce(2, 10), [0, 2], nvlink=nvlink)

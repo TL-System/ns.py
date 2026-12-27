@@ -121,6 +121,7 @@ class Network:
         hosts.sort(key=lambda h: (slots.get(h, 0), _label(h)))
         order = {node: i for i, node in enumerate(hosts + switches)}
 
+        self.graph = graph
         self.hosts: dict[Hashable, Host] = {}
         self.switches: dict[Hashable, SimplePacketSwitch | FairPacketSwitch] = {}
         self.ports: dict[Link, Host | Port | Scheduler] = {}

@@ -2,7 +2,6 @@ from collections import Counter
 from collections.abc import Callable, Generator, Hashable, Sequence
 from typing import TYPE_CHECKING
 
-import networkx as nx
 import simpy
 
 from ns.collectives.message import Message, Schedule
@@ -23,19 +22,30 @@ if TYPE_CHECKING:
 
 
 class NVLink:
-    """Days' port model assumes equal sizes and omits SimAI's start latency."""
+    """Time a transfer between GPUs on the same server.
 
-    def __init__(
-        self, graph: nx.Graph, rate: float, delay: float, *, mtu: int = 1000, model: str = "port"
-    ) -> None:
+    Give the link rate in bits per second, the propagation delay of one hop
+    in seconds and the MTU in bytes. The collective reads server membership
+    from its network, so these settings can be reused on different fabrics.
+
+    Days omits SimAI's start latency. Its default port model assumes equal
+    message sizes in an all-to-all. Use the load model for uneven messages.
+    """
+
+    def __init__(self, rate: float, delay: float, *, mtu: int = 1000, model: str = "port") -> None:
         if not rate.is_integer() or rate <= 0:
             raise ValueError("NVLink rate must be positive finite whole bits/s.")
+
         if not 0 < delay < float("inf") or not to_ns(delay):
             raise ValueError("NVLink delay must be positive and finite.")
+
         if model not in ("port", "load") or type(mtu) is not int or mtu <= 0:
             raise ValueError("Use model='port' or 'load' and a positive integer mtu.")
-        self.servers = nx.get_node_attributes(graph, "server")
-        self.rate, self.delay_ns, self.mtu, self.model = int(rate), to_ns(delay), mtu, model
+
+        self.rate = int(rate)  # Bits per second.
+        self.delay_ns = to_ns(delay)  # One hop, in whole nanoseconds.
+        self.mtu = mtu  # Bytes.
+        self.model = model
 
     def _delay(self, size: int, shared: int) -> int:
         # Round up separately as each hop converts bytes to bits.
@@ -52,7 +62,7 @@ class NVLink:
         turns: list[simpy.Resource],
     ) -> dict[int, Generator[simpy.Event]] | None:
         """One timer process per local message, or one finish per rank for a ring."""
-        server = [self.servers.get(h) for h in hosts]
+        server = [net.graph.nodes[h].get("server") for h in hosts]
         if None in server:
             raise ValueError("Each NVLink host needs a server attribute.")
         spec = messages if isinstance(messages, Schedule) else Schedule()
