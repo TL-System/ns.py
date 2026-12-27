@@ -9,9 +9,7 @@ from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import RoCESink
-from ns.utils.schedule import (
-    TIMER, ScheduledEvent, call_at, seconds, serialization_ns, to_ns,
-)
+from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
 
@@ -93,9 +91,7 @@ class RoCEPacketGenerator:
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
         host.next_packet_id()  # Days reserves one ID for the pacing timer token.
-        self._tick_event: ScheduledEvent | None = call_at(
-            env, start, self._tick, start, TIMER, host.origin.draw()
-        )
+        self._pacer = call_at(env, start, self._tick, start, TIMER, host.origin.draw())
 
     @property
     def frame_bytes(self) -> int:
@@ -143,7 +139,7 @@ class RoCEPacketGenerator:
             window and self.next_psn - self.snd_una >= window
         ):
             waiting = False
-        elif self._tick_event is not None or (self.waiting and end_ns is None):
+        elif self._pacer is not None or (self.waiting and end_ns is None):
             return
         else:
             turn = self._last_frame_ns
@@ -152,7 +148,7 @@ class RoCEPacketGenerator:
                 turn += serialization_ns(self.mtu, self.rate)
             waiting = turn <= (now if end_ns is None else end_ns)
             if not waiting:
-                self._tick_event = call_at(
+                self._pacer = call_at(
                     self.env, turn, self._tick, turn, TIMER, self.host.origin.draw()
                 )
 
@@ -163,7 +159,7 @@ class RoCEPacketGenerator:
 
     def _tick(self, now: int) -> None:
         """Recheck the rate when the tick fires, after same-time arrivals."""
-        self._tick_event = None
+        self._pacer = None
         if self.snd_una == self.size:
             return
         self._decide(now)
@@ -183,7 +179,7 @@ class RoCEPacketGenerator:
         first_outstanding = self.snd_una == self.bytes_emitted
         if psn < self.bytes_emitted:
             self.retransmissions += 1
-            self._retry_sent(psn, size)
+            self.next_psn = self._next_psn(size)
         else:
             self.next_psn = self.bytes_emitted = psn + size
         self._last_frame_ns = to_ns(self.env.now)
@@ -194,9 +190,9 @@ class RoCEPacketGenerator:
             self.on_frame(packet)
         return packet
 
-    def _retry_sent(self, psn: int, size: int) -> None:
+    def _next_psn(self, retry_bytes: int) -> int:
         """Go-back-N replays the entire suffix in order."""
-        self.next_psn = psn + size
+        return self.next_psn + retry_bytes
 
     def _restart(self) -> None:
         """Time the oldest outstanding byte, even while a replay waits."""

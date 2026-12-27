@@ -4,6 +4,8 @@ Like Days' executor/src/roce_selective.rs, this applies the rules to a
 RoCE flow with one fixed timeout per flow and no packet trimming.
 """
 
+from bisect import insort
+from collections import deque
 from collections.abc import Hashable
 from math import isfinite
 from typing import Any
@@ -48,7 +50,6 @@ class SelectiveRoCESink(PacketSink):
         self.reorder_packets, self.ack_size = reorder_packets, ack_size
         self.out: Any = host.tx
         self.bytes_delivered = 0
-        self._expected = 0  # Packet number, including a short tail as one packet.
         self._buffered: set[int] = set()
         self._bound = False
 
@@ -59,15 +60,14 @@ class SelectiveRoCESink(PacketSink):
                 or packet.size != min(mtu, self.size - psn)):
             raise ValueError("Expected an MTU-aligned RoCE frame or the short tail.")
         super().put(packet)
-        number = psn // mtu
-        if not -self.reorder_packets <= number - self._expected < self.reorder_packets:
+        span = self.reorder_packets * mtu
+        if not -span <= psn - self.bytes_delivered < span:
             return self._accepted
-        if number >= self._expected:
-            self._buffered.add(number)
-            while self._expected in self._buffered:
-                self._buffered.remove(self._expected)
-                self._expected += 1
-            self.bytes_delivered = min(self.size, self._expected * mtu)
+        if psn >= self.bytes_delivered:
+            self._buffered.add(psn)
+            while self.bytes_delivered in self._buffered:
+                self._buffered.remove(self.bytes_delivered)
+                self.bytes_delivered = min(self.size, self.bytes_delivered + mtu)
 
         reply = SelectiveAck(
             self.env.now, self.ack_size, psn,
@@ -76,10 +76,9 @@ class SelectiveRoCESink(PacketSink):
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
         if self._buffered:
-            base = max(self._expected, number - 63)
-            reply.sack = frozenset(
-                i * mtu for i in range(base, base + 64) if i in self._buffered
-            )
+            base = max(self.bytes_delivered, psn - 63 * mtu)
+            report = range(base, base + 64 * mtu, mtu)
+            reply.sack = frozenset(self._buffered.intersection(report))
         self.out.put(reply)
         return self._accepted
 
@@ -122,8 +121,8 @@ class SelectiveRoCE(RoCEPacketGenerator):
         self.reorder_packets = sink.reorder_packets
         self.retry_limit, self.retry_count = retry_limit, 0
         self.exhausted = False
-        self._acked: set[int] = set()    # Received beyond the first gap.
-        self._repairs: set[int] = set()  # Missing byte PSNs queued for retry.
+        self._acked: set[int] = set()  # Received beyond the first gap.
+        self._repairs: deque[int] = deque()  # In increasing PSN order.
 
     def _window_at(self, rate: int) -> int:
         """Repairs bypass both windows. New frames must fit both."""
@@ -132,9 +131,16 @@ class SelectiveRoCE(RoCEPacketGenerator):
         limit = self.reorder_packets * self.mtu
         return min(limit, super()._window_at(rate) or limit)
 
-    def _retry_sent(self, psn: int, size: int) -> None:
-        self._repairs.remove(psn)
-        self.next_psn = min(self._repairs, default=self.bytes_emitted)
+    def _next_psn(self, retry_bytes: int = 0) -> int:
+        """Remove the sent repair and skip any acknowledged while waiting."""
+        if retry_bytes:
+            self._repairs.popleft()
+        while self._repairs:
+            psn = self._repairs[0]
+            if psn >= self.snd_una and psn not in self._acked:
+                return psn
+            self._repairs.popleft()
+        return self.bytes_emitted
 
     def _acknowledge(self, reply: SelectiveAck, ack: int) -> bool:
         """Even old reports add evidence. A missing bit never withdraws it."""
@@ -145,15 +151,12 @@ class SelectiveRoCE(RoCEPacketGenerator):
         for psn in (trigger, *reply.sack):
             if old <= psn < self.bytes_emitted:
                 self._acked.add(psn)
-                self._repairs.discard(psn)
         while self.snd_una < ack or self.snd_una in self._acked:
             self._acked.discard(self.snd_una)
-            self._repairs.discard(self.snd_una)
             self.snd_una = min(self.size, self.snd_una + self.mtu)
-        if self.snd_una == old:
-            return False
-        self.retry_count = 0
-        return True
+        if self.snd_una > old:
+            self.retry_count = 0
+        return self.snd_una > old
 
     def _retry(self, target: int | None) -> bool:
         """A NACK names one frame. A timeout queues all the remaining holes."""
@@ -169,33 +172,33 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self.retry_count += 1
         if target is None:
             sent = range(self.snd_una, self.bytes_emitted, self.mtu)
-            self._repairs = set(sent) - self._acked
+            self._repairs = deque(psn for psn in sent if psn not in self._acked)
         else:
-            self._repairs.add(target)
+            insort(self._repairs, target)
         return True
 
     def _settle(self, restart: bool, feedback: Packet | None = None) -> None:
         now = to_ns(self.env.now)
-        self.next_psn = min(self._repairs, default=self.bytes_emitted)
-        if self.exhausted or self.snd_una == self.bytes_emitted:
-            if self.timer is not None:
-                self.timer.cancel()
-            restart = False
+        self.next_psn = self._next_psn()
         if self.exhausted or self.snd_una == self.size:
-            if self.congestion_control is not None:
-                self.congestion_control.advance(now, inclusive=feedback is None)
-                self.rate = self.congestion_control.rate
+            cc = self.congestion_control
+            if cc is not None:
+                cc.advance(now, inclusive=feedback is None)
+                self.rate = cc.rate
             if self.waiting:
                 self.waiting = False
                 self.host.tx.set_waiting(self)
-            if self._tick_event is not None:
-                self._tick_event.cancel()
-                self._tick_event = None
+            if self._pacer is not None:
+                self._pacer.cancel()
+                self._pacer = None
             self.action.succeed(not self.exhausted)
         else:
             self._decide(now, feedback=feedback)
-            if restart:
-                self._restart()
+        if self.exhausted or self.snd_una == self.bytes_emitted:
+            assert self.timer is not None
+            self.timer.cancel()
+        elif restart:
+            self._restart()
         self.host.tx.reconsider()
 
     def _timeout(self, _: int) -> None:
