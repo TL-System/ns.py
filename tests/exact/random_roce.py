@@ -39,17 +39,46 @@ cnp_priority = {rng.randrange(3)}
     return settings
 
 
+def hpcc_options(rng: Random, mtu: int, rate: int, frame: int) -> str:
+    """Try turns longer than a base RTT, short tails and delayed feedback."""
+    rto = rng.choice([0, max(2000, 3 * frame), 10_000, 30_000, 100_000])
+    options = f"""[flow.traffic.roce]
+congestion_control = "hpcc"
+retransmit_timeout_ns = {rto}
+ack_every_packets = {rng.randint(1, 3) if rto else 1}
+ack_size_bytes = {rng.choice([40, 64, 128])}
+duplicate_ack = {str(bool(rto or rng.getrandbits(1))).lower()}
+nack_interval_ns = {rng.choice([0, 1000, 500000])}
+feedback_priority = {rng.randrange(3)}
+[flow.traffic.hpcc]
+base_rtt_ns = {rng.choice([frame, 4 * frame, 5000, rng.randint(1000, 30000)])}
+int_bytes_per_hop = {rng.choice([0, 1, 8, 12, 24])}
+"""
+    if rng.getrandbits(1):
+        options += f"""ai_bytes = {rng.randint(1, mtu)}
+target_ppm = {rng.randint(500000, 1000000)}
+max_stage = {rng.randint(1, 8)}
+min_rate_bps = {rng.choice([1, 100000001, rate // 4])}
+max_rate_bps = {rng.choice([rate // 2, rate - 1, 2 * rate])}
+"""
+    return options
+
+
 def scenario(
     seed: int, mixed: bool, discipline: str, transport: str = "roce",
 ) -> str:
     """Several hosts share a trunk. The far host also sends data back."""
     rng = Random(seed)
+    hpcc = transport == "hpcc"
+    # Change path length after a full cycle of ECN and link controls.
+    hops = 2 + (seed // 12) % 3 if hpcc else 3
     leaves = rng.randint(2, 4)
-    target = leaves + 1
+    target = leaves + hops - 2
     hosts = [*range(leaves), target]
     rng.shuffle(hosts)
     rate = rng.choice([8, 11, 16, 25]) * 10**9
-    edges = [[i, leaves] for i in range(leaves)] + [[leaves, target]]
+    edges = [[i, leaves] for i in range(leaves)]
+    edges += [[i, i + 1] for i in range(leaves, target)]
     rng.shuffle(edges)
     settings = []
     for a, b in edges:
@@ -61,7 +90,7 @@ propagation_ns = {rng.choice([0, 1, 64, 100])}
 edge_attributes = [{", ".join(settings)}]
 """
     sizes = [rng.choice([64, 512, 1000, 1500, 2048]), rng.randint(100, 2500)]
-    largest = max(*sizes, 128)
+    largest = max(*sizes, 128) + (24 * hops if hpcc else 0)
     # Every 30 seeds cover the five disciplines and six fabric combinations.
     mode = ("None", "Pfc", "Credit")[seed % 3]
     if mode == "Pfc":
@@ -106,13 +135,17 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
     controlled = transport in ("roce-dcqcn", "selective-dcqcn", "dcqcn")
     selective = transport.startswith("selective")
 
-    def stream(src: int, dst: int, kind: str, *, gbn: bool = False) -> str:
+    def stream(
+        src: int, dst: int, kind: str, *, gbn: bool = False, dcqcn: bool = controlled,
+    ) -> str:
         mtu = rng.choice(sizes)
         size = mtu * rng.randint(4, 12) - rng.randrange(mtu)
         frame = serialization_ns(mtu, rate)
         start = rng.choice([0, 0, 1, frame])
         params = traffic(size, mtu, start, rng.choice([1, frame]))
-        if kind == "RoCE":
+        if kind == "RoCE" and hpcc and not gbn:
+            params += hpcc_options(rng, mtu, rate, frame)
+        elif kind == "RoCE":
             if selective and not gbn:
                 rto = rng.choice([frame, 4 * frame, 10_000, 30_000, 100_000])
                 cadence = 1
@@ -122,7 +155,7 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
             window = rng.choice([0, 1, mtu, mtu + 1, 3 * mtu])
             if not rto and window:
                 window = max(window, (cadence - 1) * mtu + 1)
-            cc = "dcqcn" if controlled else "none"
+            cc = "dcqcn" if dcqcn else "none"
             params += f"""[flow.traffic.roce]
 congestion_control = "{cc}"
 retransmit_timeout_ns = {rto}
@@ -138,12 +171,12 @@ feedback_priority = {rng.randrange(3)}
 reorder_packets = {rng.choice([1, 2, 3, 4, 8, 64, 65, 32640])}
 retry_limit = {rng.choice([1, 2, 3, 8, 16])}
 """
-            if controlled and window and (rto or cadence == 1) and rng.getrandbits(1):
+            if dcqcn and window and (rto or cadence == 1) and rng.getrandbits(1):
                 params += "variable_window = true\n"
         elif kind == "TCP":
             cc = rng.choice(["TCPReno", "TCPCubic", "DCTCP"])
             params += f'[flow.traffic.tcp]\ncc_algorithm = "{cc}"'
-        if controlled and kind in ("RoCE", "DCQCN"):
+        if dcqcn and kind in ("RoCE", "DCQCN"):
             params += controller(rng, rate, frame, kind == "DCQCN")
         source = flow(kind, params, src, dst)
         return source.replace("graph =", f"priority = {rng.randrange(3)}\ngraph =")
@@ -151,11 +184,16 @@ retry_limit = {rng.choice([1, 2, 3, 8, 16])}
     primary = "DCQCN" if transport == "dcqcn" else "RoCE"
     flows = [stream(i, target, primary) for i in range(leaves)]
     flows += [stream(0, target, primary), stream(target, 0, primary)]
+    if hpcc:
+        flows.append(stream(target, 0, primary))
     if mixed:
         for src, dst in [(0, target), (target, 0)]:
             flows += [stream(src, dst, "TCP"), stream(src, dst, "PacketDistribution")]
-            if selective:
+            if selective or hpcc:
                 flows.append(stream(src, dst, "RoCE", gbn=True))
+            if hpcc:
+                flows.append(stream(src, dst, "RoCE", gbn=True, dcqcn=True))
+                flows.append(stream(src, dst, "DCQCN", dcqcn=True))
     rng.shuffle(flows)
     return topology + "".join(flows)
 
@@ -168,8 +206,9 @@ def main() -> None:
         choices=[
             "roce", "mixed", "roce-dcqcn", "roce-dcqcn-mixed", "dcqcn", "dcqcn-mixed",
             "selective", "selective-mixed", "selective-dcqcn", "selective-dcqcn-mixed",
+            "hpcc", "hpcc-mixed",
         ],
-        help="Mixed runs add TCP and constant sources, plus Go-back-N for selective.",
+        help="Mixed runs add TCP and constant sources. HPCC adds Go-back-N and DCQCN.",
     )
     parser.add_argument("--discipline", choices=DISCIPLINES)
     parser.add_argument("--seed", type=int, default=20261226)
@@ -198,7 +237,7 @@ def main() -> None:
             with (output / "packets.csv").open(encoding="utf-8") as file:
                 for row in csv.DictReader(file):
                     marked += int(row["ecn_marked"])
-                    nacks += row["kind"] == "roce_nack"
+                    nacks += row["kind"] in ("roce_nack", "hpcc_nack")
                     sacks += row["kind"] == "roce_selective_ack"
                     cnps += row["kind"] == "dcqcn_cnp"
     print(
