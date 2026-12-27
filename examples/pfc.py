@@ -1,21 +1,23 @@
 """Priority flow control (PFC) pauses a fast sender instead of dropping packets.
 
-    20 packets --> fast link (8 Gbit/s) --> tap --> slow queue (2 Gbit/s) --> sink
+    20 packets --> fast link (8 Gbit/s) --> log --> slow queue (2 Gbit/s) --> sink
                         ^                               |
                         +-------- PAUSE / RESUME -------+
 
-A packet that arrives at a full queue is lost. With PFC the queue counts the
-bytes that wait in it. At XOFF (2000 bytes, "transmit off") it tells the sender
-to pause, and at XON (1000 bytes, "transmit on") to go on. The room between XOFF
-and the capacity (5000 bytes) takes what is already on its way.
+A packet that arrives at a full queue is lost. With PFC the queue counts the bytes
+that wait in it. At XOFF (2000 bytes, "transmit off") it tells the sender to pause,
+and at XON (1000 bytes, "transmit on") to go on. The room between XOFF and the
+capacity (5000 bytes) takes what is already on its way. Each priority (a kind of
+traffic) is counted and paused separately, so the others can still pass. Here all
+packets have the same one.
 
 A 1000-byte packet takes 1 µs on the fast link and 4 µs on the slow one. So
 without PFC the packets arrive every 1 µs and leave every 4 µs, and the queue of
 5 packets overflows. With PFC nothing is lost, and all 20 need 20 * 4 = 80 µs on
 the slow link after the first one reaches it at 1 µs, so the run ends at 81 µs.
 
-The output shows when packets reached the slow queue (a gap is a pause), how
-many were delivered and dropped, and when the last one left.
+The output shows when packets reached the slow queue (noted by the log, a gap is a
+pause), how many were delivered and dropped, and when the last one left.
 
 Output:
 

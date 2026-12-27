@@ -10,9 +10,10 @@ from the peak bucket only. Else it is green and takes from both. Both start full
 
 Here CIR = 2000 bit/s (250 bytes/s), CBS = 2000 bytes, PIR = 4000 bit/s (500
 bytes/s) and PBS = 4000 bytes. A burst of 14 packets of 1000 bytes arrives, one
-every second, so 8000 bit/s. The full buckets let the first ones pass as green
-and yellow. Once the savings are gone, the peak bucket covers one packet in two
-(the others are red), and the committed bucket one in four is green. After 20 s
+every second, so 8000 bit/s. The full buckets let the first ones pass as green and
+yellow. Once the savings are gone, the peak bucket gains 500 bytes per second and
+covers one packet in two; the others are red and take nothing. The committed bucket
+gains 250 bytes per second and covers one packet in four, which is green. After 20 s
 of silence both buckets are full again, and three more packets arrive.
 
 The output shows each packet's arrival time and color, then the counts.
