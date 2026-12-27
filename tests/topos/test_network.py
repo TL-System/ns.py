@@ -10,6 +10,7 @@ from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.flow import Flow
 from ns.flow.hpcc import HPCC
+from ns.packet.constant import ConstantSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
 from ns.packet.roce_sink import RoCESink
@@ -17,6 +18,7 @@ from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
+from ns.port.wire import Wire
 from ns.scheduler.base import Scheduler
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
@@ -26,6 +28,7 @@ from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos import dragonfly, fattree, rail
 from ns.topos.network import Network
 from ns.topos.routing import shortest_path
+from ns.utils.recorder import Tap
 from ns.utils.schedule import Origin, seconds
 from scripts.benchmark import CountingEnvironment
 
@@ -54,15 +57,18 @@ def test_link_settings_apply_in_both_directions() -> None:
     assert net.switches["s"].demux.packets_received == 2
 
 
-@pytest.mark.parametrize("split", [[], [("s", "b")], [("a", "s")], [("a", "s"), ("s", "b")]])
-def test_a_plain_link_needs_one_event_unless_a_script_asks_for_its_wire(
-    split: list[tuple[str, str]],
+@pytest.mark.parametrize("variable", [[], [("s", "b")], [("a", "s")], [("a", "s"), ("s", "b")]])
+def test_only_a_callable_delay_needs_an_extra_event_on_a_plain_link(
+    variable: list[tuple[str, str]],
 ) -> None:
     env = CountingEnvironment()
     net = Network(env, line(), rate=8e9, delay=seconds(4))
     ends = {("a", "s"): net.switches["s"], ("s", "b"): net.hosts["b"]}
-    for link in split:
-        assert net.wires[link].out is ends[link]
+    assert type(net.wires) is dict and net.wires.keys() == net.ports.keys()
+    for link in variable:
+        wire = net.wires[link]
+        delay = seconds(wire.fixed_ns)
+        wire.delay_dist = lambda d=delay: d
     net.route(0, ["a", "s", "b"])
     net.hosts["b"].receivers[0] = sink = PacketSink(env)
     for i in range(3):
@@ -70,13 +76,116 @@ def test_a_plain_link_needs_one_event_unless_a_script_asks_for_its_wire(
     env.run()
     # At 8 and 4 Gbit/s serialization takes 1 and 2 ns per byte.
     assert sink.arrivals[0] == [seconds(10 + 4 + 20 * i + 7) for i in (1, 2, 3)]
-    assert env.steps == 10 + 3 * len(split)  # One more for each packet and wire.
-    for link in ends.keys() - set(split):
-        with pytest.raises(ValueError, match="before the first packet"):
-            net.wires[link]
+    assert env.steps == 10 + 3 * len(variable)
+    for link, node in ends.items():
+        wire = net.wires[link]
+        assert net.ports[link].out is wire and wire.out is node
+        assert wire.packets_rec == 3 and not wire.store.items
 
 
-def test_a_stage_set_before_asking_for_the_wire_stays_in_place() -> None:
+@pytest.mark.parametrize("delay", [0, 0.4e-9])
+def test_zero_delay_keeps_a_wire_and_its_entry_event(delay: float) -> None:
+    env = CountingEnvironment()
+    graph = line()
+    graph["s"]["b"]["delay"] = delay
+    net = Network(env, graph, rate=8e9, delay=delay)
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    net.hosts["a"].tx.put(Packet(0, 10, 0))
+    env.run()
+    assert len(net.wires) == 4 and all(not w.fixed_ns for w in net.wires.values())
+    assert sink.arrivals[0] == [seconds(30)]
+    assert env.steps == 6  # One choice, two transmissions, two wires and the end of the run.
+
+
+def test_a_network_wire_can_be_shared_with_a_callable_delay() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9, delay=seconds(4))
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    port = net.ports["s", "b"]
+    assert isinstance(port, Port)
+    wire = net.wires["s", "b"]
+    delay = seconds(7)
+    wire.delay_dist = lambda: delay
+    other = Port(env, 8e9, origin=Origin(0))
+    other.out = wire
+
+    # The port finishes at 4 and 6 ns. The other sender finishes at 1 and
+    # 4 ns, winning the tie because it has the lower origin number.
+    port.put(Packet(0, 2, 0))
+    port.put(Packet(0, 1, 1))
+    other.put(Packet(0, 1, 2))
+    other.put(Packet(0, 3, 3))
+    env.run()
+    assert sink.arrivals[0] == [seconds(t) for t in (8, 11, 11, 13)]
+    assert sink.packet_sizes[0] == [1, 3, 2, 1]
+    assert wire.packets_rec == 4
+
+
+def test_loss_installed_by_iterating_over_all_links() -> None:
+    env = simpy.Environment()
+    net = Network(env, line(), rate=8e9, delay=seconds(4))
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    for wire in net.wires.values():
+        wire.loss_dist = lambda packet_id: 1
+    net.hosts["a"].tx.put(Packet(0, 10, 0))
+    env.run()
+    assert net.wires["a", "s"].packets_rec == 1
+    assert net.wires["s", "b"].packets_rec == 0
+    assert not sink.arrivals
+
+
+@pytest.mark.parametrize("server", ["FIFO", "DRR"])
+@pytest.mark.parametrize("via_out", [True, False])
+@pytest.mark.parametrize("tap", [True, False])
+def test_inserted_stage_or_tap_always_precedes_propagation(
+    server: str, via_out: bool, tap: bool
+) -> None:
+    env = simpy.Environment()
+    graph = line()
+    rate = 1e9 if tap else 8e8
+    graph["s"]["b"].update(rate=rate, delay=1e-6)
+    net = Network(env, graph, 8e9, delay=1e-6, buffer_size=2, server=server, weights=[1])
+    net.route(0, ["a", "s", "b"])
+    net.hosts["b"].receivers[0] = sink = PacketSink(env)
+    port = net.ports["s", "b"]
+    assert isinstance(port, (Port, Scheduler))
+    buffer = net.switches["s"].egress_ports[net.port_numbers["s", "b"]]
+    link = port.out if via_out else net.wires["s", "b"]
+    departures: list[float] = []
+
+    def observe(packet: Packet) -> None:
+        departures.append(env.now)
+        link.put(packet)
+
+    if tap:
+        port.out = Tap(observe)
+    else:
+        port.zero_downstream_buffer = True
+        port.out = stage = FIFOServer(env, rate, zero_buffer=True)
+        stage.out = link
+
+    ConstantSource(net.hosts["a"], 100, 1e-6, size=1200)
+    env.run()
+
+    # A 100-byte packet takes 100 ns on the first link. The tap sees the
+    # last bit leave the switch 800 ns after it reaches the switch.
+    if tap:
+        assert buffer.packets_dropped == 0
+        assert departures == [seconds(1900 + 1000 * i) for i in range(12)]
+        times = [2900 + 1000 * i for i in range(12)]
+    else:
+        # Each of the two stages takes 1 µs. The buffer holds the packet
+        # through both stages, then frees it for the final 1 µs of travel.
+        assert buffer.packets_dropped == 4
+        times = [4100, 5100, 7100, 8100, 10100, 11100, 13100, 14100]
+    assert sink.arrivals[0] == [seconds(t) for t in times]
+    assert isinstance(link, Wire) and link.packets_rec == len(times)
+    assert buffer.packet_count == 0
+
+
+def test_a_stage_can_use_the_wire_after_replacing_the_port_output() -> None:
     env = simpy.Environment()
     net = Network(env, line(), rate=8e9)
     net.route(0, ["a", "s", "b"])

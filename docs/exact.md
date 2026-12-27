@@ -294,6 +294,11 @@ the recorder uses `packet_id` when `uid` is absent, so the source must
 supply unique numbers. For several hosts use distinct `Origin` numbers
 and a common `process_count` to avoid collisions.
 
+Place the departure tap between the sender and its wire, and the arrival
+tap after the wire. The departure tap sees the last bit leave the sender
+before propagation begins. Replacing `wire.put` can miss packets whose
+arrival the sender booked in advance.
+
 ```python
 import simpy
 from ns.host.host import Host
@@ -308,7 +313,7 @@ host = Host(env, rate=8e9)
 for flow_id in (0, 1):
     ConstantSource(host, 100, 1e-6, size=200, flow_id=flow_id)
 host.out = port = Port(env, rate=8e9)
-wire = Wire(env, lambda: 1e-7, origin=port.origin)
+wire = Wire(env, 1e-7, origin=port.origin)
 sink = PacketSink(env)
 rec = Recorder(env)
 port.out = rec.departure(wire, link=0, source=0, target=1)

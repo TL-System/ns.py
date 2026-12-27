@@ -1,4 +1,4 @@
-"""A port with delay must match a port followed by a fixed-delay wire."""
+"""A port can book the far end of a fixed wire without changing packet service."""
 
 from random import Random
 
@@ -11,6 +11,7 @@ from ns.port.monitor import PortMonitor
 from ns.port.port import Port
 from ns.port.red_port import REDPort
 from ns.port.wire import Wire
+from ns.scheduler.base import Scheduler
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.sp import SPServer
 from ns.switch.fair import FairPacketSwitch
@@ -20,14 +21,15 @@ from ns.utils.schedule import Origin, call_at, seconds
 
 def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     env = simpy.Environment()
-    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port", delay=seconds(10))
+    port = Port(env, 8e9, qlimit=3, limit_bytes=True, element_id="port")
     arrivals: list[tuple[float, Packet, float]] = []
 
     class Sink:
         def put(self, packet: Packet) -> None:
             arrivals.append((env.now, packet, packet.current_time))
 
-    port.out = Sink()
+    port.out = wire = Wire(env, seconds(10), origin=port.origin)
+    wire.out = Sink()
     # At 8 Gbit/s each byte takes one nanosecond to transmit.
     first, second = Packet(0, 1, 1), Packet(0, 2, 2)
     port.put(first)
@@ -38,11 +40,13 @@ def test_one_arrival_per_hop_and_occupancy_during_propagation() -> None:
     assert isinstance(port.byte_size, float)
     assert port.busy == 1 and port.busy_packet_size == 2
     assert port.store.items == [second]
+    assert wire.store.items == [first] and wire.packets_rec == 1
     env.run(until=seconds(3))
     assert port.put(Packet(env.now, 2, 3)) is None  # A departure still counts.
     env.run(until=seconds(4))
     assert port.byte_size == port.packet_count == port.busy == 0
     assert not port.store.items and not arrivals
+    assert wire.store.items == [first, second] and wire.packets_rec == 2
     env.run()
     assert arrivals == [(seconds(11), first, seconds(1)), (seconds(13), second, seconds(3))]
     assert first.perhop_time == second.perhop_time == {"port": 0}
@@ -57,8 +61,9 @@ def test_port_origin_orders_tied_arrivals() -> None:
             ids.append(packet.packet_id)
 
     for number, size in [(5, 2), (1, 2), (3, 3)]:
-        port = Port(env, 8e9, origin=Origin(number), delay=seconds(6 - size))
-        port.out = Sink()
+        port = Port(env, 8e9, origin=Origin(number))
+        port.out = wire = Wire(env, seconds(6 - size), origin=port.origin)
+        wire.out = Sink()
         port.put(Packet(0, size, number))
     assert env.peek() == seconds(6)
     for _ in range(3):
@@ -67,55 +72,186 @@ def test_port_origin_orders_tied_arrivals() -> None:
     assert ids == [1, 3, 5]
 
 
-def test_switch_port_reads_its_output_at_arrival() -> None:
+def test_wire_reads_its_output_at_arrival() -> None:
     env = simpy.Environment()
     switch = SimplePacketSwitch(env, 1, 8e9, 1)
     switch.demux.fib = {0: 0}
     port = switch.ports[0]
-    assert isinstance(port, Port) and port.delay == 0
-    port.delay = 4.6e-9
-    port.out = original = PacketSink(env)
+    assert isinstance(port, Port)
+    port.out = wire = Wire(env, 4.6e-9, origin=port.origin)
+    wire.out = original = PacketSink(env)
     switch.put(Packet(0, 2, 1))
     env.run(until=seconds(3))
     assert not port.store.items
-    port.out = replacement = PacketSink(env)
+    wire.out = replacement = PacketSink(env)
     env.run()
     assert not original.arrivals
     assert replacement.arrivals[0] == [seconds(7)]
 
 
+@pytest.mark.parametrize("read_first", [True, False])
+def test_a_port_can_mix_booked_and_ordinary_transmissions(read_first: bool) -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9, waiting_limit=4)
+    wire = Wire(env, seconds(5), origin=port.origin)
+    wire.out = far = PacketSink(env)
+    near = PacketSink(env)
+    packets = [Packet(0, 1, i) for i in range(4)]
+    for packet, out in zip(packets, [wire, near, wire, near], strict=True):
+        port.out = out
+        port.put(packet)
+
+    # Only ordinary departures have an event. They stay resident until it runs.
+    assert env.peek() == seconds(2)
+    env.timeout(seconds(2))
+    env.step()  # A SimPy timeout precedes the port's event at the same instant.
+    if read_first:
+        assert port.store.items == packets[1:]
+        assert wire.store.items == [packets[0]]
+    env.step()
+    assert port.store.items == packets[2:]
+    assert port.byte_size == 2
+    env.run(until=seconds(4))
+    assert port.store.items == packets[3:]
+    assert wire.store.items == packets[::2]
+    env.run()
+    assert port.packet_count == 0 and wire.packets_rec == 2
+    assert near.arrivals[0] == [seconds(2), seconds(4)]
+    assert far.arrivals[0] == [seconds(6), seconds(8)]
+
+
+def test_two_ports_sharing_a_fixed_wire_enter_in_departure_order() -> None:
+    env = simpy.Environment()
+    wire = Wire(env, seconds(7))
+    wire.out = sink = PacketSink(env)
+    slow = Port(env, 8e9, origin=Origin(2))
+    fast = Port(env, 8e9, origin=Origin(1))
+    slow.out = fast.out = wire
+    late, early, tied = Packet(0, 4, 1), Packet(0, 1, 2), Packet(0, 3, 3)
+    slow.put(late)
+    fast.put(early)
+    fast.put(tied)
+    assert env.peek() == seconds(1)
+    env.run(until=seconds(5))
+    assert wire.store.items == [early, tied, late]
+    env.run()
+    assert sink.arrivals[0] == [seconds(8), seconds(11), seconds(11)]
+    assert sink.packet_sizes[0] == [1, 3, 4]
+
+
+@pytest.mark.parametrize("now", [1, 3, 4, 7])
+def test_another_sender_cannot_enter_through_the_last_booked_instant(now: int) -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    port.out = wire = Wire(env, seconds(10), origin=port.origin)
+    wire.out = sink = PacketSink(env)
+    port.put(Packet(0, 3, 0))
+    port.put(Packet(0, 4, 1))
+
+    # A put before or at the last booking (7 ns) could change FIFO order.
+    env.run(until=seconds(now))
+    with pytest.raises(ValueError, match="wire.delay_dist = lambda: delay"):
+        wire.put(Packet(env.now, 1, 2))
+
+    # After that entry the wire can still have both packets in flight.
+    env.run(until=seconds(8))
+    assert wire.packets_rec == 2
+    wire.put(Packet(env.now, 1, 3))
+    env.run()
+    assert sink.packet_sizes[0] == [3, 4, 1]
+    assert sink.arrivals[0] == [seconds(t) for t in (13, 17, 18)]
+
+
+def test_can_change_wire_settings_only_after_all_booked_entries() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    port.out = wire = Wire(env, seconds(7), origin=port.origin)
+    wire.out = sink = PacketSink(env)
+    port.put(Packet(0, 1, 0))
+    port.put(Packet(0, 2, 1))
+    env.run(until=seconds(2))
+    assert wire.packets_rec == 1
+    with pytest.raises(ValueError, match="before the run"):
+        wire.loss_dist = lambda packet_id: 1
+    with pytest.raises(ValueError, match="before the run"):
+        wire.delay_dist = lambda: 0
+    with pytest.raises(ValueError, match="before the run"):
+        wire.debug = True
+    assert wire.fixed_ns == 7
+
+    # The last entry is at 3 ns. Changes now cannot affect packets in flight.
+    env.run(until=seconds(3))
+    wire.loss_dist = lambda packet_id: float(packet_id == 2)
+    wire.delay_dist = seconds(1)
+    assert not wire.fixed_ns
+    port.put(Packet(env.now, 1, 2))
+    port.put(Packet(env.now, 1, 3))
+    env.run()
+    assert wire.packets_rec == 4
+    # The short new delay cannot let the survivor overtake the older packets.
+    assert sink.arrivals[0] == [seconds(8), seconds(10), seconds(10)]
+    wire.loss_dist = None
+    assert wire.fixed_ns == 1
+    wire.debug = True
+    assert not wire.fixed_ns
+
+
+def test_a_loss_function_can_change_its_answer_during_service() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9)
+    drop = False
+
+    def loss(packet_id: int) -> float:
+        return float(drop)
+
+    port.out = wire = Wire(env, seconds(7), loss, origin=port.origin)
+    wire.out = sink = PacketSink(env)
+    port.put(Packet(0, 1, 1))
+    port.put(Packet(0, 2, 2))
+    env.run(until=seconds(2))
+    drop = True
+    env.run()
+    assert wire.packets_rec == 2
+    assert sink.arrivals[0] == [seconds(8)]
+
+
 def test_rate_zero_releases_before_propagation() -> None:
     env = simpy.Environment()
-    port = Port(env, 0, qlimit=1, delay=seconds(5))
-    port.out = PacketSink(env)
+    port = Port(env, 0, qlimit=1)
+    port.out = wire = Wire(env, seconds(5), origin=port.origin)
+    wire.out = sink = PacketSink(env)
     assert port.put(Packet(0, 1, 1)) is not None
     assert port.byte_size == port.packet_count == port.busy == 0
     assert port.put(Packet(0, 1, 2)) is None
     env.run(until=seconds(1))
     assert port.put(Packet(env.now, 1, 3)) is not None
     env.run()
-    assert port.out.arrivals[0] == [seconds(5), seconds(6)]
+    assert sink.arrivals[0] == [seconds(5), seconds(6)]
 
 
 def test_enabling_sharing_on_an_empty_port_only_retains_new_packets() -> None:
     env = simpy.Environment()
-    port = Port(env, 8e9, delay=seconds(5))
-    port.out = stage = FIFOServer(env, 8e9, zero_buffer=True)
-    stage.out = PacketSink(env)
+    port = Port(env, 8e9)
+    port.out = wire = Wire(env, seconds(5), origin=port.origin)
+    wire.out = sink = PacketSink(env)
     port.put(Packet(0, 1, 1))
     env.run(until=seconds(2))
     port.zero_downstream_buffer = True
+    port.out = stage = FIFOServer(env, 8e9, zero_buffer=True)
+    stage.out = wire
     port.put(Packet(env.now, 1, 2))
     env.run()
-    assert stage.out.arrivals[0] == [seconds(7), seconds(9)]
+    assert sink.arrivals[0] == [seconds(6), seconds(9)]
+    assert stage.packets_received == 1
     assert port.packet_count == port.byte_size == 0
 
 
 @pytest.mark.parametrize("read_first", [False, True])
 def test_waiting_limit_counts_a_start_at_this_instant(read_first: bool) -> None:
     env = simpy.Environment()
-    port = Port(env, 8e9, waiting_limit=1, delay=seconds(7))
-    port.out = PacketSink(env)
+    port = Port(env, 8e9, waiting_limit=1)
+    port.out = wire = Wire(env, seconds(7), origin=port.origin)
+    wire.out = sink = PacketSink(env)
     port.put(Packet(0, 2, 1))
     env.run(until=seconds(1))
     assert port.put(Packet(env.now, 2, 2)) is not None
@@ -126,11 +262,11 @@ def test_waiting_limit_counts_a_start_at_this_instant(read_first: bool) -> None:
     env.run(until=seconds(3))
     assert port.put(Packet(env.now, 1, 4)) is not None
     env.run()
-    assert port.out.arrivals[0] == [seconds(t) for t in (9, 11, 12)]
+    assert sink.arrivals[0] == [seconds(t) for t in (9, 11, 12)]
 
 
 @pytest.mark.parametrize("rate", [0, 8e9])
-def test_propagating_packet_keeps_its_place_until_downstream_release(
+def test_last_stage_releases_the_packet_before_propagation(
     rate: float,
 ) -> None:
     env = simpy.Environment()
@@ -138,10 +274,10 @@ def test_propagating_packet_keeps_its_place_until_downstream_release(
     switch.demux.fib = {0: 0}
     port = switch.ports[0]
     assert isinstance(port, Port)
-    port.delay = seconds(5)
     port.zero_downstream_buffer = True
     port.out = stage = FIFOServer(env, 4e9, zero_buffer=True)
-    stage.out = PacketSink(env)
+    stage.out = wire = Wire(env, seconds(5), origin=stage.origin)
+    wire.out = sink = PacketSink(env)
     packet = Packet(0, 2, 1)
     switch.put(packet)
     end = 2 if rate else 0
@@ -150,15 +286,17 @@ def test_propagating_packet_keeps_its_place_until_downstream_release(
     with pytest.raises(ValueError, match="while the port is empty"):
         port.zero_downstream_buffer = False
     assert switch.put(Packet(env.now, 1, 2)) is None
-    env.run(until=seconds(end + 6))
-    assert stage.packets_received == 1 and packet.current_time == seconds(end)
+    assert stage.packets_received == 1 and wire.packets_rec == 0
     assert port.byte_size == 2 and port.packet_count == 1
-    env.run()
-    assert stage.out.arrivals[0] == [seconds(end + 9)]
+    while env.peek() <= seconds(end + 4):
+        env.step()  # Include the downstream release at the end of serialization.
+    assert wire.store.items == [packet] and packet.current_time == seconds(end + 4)
     assert not port.store.items and port.packet_count == port.byte_size == 0
     assert switch.put(Packet(env.now, 1, 3)) is None  # Tied with the release.
     port.zero_downstream_buffer = False
     assert not port.zero_downstream_buffer and not port.store.items
+    env.run()
+    assert sink.arrivals[0] == [seconds(end + 9)]
 
 
 @pytest.mark.parametrize("lossy", [False, True])
@@ -172,7 +310,7 @@ def test_tap_or_loss_draw_runs_at_departure(lossy: bool) -> None:
         departures.append(env.now)
         return float(packet_id == 1)
 
-    wire = Wire(env, lambda: 1.6e-9, loss_dist=loss if lossy else None)
+    wire = Wire(env, 1.6e-9, loss_dist=loss if lossy else None, origin=port.origin)
 
     class Tap:
         def put(self, packet: Packet) -> None:
@@ -212,7 +350,7 @@ def test_switch_releases_after_both_stages_before_propagation(
     if delay is None:
         last.out = sink
     else:
-        last.out = Wire(env, lambda: seconds(delay))
+        last.out = Wire(env, seconds(delay), origin=last.origin)
         last.out.out = sink
     # Two bytes take 2 ns at the switch and 4 ns at the extra stage.
     assert switch.put(Packet(0, 2, 1)) is not None
@@ -262,27 +400,11 @@ def network(
                 )
             )
 
-    class RetainedLink:
-        """Carry a single port's release callback across its reference wire."""
-
-        def __init__(self, port: Port, stage: FIFOServer, delay: float) -> None:
-            self.port, self.stage = port, stage
-            self.wire = Wire(env, lambda: delay, origin=port.origin)
-            self.wire.out = self
-
-        def put(self, packet: Packet, **retention: object) -> None:
-            if retention:
-                self.wire.put(packet)
-            else:
-                self.stage.put(
-                    packet, upstream_update=self.port.update, upstream_store=self.port.store
-                )
-
     inputs = [Probe()]
     for level in range(hops):
         targets = inputs
         inputs = []
-        shared = Wire(env, lambda: seconds(2))
+        shared = Wire(env, seconds(2))
         shared.out = rng.choice(targets)
         wires.append(shared)
         for i in range(3):
@@ -301,8 +423,8 @@ def network(
             port.limit_bytes = by_bytes
             port.qlimit = rng.randint(4, 14) if by_bytes else rng.randint(1, 5)
             port.waiting_limit = rng.randrange(4)
-            if fixed:
-                port.delay = delay
+            sender: Port | SPServer = port
+            target = shared
             if port.zero_downstream_buffer:
                 first = FIFOServer(
                     env,
@@ -312,13 +434,13 @@ def network(
                 )
                 last = SPServer(env, 4e9, [1, 2], zero_buffer=True)
                 first.out = last
-                last.out = shared if seed % 3 == 1 else rng.choice(targets)
-                port.out = first if fixed or not delay else RetainedLink(port, first, delay)
-            elif fixed:
-                port.out = shared
-            else:
-                port.out = Wire(env, lambda d=delay: d, origin=port.origin)
-                port.out.out = shared
+                port.out = first
+                sender = last
+                target = shared if seed % 3 == 1 else rng.choice(targets)
+            sender.out = wire = Wire(
+                env, delay if fixed else lambda d=delay: d, origin=sender.origin
+            )
+            wire.out = target
             inputs.append(Probe(port))
             for total in (False, True):
                 monitors.append(PortMonitor(env, port, lambda: seconds(2), total))
@@ -372,6 +494,8 @@ def test_a_scheduled_output_refuses_a_delay(server: str) -> None:
         if server == "DRR"
         else SimplePacketSwitch(env, 1, 8e9, 4, credit=[None])
     )
-    assert switch.ports[0].delay == 0
+    port = switch.ports[0]
+    assert isinstance(port, Scheduler)
+    assert port.delay == 0
     with pytest.raises(ValueError, match="Connect its out to a Wire"):
-        switch.ports[0].delay = 5e-6
+        port.delay = 5e-6

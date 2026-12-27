@@ -29,6 +29,7 @@ from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
+from ns.port.wire import Wire
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.fattree import build
 from ns.topos.utils import generate_fib, generate_flows
@@ -54,9 +55,10 @@ def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]
     # A packet of 1000 bytes every 0.1 ms is 80 Mbit/s, on a 100 Mbit/s link
     # with 1 ms of propagation delay.
     source = DistPacketGenerator(env, "g", lambda: 1e-4, lambda: 1000, finish=finish)
-    port = Port(env, 1e8, qlimit=100, delay=1e-3)
+    port = Port(env, 1e8, qlimit=100)
+    wire = Wire(env, 1e-3, origin=port.origin)
     sink = PacketSink(env)
-    source.out, port.out = port, sink
+    source.out, port.out, wire.out = port, wire, sink
     return lambda: (
         sink.packets_received[0],
         port.packets_received - port.packets_dropped,

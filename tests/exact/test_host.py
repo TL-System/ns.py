@@ -5,6 +5,7 @@ import simpy
 
 from ns.host.host import Host
 from ns.packet.packet import Packet
+from ns.port.wire import Wire
 from ns.utils.schedule import TIMER, Origin, call_at, seconds, to_ns
 from scripts.benchmark import CountingEnvironment
 
@@ -95,17 +96,40 @@ def test_host_requires_a_positive_rate_and_a_valid_process_number() -> None:
         Host(env, rate=8e9, origin=Origin(3), process_count=3)
 
 
-def test_a_host_can_include_the_delay_of_its_link() -> None:
+def test_a_host_books_at_service_start_on_its_fixed_wire() -> None:
     env = CountingEnvironment()
-    host = Host(env, rate=8e9, delay=seconds(500))
-    host.out = link = Capture(env)
+    host = Host(env, rate=8e9)
+    host.out = wire = Wire(env, seconds(500), origin=host.origin)
+    wire.out = link = Capture(env)
     packets = [Packet(0, 100, i, flow_id=0) for i in range(3)]
     for packet in packets:
         host.tx.put(packet)
+    env.step()
+    assert host.packets_sent == 1 and wire.packets_rec == 0
+    assert not wire.store.items
     env.run()
 
     # A byte takes 1 ns. The delay overlaps with sending the next packet.
     assert [time for time, *_ in link.rows] == [600, 700, 800]
     assert [to_ns(packet.current_time) for packet in packets] == [100, 200, 300]
     assert host.packets_sent == 3
+    assert wire.packets_rec == 3 and not wire.store.items
     assert env.steps == 7  # A decision and an arrival per packet, and the end of the run.
+
+
+def test_a_host_does_not_bypass_wire_subclasses() -> None:
+    env = simpy.Environment()
+    host = Host(env, rate=8e9)
+    entries: list[float] = []
+
+    class ObservedWire(Wire):
+        def put(self, packet: Packet) -> simpy.Event | None:
+            entries.append(env.now)
+            return super().put(packet)
+
+    host.out = wire = ObservedWire(env, seconds(5), origin=host.origin)
+    wire.out = sink = Capture(env)
+    host.tx.put(Packet(0, 2, 1))
+    env.run()
+    assert entries == [seconds(2)]
+    assert sink.rows == [(7, 1)]

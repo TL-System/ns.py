@@ -310,7 +310,7 @@ class Scheduler:
 
     @property
     def delay(self) -> float:
-        """A scheduler adds no propagation. Only a plain FIFO Port can."""
+        """A wire after the scheduler supplies the propagation delay."""
         return 0
 
     @delay.setter

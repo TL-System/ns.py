@@ -20,25 +20,17 @@ use Days `fa99eb32`. The older FIFO and scheduler CPU fixtures use
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-At admission, a FIFO `Port` reads its rate and schedules one delivery at the
-end of serialization plus a fixed propagation delay. Service starts when both
-the packet and the link are ready. Rate zero skips serialization and forwards
-inside `put()` when the delay is also zero. The port reads `out` at arrival,
-so changing it also affects packets in flight.
+A FIFO `Port` reads its rate and `out` when it admits a packet. Changing
+either affects only later admissions. Service starts when both packet and
+link are ready. Rate zero skips serialization and forwards inside `put()`.
+A `Host` reads `out` when its card chooses a packet to send.
 
-Set `Port(env, rate, delay=5e-6)` or `switch.ports[i].delay = 5e-6` on a plain
-FIFO before the first packet. The delay is in seconds and defaults to zero.
-With a delay, the port accounts for finished transmissions on admission
-and when you read its counters or `store`. At the exact end of serialization
-the packet has left service, even if the simulation stops at that instant.
-A script that reads `packet_count` at exactly that nanosecond can therefore
-see one packet fewer than with a separate `Wire`. Drops are the same.
-An output with a scheduler (`FairPacketSwitch`, or a switch with `ecn`, `pfc`
-or `credit`) takes no delay and needs a `Wire`.
-`Host(env, rate, delay=5e-6)` includes the delay of a host's link in the same
-way. It reads `out` when it starts to send a packet.
-Packets in flight only occupy the buffer with `zero_downstream_buffer=True`,
-in which case `store.items` includes them until downstream release.
+Connect `port.out = wire = Wire(env, 5e-6, origin=port.origin)` for 5 µs of
+propagation and set `wire.out` to the next element. A port or host can
+book the far end of its own fixed wire in one event. At the exact end of
+serialization a booked packet has left service, even if the simulation
+stops at that instant. An ordinary departure stays resident until its event
+runs. Both count for admission in that nanosecond.
 
 - `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
   local service and packets retained for a zero-buffer downstream component.
@@ -78,10 +70,9 @@ to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
 without a route raises an error. PAUSE frames and credits take the
 `reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
 link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Access a port as `net.ports[u, v]`. A host and a plain FIFO
-port include the delay of their link, which saves an event per packet. For a tap
-or a stage between port and link, get the separate wire `net.wires[u, v]`
-before the first packet. For a [shared buffer](#scheduling-choices), use
+replace a transmitter. Every `net.ports[u, v].out` initially points to
+`net.wires[u, v]`, including on zero-delay links. You can inspect or iterate
+over the wires throughout the run. For a [shared buffer](#scheduling-choices), use
 `net.switches[u].egress_ports[net.port_numbers[u, v]]`.
 
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
@@ -89,13 +80,29 @@ can drain with `env.run()` if no monitor or source runs forever; otherwise use a
 explicit observation boundary and inspect outstanding work. A user process
 that samples at a completion timestamp can run before the delivery.
 
-Use a separate `Wire` for random delays, loss, a shared link, or a tap between
-port and link. `Wire(env, 5e-6)` gives every packet a fixed delay of 5 µs.
+Only a number gives a fixed delay. Passing `lambda: 5e-6` costs one extra
+event per packet. A delay rounding to zero, loss testing, debug output or
+a separate origin for a shared wire also keeps the entry event.
 With `Wire(env, delay_dist)` the wire calls the function for each survivor
 after testing loss at entry. It rounds entry time and delay in seconds to
 the nearest nanosecond. Delays overlap, but packets cannot overtake one
 another. Each survivor schedules one delivery. `wire.packets_rec` counts
 entries including losses and `wire.store.items` lists the packets in flight.
+A sender that books ahead sets `packet.current_time` to the future entry
+time immediately. Read `wire.store` afresh for a snapshot at the current time.
+
+A wire that books ahead has one sender. An ordinary `put` before or at
+the last booked entry raises `ValueError`. To share a network wire, set
+`wire.delay_dist = lambda: delay` before the run. A wire you build with
+its own origin already keeps both senders' entry events.
+
+To observe departures, insert a [tap](exact.md#record-a-link-without-days)
+before the wire. Booking ahead bypasses `wire.put`, so replacing that
+method can miss packets. While a booked packet has yet to enter the wire,
+changing `delay_dist`, `loss_dist` or `debug` raises `ValueError`. For loss
+that varies during a run, install a function before the run and vary its
+answer with time.
+
 In v0.5.0 the wire drew loss and delay when its process reached the packet.
 With a shared random generator, a seeded run with random loss or delay can now differ.
 
@@ -308,9 +315,11 @@ A switch output can be extended in the same way, and `buffer_size` then covers
 all its stages. To add a scheduler before the one in the switch, give it both
 flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs
 an output with a scheduler, as in `FairPacketSwitch`. To add one
-after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives
-and `ports[i].out` to a scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
-to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must
+after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives.
+Give the new stage `zero_buffer=True`, set `stage.out = ports[i].out`, then
+`ports[i].out = stage`. The last stage frees the buffer when it finishes
+sending, before propagation begins. A tap watching admission to a scheduled
+output can also take the place of `egress_ports[i].out`. Its `put` must
 forward `upstream_update` and `upstream_store` with the packet.
 
 ## Marking and link control

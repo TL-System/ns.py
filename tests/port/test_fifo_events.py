@@ -63,9 +63,11 @@ def test_one_event_per_serialization_and_none_for_unlimited_rate(
     assert not port.store.items
 
 
-def test_rate_at_arrival_output_at_delivery_and_rounding_per_packet() -> None:
+def test_rate_and_output_at_admission_and_rounding_per_packet() -> None:
     env = simpy.Environment()
     port = Port(env, 3_000_000_000)
+    first, rest = Sink(env), Sink(env)
+    port.out = first
 
     def source() -> Generator[simpy.Event]:
         """A yielding source can enqueue a whole burst without advancing time."""
@@ -75,18 +77,14 @@ def test_rate_at_arrival_output_at_delivery_and_rounding_per_packet() -> None:
             yield event
         assert env.now == 0
         port.rate = 8_000_000_000
+        port.out = rest
         port.put(Packet(0, 1, 3))
 
     env.process(source())
-    env.run(until=seconds(1))
-    first, rest = Sink(env), Sink(env)
-    port.out = first
-    env.run(until=seconds(5))
-    port.out = rest
     env.run()
     # A byte is 8 bits, so at 3 Gbit/s each 8/3 ns service rounds up to 3 ns.
-    assert first.received == [(3, 0)]
-    assert rest.received == [(6, 1), (9, 2), (10, 3)]
+    assert first.received == [(3, 0), (6, 1), (9, 2)]
+    assert rest.received == [(10, 3)]
 
 
 def test_unlimited_arrival_during_a_backlog_frees_its_waiting_slot() -> None:

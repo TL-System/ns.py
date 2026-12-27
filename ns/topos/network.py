@@ -19,7 +19,7 @@ from collections import defaultdict
 from collections.abc import Hashable, Mapping, Sequence
 from itertools import pairwise
 from math import isfinite
-from typing import Any, cast
+from typing import cast
 
 import networkx as nx
 import simpy
@@ -36,7 +36,7 @@ from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
 from ns.topos.routing import spray_indices
-from ns.utils.schedule import Origin, to_ns
+from ns.utils.schedule import Origin
 
 # One direction of an edge, as (sending node, receiving node).
 type Link = tuple[Hashable, Hashable]
@@ -52,56 +52,6 @@ class _NoRoute:
             f"No route for flow {packet.flow_id!r}. Call net.route(flow_id, path), "
             "and give TCP and RoCE endpoints host=net.hosts[node]."
         )
-
-
-class _Wires(dict[Link, Wire]):
-    """Split a link into sender and Wire when a script asks for the wire.
-
-    A `Host` and a plain FIFO `Port` can add the propagation delay of their link
-    by themselves, so that one event per packet covers both sending and
-    propagation. Such a link is "folded": it has no `Wire` object. Looking it up
-    as `wires[u, v]` creates the wire on demand and moves the delay into it.
-
-    Only the lookup with square brackets does that. `in`, `get`, `len` and
-    iteration see just the wires that already exist.
-    """
-
-    def __init__(self) -> None:
-        # The folded links: their sender and the node at the far end.
-        self.folded: dict[Link, tuple[Port | Host, Any]] = {}
-
-    def add(self, link: Link, tx: Any, delay: float, node: Any) -> Wire:
-        """Create the wire of `link` behind the sender `tx`, ending at `node`."""
-
-        # The wire shares the sender's origin, so its arrivals are ordered among
-        # other events of the same nanosecond by the number of this link.
-        origin = tx.origin
-        wire = Wire(tx.env, lambda: delay, wire_id=origin.number, origin=origin)
-
-        wire.out = node
-        self[link] = wire
-        return wire
-
-    def __missing__(self, link: Link) -> Wire:
-        """Unfold a link. Python calls this when `self[link]` finds no wire."""
-
-        # An unknown link raises KeyError here, as in any dictionary.
-        tx, node = self.folded[link]
-
-        # Earlier packets have their arrival scheduled with the delay included,
-        # so it is too late to move the delay into a wire.
-        if tx.packets_sent if isinstance(tx, Host) else tx.packets_received:
-            raise ValueError(f"Get net.wires[{link}] before the first packet.")
-
-        # The delay moves to the wire, so that it is not counted twice.
-        wire = self.add(link, tx, tx.delay, node)
-        tx.delay = 0
-
-        # Put the wire between sender and node. If the script has already placed
-        # its own stage behind the sender, it connects that stage to the wire.
-        if tx.out is node:
-            tx.out = wire
-        return wire
 
 
 class Network:
@@ -129,9 +79,8 @@ class Network:
       itself. From a switch it is a `Port` (a plain FIFO) or a scheduler such as
       a `DRRServer`. A FIFO switch with `ecn`, `pfc`, `credit` or `telemetry`
       uses a `FIFOServer`, which is a scheduler too.
-    - For each direction also the link itself, a `Wire`, in `wires[u, v]`. A
-      host or a plain FIFO port includes the link's delay instead, which saves an
-      event per packet. Such a wire is made only when a script asks for it.
+    - For each direction a `Wire` in `wires[u, v]`. The sender's `out` points
+      to this wire, even when its propagation delay is zero.
 
     Port numbers and ties
     ---------------------
@@ -178,9 +127,10 @@ class Network:
     - A sink's `perhop_times` records when a packet arrived at each switch
       output, under the name "{node}_{port number}".
 
-    To put a tap or another stage between a sender and its link, get the `Wire`
-    and connect `ports[u, v].out = tap` and `tap.out = wires[u, v]`. Get the
-    wire of a host or a plain FIFO port before the first packet.
+    To add a stage between a sender and its link, connect
+    `stage.out = ports[u, v].out`, then `ports[u, v].out = stage`. A sender may
+    book arrivals directly on its wire, so use a tap instead of replacing
+    `wire.put`.
 
     Options
     -------
@@ -320,7 +270,7 @@ class Network:
         self.port_numbers: dict[Link, int] = {}
 
         # The link behind each sender, with the same key.
-        self.wires = _Wires()
+        self.wires: dict[Link, Wire] = {}
 
         # Whether switches stamp packets, and the flows that have a route.
         self.telemetry = telemetry
@@ -421,15 +371,11 @@ class Network:
             if not isfinite(latency) or latency < 0:
                 raise ValueError(f"Link {u!r} to {v!r} needs a finite delay >= 0.")
 
-            node = self.hosts[v] if v in self.hosts else self.switches[v]
-
-            # A host and a plain FIFO port can carry a delay themselves. A scheduler,
-            # or a link whose delay rounds to zero nanoseconds, gets a wire.
-            if isinstance(tx, (Host, Port)) and to_ns(latency):
-                tx.delay, tx.out = latency, node
-                self.wires.folded[u, v] = tx, node
-            else:
-                tx.out = self.wires.add((u, v), tx, latency, node)
+            # Give the wire its sender's origin so arrivals use the link's
+            # number to break ties, even when a sender books them ahead.
+            wire = Wire(env, latency, wire_id=tx.origin.number, origin=tx.origin)
+            tx.out = self.wires[u, v] = wire
+            wire.out = self.hosts[v] if v in self.hosts else self.switches[v]
 
     def _check_path(self, path: Sequence[Hashable]) -> None:
         """Check a route in either direction before installing it on any switch."""
