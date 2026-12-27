@@ -22,6 +22,7 @@ PACKET_CASES = {
     "roce_go_back_n",
     "roce_selective",
     "hpcc",
+    "shortest_path",
     "swift",
     "pfc",
     "link_credits",

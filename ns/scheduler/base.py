@@ -1,4 +1,60 @@
-"""Nonpreemptive service shared by the packet schedulers."""
+"""Nonpreemptive service shared by the packet schedulers.
+
+A scheduler is the sending side of a link with several waiting lines, one per
+class of packets. Whenever the link is free, a rule (the discipline) says which
+waiting packet goes next. "Nonpreemptive" means that a packet being sent is
+never interrupted, however urgent the next arrival is.
+
+`Scheduler` does everything that the disciplines share. A subclass only says how
+a packet joins its queue (`_enqueue`) and which one goes next (`_dequeue`).
+
+The life of a packet in a scheduler, from left to right:
+
+    admission          waiting            choice            service         departure
+    put() ----------> class queue -----> _choose() ------> on the link ---> _deliver()
+    _admit():          _enqueue()        _dequeue()        8 * size / rate  out.put()
+    limits, marking                      _start()          seconds
+
+Admission, choice and departure each happen at one nanosecond. A packet takes
+two events: the choice of the packet, and its delivery when the last bit has
+left. An idle scheduler has no event pending.
+
+Why is the choice an event of its own, and not made inside `put`? Several
+packets can arrive in the same nanosecond, and the discipline must see all of
+them before it picks. Suppose a low and then a high priority packet reach an
+idle link at the same instant. A choice made inside `put` would send the low
+one, only because its event happened to run first. The choice is therefore
+scheduled for the same nanosecond, in the SERVICE phase, which runs after all
+arrivals and timers (see `ns.utils.schedule`).
+
+Events that fall into the same nanosecond and phase are ordered by a key drawn
+from the port's `Origin`: the port with the lower number goes first, so the
+outcome comes from the wiring and can be repeated exactly.
+
+Stages that share one buffer
+----------------------------
+Several stages in a row, such as a port and two schedulers, can act as one
+queueing system with a single buffer. A packet then takes up its place once,
+keeps it while it moves from stage to stage, and frees it only when the last
+stage has sent it. Each stage is simple, and together they can express limits
+and disciplines that none has alone.
+
+          Port                     Scheduler A               Scheduler B
+    zero_downstream_buffer         zero_buffer               zero_buffer
+    (holds the place)              zero_downstream_buffer
+
+    put --> [ buffer ] --packet--> [ queues ] ---packet----> [ queues ] ---> out
+                 ^                   |    ^                   |
+                 +----- release -----+    +----- release -----+
+
+`zero_buffer` says "I take no buffer space, the stage before me still holds the
+packet". `zero_downstream_buffer` says "I keep holding the packet until the
+stage after me releases it". The release starts at the last stage, when the
+packet has left it, and travels backwards. With it come two arguments of `put`:
+`upstream_store`, the list from which to take the packet, and `upstream_update`,
+the function that frees its place in the counts. Because the later stage may
+send packets in a different order, a release names one particular packet.
+"""
 
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Hashable
@@ -26,6 +82,8 @@ from ns.utils.schedule import (
     to_ns,
 )
 
+# A classifier maps a packet to its scheduling class. A queued packet travels
+# together with that class, which is fixed when the packet is admitted.
 type Classifier = Callable[[Packet], Hashable]
 type QueuedPacket = tuple[Hashable, Packet]
 
@@ -41,7 +99,13 @@ def class_values(
     *,
     positive: bool = True,
 ) -> dict[Hashable, float]:
-    """Index a list by class number or keep the caller's class names."""
+    """Index a list by class number or keep the caller's class names.
+
+    `[3, 1]` gives class 0 the value 3 and class 1 the value 1. A dictionary maps
+    class names to values. With `positive`, every value must be above zero.
+    """
+
+    # Turn both forms into one dictionary from class to value.
     if not isinstance(values, (list, dict)) or not values:
         raise ValueError(f"Provide a nonempty list or dictionary of {name}.")
     pairs = enumerate(values) if isinstance(values, list) else values.items()
@@ -70,15 +134,52 @@ class Scheduler:
 
     Subclasses enqueue a packet in its mapped class and select the next packet.
     Rates are bits per second. A positive waiting_limit counts waiting packets
-    across classes. As in Days, zero or None leaves the queue unbounded.
-    An ECN ramp replaces this limit with its own byte capacity.
-    An optional Origin orders events from this port at equal times.
-    With telemetry, count all wire bytes in tx_bytes and stamp HPCC data
-    with the waiting queue and link counters at service start.
+    across classes. As in Days, the author's simulator written in Rust, zero or
+    None leaves the queue unbounded. An ECN ramp replaces this limit with its
+    own byte capacity. An optional Origin orders events from this port at equal
+    times. With telemetry, count all wire bytes in tx_bytes and stamp HPCC data
+    with the waiting queue and link counters at service start. HPCC is a
+    congestion control whose senders set their rate from these stamps.
 
     With zero_buffer the upstream owns the packet until we release it. With
     zero_downstream_buffer we in turn keep it until downstream releases it.
     Waiting counters exclude both local service and downstream retention.
+
+    Three optional mechanisms act on the queue. ECN marks packets when it grows
+    (`ns.scheduler.ecn`). PFC and credits stop the sender before the queue
+    overflows (`ns.scheduler.pfc` and `ns.scheduler.credit`). A link takes PFC or
+    credits, not both.
+
+    Parameters
+    ----------
+    env: simpy.Environment
+        the simulation environment.
+    rate: float
+        link rate in bits/s. It must be positive and finite.
+    flow_classes: function
+        maps a packet to its class. The disciplines default to one class per
+        flow.
+    zero_buffer: bool
+        whether the stage before this one holds the packet's buffer place. The
+        disciplines default to False.
+    zero_downstream_buffer: bool
+        whether this stage holds a packet until the next one releases it. The
+        disciplines default to False.
+    debug: bool
+        whether to print each service start. The disciplines default to False.
+    origin: Origin or None
+        orders events at the same nanosecond. None creates a new one.
+    waiting_limit: int or None
+        limit in packets on the waiting queue. None and zero are unlimited.
+    ecn: ECNRamp or None
+        marking rule. None (the default) marks nothing.
+    pfc: PFC or None
+        pauses the senders into this queue. None (the default) pauses nobody.
+    credit: Credit or None
+        credits for the outgoing link of this port. None (the default) sends
+        without credits.
+    telemetry: bool
+        whether to stamp HPCC data packets. Defaults to False.
     """
 
     # Keep the added link state out of the ordinary attribute dictionary.
@@ -119,6 +220,7 @@ class Scheduler:
         credit: Credit | None = None,
         telemetry: bool = False,
     ) -> None:
+        # Refuse combinations that cannot work before building any state.
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
         if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
@@ -127,36 +229,79 @@ class Scheduler:
             raise ValueError("rate must be positive and finite.")
         if waiting_limit is not None and (not isinstance(waiting_limit, int) or waiting_limit < 0):
             raise ValueError("waiting_limit must be a nonnegative packet count.")
+
+        # The link: bits per second, the rule for classes, and the key source.
         self.env = env
         self.rate = rate
         self.flow_classes = flow_classes
         self.origin = origin if origin is not None else Origin()
+
+        # Waiting room in packets, zero for unlimited. ECN has its own capacity
+        # in bytes, which takes the place of this one.
         self.waiting_limit = 0 if ecn is not None else (waiting_limit or 0)
+
+        # Without any of these four, admission and service take a short cut.
         self._has_policy = ecn is not None or pfc is not None or credit is not None or telemetry
+
+        # HPCC telemetry: bytes that have started on this link, all flows.
         self.telemetry = telemetry
         self.tx_bytes = 0
+
+        # ECN. If we made the origin ourselves, we remember it: as long as it
+        # has not been replaced, its number only reflects creation order, and
+        # the marking ramp then draws in sequence instead of by port number.
         self.ecn = ecn
         self._default_origin = self.origin if origin is None else None
+
+        # PFC, as the sender on this link: for each priority, how many receivers
+        # have paused it. And as the receiver: the priority and counter of every
+        # waiting packet, and one counter per incoming link and priority.
         self.pfc = pfc
         self._paused: Counter[Hashable] = Counter()
         self._priorities: dict[Packet, tuple[Hashable, PFCMonitor | None]] = {}
         self._monitors: dict[tuple[object, Hashable], PFCMonitor | None] = {}
+
+        # Credits, as the sender: units left to spend on this link. As the
+        # receiver: the units to give back to each incoming link.
         self.credit = credit
         self.available_credits = credit.initial_credits if credit else 0
         self._returns: dict[object, CreditReturn] = {}
+
+        # Where packets go next.
         self.debug = debug
         self.out: Any = None
+
+        # Arrivals that passed the shared buffer (if any), and those among them
+        # that this queue then refused. Arrivals that the buffer refuses count
+        # only in `resident`.
         self.packets_received = 0
         self.packets_dropped = 0
+
+        # The packet on the link and its class, or None while the link is free.
         self.current_packet: Packet | None = None
         self.current_class: Hashable = None
+
+        # Waiting packets and bytes per class: up at admission, down when
+        # service starts. A class stays listed once it has been seen.
         self.flow_queue_count: defaultdict[Hashable, int] = defaultdict(int)
         self.byte_sizes: defaultdict[Hashable, float] = defaultdict(int)
+
+        # Waiting packets and bytes over all classes, for the limits. Without a
+        # limit or a mechanism, only the packet count is kept.
         self._waiting = Occupancy()
+
+        # The buffer of a switch output (see `set_buffer`). It counts a packet
+        # until the end of its service, or longer if later stages share it.
         self.resident: PortStats | None = None
+
+        # The pending choice, at most one, and the finished event that `put`
+        # returns for every admitted packet.
         self._choice: ScheduledEvent | None = None
         self._admitted = processed(env)
 
+        # Buffer sharing (see the top of this file). `stores` holds, per class,
+        # the packets that a later stage has yet to release. The two
+        # `upstream_` maps remember how to release a packet in the stage before.
         self.zero_buffer = zero_buffer
         self.zero_downstream_buffer = zero_downstream_buffer
         self.stores: defaultdict[Hashable, RetainedStore] = defaultdict(RetainedStore)
@@ -198,6 +343,10 @@ class Scheduler:
         return self.current_packet
 
     def _enqueue(self, packet: Packet, class_id: Hashable, now: int) -> None:
+        """Add an admitted packet to the waiting queue. `now` is in nanoseconds.
+
+        An unknown class must raise here, before anything else is changed.
+        """
         raise NotImplementedError
 
     def _dequeue(self, peek: bool = False) -> QueuedPacket | None:
@@ -206,12 +355,18 @@ class Scheduler:
 
     def pause(self, cls: Hashable) -> None:
         """Block the next transmission of this priority, leaving service alone."""
+
+        # Several receivers can hold the same priority, so count the holds.
         self._paused[cls] += 1
+
+        # The pending choice may now have no packet that is allowed to go.
         if self._choice is not None:
             self._schedule_choice(to_ns(self.env.now))
 
     def resume(self, cls: Hashable) -> None:
         """Release one receiver's hold, waking only on the last release."""
+
+        # `pop` forgets the priority, so an empty counter means nothing is held.
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
         elif self._paused.pop(cls, 0) and self._waiting.packet_count:
@@ -221,11 +376,17 @@ class Scheduler:
         """Restore units and retry the normal discipline on an idle link."""
         if self.credit is None:
             raise ValueError("This link has no credits.")
+
+        # The winner that did not fit before may fit now.
         self.available_credits = self.credit.refund(self.available_credits, units)
         if self._waiting.packet_count:
             self._schedule_choice(to_ns(self.env.now))
 
     def _open(self, class_id: Hashable, packet: Packet) -> bool:
+        """Whether no receiver has paused this waiting packet."""
+
+        # With PFC the pause names the priority noted at admission, which need
+        # not be the scheduling class.
         if self.pfc is not None:
             class_id = self._priorities[packet][0]
         return class_id not in self._paused
@@ -235,8 +396,13 @@ class Scheduler:
         queue: deque[QueuedPacket],
         peek: bool,
     ) -> QueuedPacket | None:
+        """Take the oldest eligible packet of one FIFO queue, or None."""
+
+        # Without a pause, that is simply the head.
         if not self._paused:
             return queue[0] if peek else queue.popleft()
+
+        # Otherwise skip over paused packets, which keep their places.
         for i, item in enumerate(queue):
             if self._open(*item):
                 if not peek:
@@ -249,8 +415,14 @@ class Scheduler:
         queue: list[tuple[T, int, QueuedPacket]],
         peek: bool,
     ) -> QueuedPacket | None:
+        """Take the eligible packet with the smallest tag from a heap, or None.
+
+        A heap row is (tag, arrival number, queued packet). Equal tags therefore
+        go in the order of arrival.
+        """
         if not self._paused or self._open(*queue[0][2]):
             return queue[0][2] if peek else heappop(queue)[2]
+
         # A paused head stays in the heap with its original tag and tie order.
         winner = min((row for row in queue if self._open(*row[2])), default=None)
         if winner is None:
@@ -274,15 +446,25 @@ class Scheduler:
         now: int,
         upstream: Any,
     ) -> bool:
-        """Check the waiting limit and link before enqueueing or marking."""
+        """Check the waiting limit and link before enqueueing or marking.
+
+        `upstream` is the host or scheduler that sent the packet over the incoming
+        link, or None. Returns False if the packet must be dropped.
+        """
         limit = self.waiting_limit
         if not limit and not self._has_policy:
             # An unlimited queue needs only the packet total between choices.
             self._enqueue(packet, class_id, now)
             self._waiting._packets += 1
             return True
+
+        # The waiting limit. A packet that starts service in this very
+        # nanosecond still counts, whichever event ran first.
         if limit and self._waiting.packets_for_arrival(now) >= limit:
             return False
+
+        # PFC: find the counter of this link and priority, creating it at the
+        # first packet, and check that the packet fits its share of the buffer.
         monitor = None
         priority = class_id
         if self.pfc is not None:
@@ -292,27 +474,39 @@ class Scheduler:
             if link not in self._monitors:
                 self._monitors[link] = self.pfc.monitor(*link)
             monitor = self._monitors[link]
+
             # Whole bytes keep the count exact, so a drained link reads zero.
             size = ceil(packet.size)
             if monitor is not None and monitor.waiting + size > monitor.capacity:
                 return False
+
+        # A packet larger than all our credits would block the link for good.
         if self.credit and self.credit.units(packet.size) > self.credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
+
+        # ECN: the depth is the waiting bytes including this arrival, without
+        # the packet in service. Beyond the capacity the packet is dropped.
         if self.ecn is not None:
             depth = self._waiting.bytes_for_arrival(now) + packet.size
             if depth > self.ecn.capacity:
                 return False
+
         # Class validation must precede any marking or PAUSE side effects.
         self._enqueue(packet, class_id, now)
         if self.ecn is not None:
             # A switch can receive its numbered origins when the links are wired.
             port = None if self.origin is self._default_origin else self.origin.number
             self.ecn.mark(packet, depth, port)
+
+        # Count the bytes on the incoming link, which may send a PAUSE.
         if self.pfc is not None:
             self._priorities[packet] = priority, monitor
             if monitor is not None:
                 monitor.change(ceil(packet.size), now, self.origin)
+
+        # Finally add it to the totals of the waiting queue.
         self._waiting.admit(packet.size)
+
         return True
 
     def put(
@@ -321,23 +515,36 @@ class Scheduler:
         upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: Any = None,
     ) -> simpy.Event | None:
-        """Admit a packet and wake an idle port, or return None on tail drop."""
+        """Admit a packet and wake an idle port, or return None on tail drop.
+
+        "Tail drop" means that the arriving packet is the one thrown away.
+        `upstream_update` and `upstream_store` come from an earlier stage that
+        keeps the packet's buffer place (see the top of this file). An admitted
+        packet returns a finished event that a process can `yield`.
+        """
         if not isfinite(packet.size) or packet.size < 0:
             raise ValueError("Packet size must be finite and nonnegative.")
         now = to_ns(self.env.now)
+
         # A hand-wired zero-buffer sender already owns the packet.
         retained = upstream_update is not None and upstream_store is not None
+
+        # The switch's buffer is checked first, unless an earlier stage holds
+        # the packet's place already.
         resident = None if self.zero_buffer and retained else self.resident
         if resident is not None and not resident.accepts(packet, now):
             refuse_loss(packet)
             return None
 
+        # Classify once, then apply the limits of the waiting queue.
         class_id = self.flow_classes(packet)
         upstream = getattr(packet, "upstream", None)
         accepted = self._admit(packet, class_id, now, upstream)
         self.packets_received += 1
         if self.zero_buffer and retained:
             self.retain(packet, upstream_update, upstream_store)
+
+        # A dropped packet frees its place in the earlier stage at once.
         if not accepted:
             refuse_loss(packet)
             self.packets_dropped += 1
@@ -346,10 +553,14 @@ class Scheduler:
             self.update(packet)
             return None
 
+        # Take up a buffer place and join the per-class counts.
         if resident is not None:
             resident.admit(packet.size)
         self.flow_queue_count[class_id] += 1
         self.byte_sizes[class_id] += packet.size
+
+        # If the incoming link uses credits, note the units to give back when
+        # this packet starts service here.
         incoming = getattr(upstream, "credit", None)
         if incoming is not None:
             if upstream not in self._returns:
@@ -357,13 +568,24 @@ class Scheduler:
             self._returns[upstream].waiting += incoming.units(packet.size)
         if self.zero_downstream_buffer:
             self.stores[class_id].put(packet)
+
+        # Wake an idle link, unless this packet is itself paused.
         if self.current_packet is None and (not self._paused or self._open(class_id, packet)):
             self._schedule_choice(now)
         return self._admitted
 
     def _schedule_choice(self, now: int) -> None:
+        """Ask for a choice at `now`, or withdraw it if nothing can go.
+
+        The choice runs in the SERVICE phase of the same nanosecond.
+        """
+
+        # A busy link chooses again when its packet has left.
         if self.current_packet is not None:
             return
+
+        # A pause or a lack of credits can block the winner. The link then
+        # waits: it does not look for another packet that would fit.
         if self.credit is not None or self._paused:
             # Preview the ordinary winner without spending a round-robin grant.
             # New arrivals can change it even within the same nanosecond.
@@ -375,11 +597,16 @@ class Scheduler:
                     self._choice.cancel()
                     self._choice = None
                 return
+
+        # One pending choice is enough for any number of arrivals.
         if self._choice is None:
             self._choice = call_at(self.env, now, self._choose, now, SERVICE, self.origin.draw())
 
     def _start(self, packet: Packet, now: int) -> None:
         """Charge the selected packet and free its space on the incoming link."""
+
+        # HPCC: stamp the data with (bytes still waiting, time in ns, bytes sent
+        # before this packet, link rate in bits/s, link number).
         if self.telemetry:
             # The frame just left the queue but has yet to cross the link.
             if packet.kind == "hpcc_data":
@@ -392,12 +619,18 @@ class Scheduler:
                 )
                 packet.hops += (hop,)
             self.tx_bytes += ceil(packet.size)
+
+        # Spend credits for the outgoing link.
         if self.credit is not None:
             self.available_credits -= self.credit.units(packet.size)
+
+        # The packet leaves the PFC count of its incoming link: maybe RESUME.
         if self.pfc is not None:
             _, monitor = self._priorities.pop(packet)
             if monitor is not None:
                 monitor.change(-ceil(packet.size), now, self.origin)
+
+        # Its room here is free, so its credits go back to the sender.
         if self._returns:
             batch = self._returns.get(getattr(packet, "upstream", None))
             if batch is not None:
@@ -405,45 +638,66 @@ class Scheduler:
 
     def _choose(self, now: int) -> None:
         """Start service only after all arrivals and timers of this instant."""
+
+        # Ask the discipline for the winner and put it on the link.
         self._choice = None
         winner = self._dequeue()
         assert winner is not None
         class_id, packet = winner
         self.current_packet = packet
         self.current_class = class_id
+
+        # The packet no longer waits. An empty class is set to exactly zero
+        # bytes, so fractional sizes leave no rounding residue.
         self.flow_queue_count[class_id] -= 1
         if self.flow_queue_count[class_id]:
             self.byte_sizes[class_id] -= packet.size
         else:
             self.byte_sizes[class_id] = 0
+
+        # Keep the totals the same way `_admit` counted them.
         if self._has_policy or self.waiting_limit:
             self._waiting.depart(packet.size, now)
         else:
             self._waiting._packets -= 1
+
+        # Telemetry, credits and PFC act at the start of service.
         if self._has_policy or self._returns:
             self._start(packet, now)
         if self.debug:
             print(f"At {self.env.now} started packet {packet.packet_id} in class {class_id}")
+
         # Convert bytes at the bit rate, rounding each transmission up to ns.
         end = now + serialization_ns(packet.size, self.rate)
         call_at(self.env, end, self._deliver, end, key=self.origin.draw())
 
     def _deliver(self, now: int) -> None:
-        """End service before callbacks, which can synchronously add more work."""
+        """End service before callbacks, which can synchronously add more work.
+
+        `now` is the nanosecond at which the last bit of the packet has left.
+        """
+
+        # Free the link first: `out.put` may hand a new packet right back.
         packet, class_id = self.current_packet, self.current_class
         assert packet is not None
         self.current_packet = None
         self.current_class = None
+
+        # The next hop finds the sender of this link here (for PFC and credits).
         setattr(packet, "upstream", self)
+
         if self.zero_downstream_buffer:
             # The later stage frees the packet's place, here or further upstream.
             here = self.resident is not None and packet not in self.upstream_stores
+
+            # Hand on the packet together with the means to release it.
             self.out.put(
                 packet,
                 upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
+            # Nobody later holds the packet: release its place, then send it.
             if self.resident is not None and packet not in self.upstream_stores:
                 self.resident.depart(packet.size, now)
             else:
@@ -465,7 +719,12 @@ class Scheduler:
         self.upstream_stores[packet] = store
 
     def update(self, packet: Packet) -> None:
-        """Propagate a downstream release once, in actual service order."""
+        """Propagate a downstream release once, in actual service order.
+
+        Takes the packet out of the earlier stage's store and tells that stage to
+        free its place. Without an earlier stage, or a second time, it does
+        nothing.
+        """
         store = self.upstream_stores.pop(packet, None)
         if store is not None:
             callback = self.upstream_updates.pop(packet)

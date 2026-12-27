@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import tomllib
+from itertools import permutations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -253,6 +254,14 @@ hosts_per_edge = 1""",
         cases[name] = fabric + "".join(
             flow("TCP", tcp(2000, "TCPReno", start), src, dst) for start in (0, 10000)
         )
+    # Every pair of these corners has at least two shortest paths on the torus.
+    torus = [[4 * x + y, 4 * x + (y + 1) % 4] for x in range(4) for y in range(4)]
+    torus += [[4 * x + y, 4 * ((x + 1) % 4) + y] for x in range(4) for y in range(4)]
+    cases["shortest_path"] = network(f"edges = {torus}\nhosts = {list(range(16))}") + "".join(
+        flow("PacketDistribution", traffic(1000), src, dst)
+        for src, dst in permutations((0, 2, 5, 7, 8, 15), 2)
+    )
+
     # Two full rounds on the four paths available across pods.
     for mode in ("random", "permute"):
         routing = f'[routing]\npolicy = "Spray"\nspray = "{mode}"\n'

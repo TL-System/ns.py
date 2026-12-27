@@ -22,36 +22,73 @@ The functions that follow Days, a simulator written in Rust, reproduce its
 numbers bit by bit, so that both simulators send a flow the same way.
 """
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass, field
 from functools import lru_cache
 from hashlib import blake2b
+from heapq import heappop, heappush
 from math import isqrt
 
 import networkx as nx
 
+from ns.topos.order import switch_key
 from ns.utils.schedule import to_ns
 from ns.utils.splitmix import mix
 
 
-def shortest_path(graph: nx.Graph, src: int, dst: int) -> list[int]:
-    """Return a shortest path, breaking ties by the smallest next node ID.
+@dataclass(order=True)
+class _Reached[Node]:
+    """A node that the search has found. The heap compares only the distance."""
+
+    links: int  # Distance from the source.
+    node: Node = field(compare=False)
+
+
+def shortest_path[Node: Hashable](graph: nx.Graph, src: Node, dst: Node) -> list[Node]:
+    """Return one shortest path, the same one that Days picks.
 
     Shortest means the fewest links. Raises `nx.NetworkXNoPath` if `dst` cannot
-    be reached.
+    be reached. The answer depends on the names and tiers of the switches (see
+    `ns.topos.order`), but not on the order in which the links were added.
+
+    When several paths tie, all flows between two hosts take the same one. Use
+    `ecmp` or `spray` to spread the load over all of them.
     """
 
-    # Search backwards once to avoid enumerating all the tied paths. This maps
-    # each node to its neighbors that are one hop closer to `dst`.
-    next_hops = nx.predecessor(graph, dst)
-    if src not in next_hops:
-        raise nx.NetworkXNoPath(f"No path from {src} to {dst}")
+    # Search outwards from the source, nearest nodes first, and remember from
+    # where each node was reached first. That is the last link of its path.
+    came_from = {src: src}
+    heap = [_Reached(0, src)]
 
-    # Walk forwards, always to the smallest of those neighbors.
-    path = [src]
-    while path[-1] != dst:
-        path.append(min(next_hops[path[-1]]))
+    while dst not in came_from:
+        if not heap:
+            raise nx.NetworkXNoPath(f"No path from {src} to {dst}")
+        nearest = heappop(heap)
+        neighbors = graph[nearest.node]
 
-    return path
+        if dst in neighbors:
+            came_from[dst] = nearest.node
+            continue
+
+        # Other hosts are dead ends. Leave them out: Days searches a graph of
+        # switches only, and extra heap entries would change the order of ties.
+        switches = [v for v in neighbors if graph.nodes[v].get("type") != "host"]
+
+        # Days visits the neighbors from the last to the first in its numbering.
+        # Among nodes at the same distance, the heap decides who goes next:
+        # Python's heapq moves equal entries exactly like the heap of Rust's
+        # library, which Days uses. These two rules settle every tie.
+        switches.sort(key=lambda v: switch_key(graph, v), reverse=True)
+        for switch in switches:
+            if switch not in came_from:
+                came_from[switch] = nearest.node
+                heappush(heap, _Reached(nearest.links + 1, switch))
+
+    # Follow the links back from the destination.
+    path = [dst]
+    while path[-1] != src:
+        path.append(came_from[path[-1]])
+    return path[::-1]
 
 
 def all_shortest_paths(graph: nx.Graph, src: int, dst: int) -> list[list[int]]:
