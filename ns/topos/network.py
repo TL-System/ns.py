@@ -228,7 +228,8 @@ class Network:
         sender before it to pause. Hosts are paused only with
         `PFC(host_links=True)`. A PAUSE frame needs the time to send 64 bytes
         plus the `reverse_delay` of this object to get back. The delay of the
-        link does not enter, so set `reverse_delay` to it. Defaults to None.
+        link does not enter, so set `reverse_delay` to it, or to a function of
+        the sender if the links differ. Defaults to None.
     credit: Credit or None
         credit flow control on every link into a switch: the sender sends only
         what the receiver has room for. Returned credits likewise take the
