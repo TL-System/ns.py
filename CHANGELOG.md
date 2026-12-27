@@ -71,6 +71,7 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 - A subclass of `TCPCubic` that overrides `dupack_over` or `cubic_update` must
   accept one more optional argument (the current time, or the acknowledged
   bytes).
+- The text printed with `debug=True` changed, mostly for schedulers.
 
 ### New
 
@@ -99,5 +100,5 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 ### Faster
 
 Most components now need fewer SimPy events for each packet. In a `Network`, a
-link with a fixed delay needs one event per packet for sending and propagation
-together.
+host or a FIFO switch output needs one event per packet for sending it and for
+the fixed delay of its link together.
