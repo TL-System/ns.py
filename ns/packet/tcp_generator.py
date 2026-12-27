@@ -231,6 +231,7 @@ class TCPPacketGenerator:
 
         # Both are keyed by the first byte of a segment still in flight.
         self.segment_state: dict[int, SegmentState] = {}
+
         # Retain the latest physical attempt for inspection; logical state above
         # is authoritative and is never reconstructed from mutable packets.
         self.sent_packets: dict[int, Packet] = {}
@@ -281,6 +282,7 @@ class TCPPacketGenerator:
 
         Yield this event in a SimPy process. It does not wait for the last ACK.
         """
+
         # A blocked sender needs no finish wakeup unless someone waits for it.
         if self._finish_ns is not None and not self._action.triggered and self._deadline is None:
             if to_ns(self.env.now) >= self._finish_ns:
@@ -291,6 +293,7 @@ class TCPPacketGenerator:
 
     def _schedule(self, when: int) -> None:
         """Wait for the start or a write. ACKs can still request retries."""
+
         # Nothing new may be sent at or after the finish time, so skip the event.
         if self._finish_ns is None or when < self._finish_ns:
             self._wake_ns = when
@@ -313,6 +316,7 @@ class TCPPacketGenerator:
         size = draw()
         if isinstance(size, bool) or not math.isfinite(size) or size < 1:
             raise ValueError("TCP application bursts must contain a byte.")
+
         # Convert even integral draws so NumPy's fixed-width integers cannot
         # overflow in sequence numbers or the scaled CUBIC window.
         return int(size)
@@ -330,6 +334,7 @@ class TCPPacketGenerator:
         `retry` asks to resend the oldest unacknowledged segment. `fill` says
         whether new data may follow; the latest call decides.
         """
+
         # Remember which byte to resend: an ACK may cover it before its turn.
         if retry:
             self._retry = self.last_ack
@@ -420,6 +425,7 @@ class TCPPacketGenerator:
         sink measures includes recovery. `packet.sent_time` is this attempt's
         send time, which the sink echoes for the round-trip time.
         """
+
         # The packet ID is the sequence number of the first byte.
         packet = Packet(
             state.first_tx_time,
@@ -557,6 +563,7 @@ class TCPPacketGenerator:
         has rearmed it for a whole timeout. `packet_id` is the first byte of the
         range that the timer was armed for.
         """
+
         # An expiry that was armed for bytes no longer outstanding.
         if packet_id not in self.timers:
             return
@@ -569,9 +576,11 @@ class TCPPacketGenerator:
             self._before_control()
             self.congestion_control.timer_expired()
             self.dupack = 0
+
             # Until this flight drains each advancing ACK exposes another hole.
             self.recovery_high_sequence = self.next_seq
             self.in_fast_recovery = False
+
         # Backoff belongs to the connection, including its next new-data timer.
         # Match Days's 60-second maximum (permitted by RFC 6298 §2.5).
         self.rto_ns = min(60 * NS_PER_SECOND, self.rto_ns * 2)

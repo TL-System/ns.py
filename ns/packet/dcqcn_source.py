@@ -85,6 +85,7 @@ class DCQCNSink(PacketSink):
         if packet.ce and now >= self._next_cnp_ns.get(fid, 0):
             self._next_cnp_ns[fid] = now + self.cnp_interval_ns
             trigger = packet.packet_id if packet.uid is None else packet.uid
+
             # A 64-byte packet that travels back from destination to source.
             cnp = Packet(
                 self.env.now,
@@ -94,6 +95,7 @@ class DCQCNSink(PacketSink):
                 dst=packet.src,
                 flow_id=fid,
             )
+
             # This kind goes ahead of data in the host's transmit queue.
             cnp.kind = "dcqcn_cnp"
             self.cnps_sent += 1
@@ -206,6 +208,7 @@ class DCQCNSource:
         cc = self.congestion_control
         while self._pending():
             when = self._next_ns
+
             # The TIMER priority runs after packet deliveries at this instant
             # and before the host's service choice.
             yield ScheduledEvent(self.env, when, TIMER, self._key)
@@ -220,6 +223,7 @@ class DCQCNSource:
             self._next_ns += self.pacing_interval_ns
 
             size = min(self.mtu, self.size - self.bytes_emitted)
+
             # Credit is bit/s times ns, so a byte costs 8 * 10^9 quanta.
             cost = size * 8 * NS_PER_SECOND
             packet = None
@@ -236,6 +240,7 @@ class DCQCNSource:
                     flow_id=self.flow.fid,
                 )
                 packet.uid = self._uid
+
                 # ECN-capable: switches may mark it instead of dropping it.
                 packet.ect = True
                 self.packets_sent += 1

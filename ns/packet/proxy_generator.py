@@ -82,6 +82,7 @@ class _ProxyIO:
 
         # Socket (or UDP client address) to flow ID, and flow ID to socket.
         self.flow_ids: dict[Hashable, Hashable] = {}
+
         # Socket adapters in tests can supply only the operations exercised.
         self.sockets: dict[Hashable, Any] = {}
 
@@ -99,6 +100,7 @@ class _ProxyIO:
 
     def _emit(self, flow_id: Hashable, payload: bytes | None) -> None:
         """Turn what a socket delivered into a packet and send it into `out`."""
+
         # Bytes, not the receive buffer limit, determine link serialization time.
         # None denotes TCP EOF; b"" remains a valid, empty UDP datagram.
         self._packet_id += 1
@@ -121,6 +123,7 @@ class _ProxyIO:
 
     def _close_flow(self, flow_id: Hashable) -> None:
         """Close a flow's socket and forget what was still to be sent on it."""
+
         # TCP IDs are lifetime-unique. Remember EOF/error closure even after
         # removing the socket: requests can still be traveling through SimPy.
         if self.protocol == "tcp":
@@ -129,6 +132,7 @@ class _ProxyIO:
         if sock is not None:
             self.flow_ids.pop(sock, None)
             sock.close()
+
         # Cancel queued sends belonging to the disconnected flow.
         self._pending = [entry for entry in self._pending if entry[2].flow_id != flow_id]
         heapq.heapify(self._pending)
@@ -163,6 +167,7 @@ class _ProxyIO:
         # socket, and `env.now - packet.time` the simulated time it took to get
         # here. Their sum is the earliest wall time to deliver it.
         deadline = packet.realtime + max(0, self.env.now - packet.time)
+
         # Preserve put order within a flow, including a close after delayed data.
         deadline = max(deadline, self._last_deadline.get(packet.flow_id, deadline))
         self._last_deadline[packet.flow_id] = deadline
@@ -295,6 +300,7 @@ class ProxyPacketGenerator(_ProxyIO):
 
     def _receive(self, sock: socket.socket) -> None:
         """Accept a connection, or read data and send it on as a packet."""
+
         # With TCP, data on the listening socket means a new client.
         if self.protocol == "tcp" and sock is self.sock:
             self.on_tcp_accept()
@@ -302,6 +308,7 @@ class ProxyPacketGenerator(_ProxyIO):
         try:
             if self.protocol == "tcp":
                 data = sock.recv(self.packet_size)
+
                 # An empty read means that the client closed the connection.
                 if not data:
                     self.on_tcp_close(sock)
@@ -309,6 +316,7 @@ class ProxyPacketGenerator(_ProxyIO):
                 flow_id = self.flow_ids[sock]
             else:
                 data, address = sock.recvfrom(self.udp_receive_size)
+
                 # The first datagram from an address starts a new flow.
                 if address not in self.flow_ids:
                     self.flow_id += 1
@@ -328,6 +336,7 @@ class ProxyPacketGenerator(_ProxyIO):
             sock = self.sockets.get(packet.flow_id)
             if sock is None:
                 return
+
             # The server closed: close the client's connection too.
             if packet.payload is None:
                 self._close_flow(packet.flow_id)

@@ -115,6 +115,7 @@ class PacketSink:
             self.waits[rec_index].append(self.env.now - packet.time)
             self.packet_sizes[rec_index].append(packet.size)
             self.packet_times[rec_index].append(packet.time)
+
             # Keep arrival observations stable if this packet later traverses
             # another port or is retransmitted with new per-hop metadata.
             self.perhop_times[rec_index].append(packet.perhop_time.copy())
@@ -134,14 +135,17 @@ class PacketSink:
 
         if self.debug:
             print(f"At time {now:.2f}, packet {packet.packet_id} in flow {packet.flow_id} arrived.")
+
             # Throughput over the last ten arrivals. They span nine intervals,
             # so the bytes of the first of the ten are left out.
             if self.rec_waits and len(self.packet_sizes[rec_index]) >= 10:
                 bytes_received = sum(self.packet_sizes[rec_index][-9:])
+
                 # Generation time plus delay is the arrival time of that first one.
                 time_elapsed = self.env.now - (
                     self.packet_times[rec_index][-10] + self.waits[rec_index][-10]
                 )
+
                 # Ten simultaneous arrivals have no elapsed measurement window.
                 # Do not turn optional debug output into a division-by-zero error.
                 if time_elapsed > 0:

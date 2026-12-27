@@ -81,6 +81,7 @@ class TracePacketGenerator:
 
     def run(self) -> Generator[simpy.Event, Any]:
         """Wait to each trace timestamp, stopping at finish or end of file."""
+
         # Trace time zero, in simulation seconds.
         start = self.env.now + self.initial_delay
 
@@ -92,6 +93,7 @@ class TracePacketGenerator:
 
         # The trace time of the previous line, to check the order.
         last_packet_time = 0
+
         # Scope the file to replay, including early finish and parse failures.
         with open(self.filename) as trace:
             for line in trace:
@@ -112,6 +114,7 @@ class TracePacketGenerator:
                     raise ValueError("trace packet size must be nonnegative.")
 
                 arrival = start + time
+
                 # Check before waiting so a row beyond finish cannot leak out.
                 if arrival >= self.finish:
                     yield self.env.timeout(self.finish - self.env.now)

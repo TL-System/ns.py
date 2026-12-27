@@ -107,6 +107,7 @@ class TCPSink(PacketSink):
 
         The network calls this for each data packet that arrives.
         """
+
         # Record arrival statistics, then the bytes themselves.
         super().put(packet)
 
