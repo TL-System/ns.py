@@ -298,10 +298,21 @@ class TCPPacketGenerator:
         if self._finish_ns is None or when < self._finish_ns:
             self._wake_ns = when
             key = self.origin.draw() if self.origin is not None else None
-            call_at(self.env, when, self._wake, None, key=key)
+            call_at(self.env, when, self._wake, when, key=key)
 
-    def _wake(self, _: None) -> None:
+    def start_now(self) -> None:
+        """Fill an opening window due now, within the event that released this flow.
+
+        A collective calls this after connecting the sender. Waiting for the
+        ordinary wakeup could let another arrival take the next packet ID.
+        """
+        self._wake(to_ns(self.env.now))
+
+    def _wake(self, when: int) -> None:
         """Handle the start, or an application write that has come due."""
+        # The scheduled start has nothing left to do after start_now().
+        if self._wake_ns != when:
+            return
         self._wake_ns = None
         self._send()
 

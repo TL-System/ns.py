@@ -1,6 +1,7 @@
 """Rank-local progress over ordinary host links."""
 
 from collections.abc import Generator
+from typing import cast
 
 import networkx as nx
 import pytest
@@ -8,11 +9,14 @@ import simpy
 
 from ns.collectives import Message, ring_all_reduce, ring_broadcast, send_recv
 from ns.collectives.runner import Collective
+from ns.flow.cc import TCPReno
 from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
 from ns.packet.roce_sink import RoCESink
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.base import Scheduler
 from ns.scheduler.fifo import FIFOServer
 from ns.topos.network import Network
@@ -47,6 +51,35 @@ def test_last_ack_and_last_byte_release_different_successors() -> None:
     assert run.received[1].value == seconds(380)
     assert run.received[2].value == seconds(440)
     assert env.now == run.completion_time == seconds(540)
+
+
+class CountingSender:
+    """A user's own sender: it wraps the real one and counts the ACKs."""
+
+    def __init__(self, sender: TCPPacketGenerator) -> None:
+        self.sender = sender
+        self.acks = 0
+
+    def put(self, ack: Packet) -> None:
+        self.acks += 1
+        self.sender.put(ack)
+
+
+def test_a_sender_of_another_class_starts_by_itself() -> None:
+    env = simpy.Environment()
+    senders = []
+
+    def pair(flow: Flow, src: Host, dst: Host) -> tuple[TCPPacketGenerator, TCPSink]:
+        cc = TCPReno(mss=1000, cwnd=2000)
+        sender = CountingSender(TCPPacketGenerator(env, flow, cc, host=src))
+        senders.append(sender)
+        return cast(TCPPacketGenerator, sender), TCPSink(env, host=dst)
+
+    # The second message waits for the first one. Each is two segments.
+    run = Collective(network(env), ring_broadcast(3, 1500), ["a", "b", "c"], tcp=pair)
+    env.run()
+    assert run.done.processed
+    assert [sender.acks for sender in senders] == [2, 2]
 
 
 def test_concurrent_and_sequential_calls() -> None:
