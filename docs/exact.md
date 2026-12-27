@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all fourteen cases with pytest. These commands work without a Days
+or check all fifteen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -19,6 +19,7 @@ uv run --locked python scripts/compare_days.py tests/reference/days/cubic
 uv run --locked python scripts/compare_days.py tests/reference/days/dctcp
 uv run --locked python scripts/compare_days.py tests/reference/days/pfc
 uv run --locked python scripts/compare_days.py tests/reference/days/roce_go_back_n
+uv run --locked python scripts/compare_days.py tests/reference/days/roce_selective
 uv run --locked python scripts/compare_days.py tests/reference/days/dcqcn
 uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
@@ -49,7 +50,8 @@ do
     uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
         --mechanism "$mechanism" --seed 20261226 --cases 200
 done
-for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed dcqcn dcqcn-mixed
+for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed dcqcn dcqcn-mixed \
+    selective selective-mixed selective-dcqcn selective-dcqcn-mixed
 do
     uv run --locked python tests/exact/random_roce.py --days "$DAYS" \
         --traffic "$traffic" --seed 20261226 --cases 200
@@ -117,6 +119,23 @@ with ECN on and off, lossy queues, PFC and credits. All traffic sets send
 data in both directions. The mixed cases also put TCP and a constant source
 on the same cards as RoCE. Use `--discipline WFQ`, for example, to hold the
 scheduler fixed. See the [transport rules](model_notes.md#roce-go-back-n).
+
+## RoCE selective recovery
+
+Set `recovery = "selective"` in `[flow.traffic.roce]` and supply positive
+integers for `retransmit_timeout_ns`, `reorder_packets` and `retry_limit`.
+Keep `ack_every_packets = 1`, `duplicate_ack = true` and `ack_size_bytes`
+at least 32. On a tie after the Go-back-N settings above, Go-back-N
+sorts first, then selective flows by reorder window and retry limit.
+The `selective-mixed` and `selective-dcqcn-mixed` runs add Go-back-N,
+TCP and constant traffic in both directions.
+
+The [selective reference](../tests/reference/days/roce_selective.json)
+loses the same third frame. The ACK at 8,856 ns reports the fourth frame
+without advancing the first missing byte. The timer from the previous ACK
+at 6,856 ns expires at 36,856 ns. The sender repeats only the frame
+at byte 2000. The final ACK arrives at 41,712 ns. See the
+[loss and repair example](model_notes.md#roce-selective-recovery).
 
 ## Switch settings
 
@@ -195,10 +214,11 @@ rec.write("build/trace")
 
 ## Coverage
 
-The fourteen references cover constant `PacketDistribution` flows, Reno,
-CUBIC, DCTCP, DCQCN, fixed-rate RoCE Go-back-N, marking and link control with
-TailDrop. Fresh runs support explicit flows on custom graphs with a unique
-shortest path, including per-edge delays and rates. **Graphs with several
+The fifteen references cover constant `PacketDistribution` flows, Reno,
+CUBIC, DCTCP, DCQCN, fixed-rate RoCE with Go-back-N or selective recovery,
+marking and link control with TailDrop. Fresh runs support explicit flows
+on custom graphs with a unique shortest path, including per-edge delays
+and rates. **Graphs with several
 equal shortest paths are uncovered even without ECMP.** The checker warns
 when a flow has a choice, then compares the actual routes. Each link rounds
 serialization up to whole nanoseconds. The run includes the final nanosecond
@@ -207,7 +227,7 @@ can have a departure without a matching arrival.
 
 The remaining references are outside this end-to-end check.
 
-- Transport and routing include `roce_selective`, `hpcc`, `swift`,
+- Transport and routing include `hpcc`, `swift`,
   `ecmp_fat_tree`, `ecmp_rail`, `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,

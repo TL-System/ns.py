@@ -41,7 +41,9 @@ class Packet:
     @property
     def is_roce_control(self) -> bool:
         """RoCE replies and CNPs go ahead of the shared data and TCP queue."""
-        return self.kind in ("roce_ack", "roce_nack", "dcqcn_cnp")
+        return self.kind in {
+            "roce_ack", "roce_nack", "roce_selective_ack", "dcqcn_cnp",
+        }
 
     def __init__(
         self,

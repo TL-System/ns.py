@@ -77,6 +77,13 @@ class Timer:
         if pending is not None and not pending.processed and self.action.is_alive:
             self.action.interrupt()
 
+    def cancel(self) -> None:
+        """Stop and remove the wakeup when no further deadline is expected."""
+        self.stop()
+        if self._pending is not None and not self._pending.processed:
+            self._pending.cancel()
+            self._pending = None
+
     def restart(self, revised_rto: float, start_time: float | None = None) -> None:
         """Rearm relative to now, or to an explicit start time in seconds."""
         self._arm(revised_rto, start_time)

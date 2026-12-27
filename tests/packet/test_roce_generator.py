@@ -1,5 +1,7 @@
 """Go-back-N pacing and recovery as seen on the wire and by the application."""
 
+from types import SimpleNamespace
+
 import pytest
 import simpy
 
@@ -24,6 +26,20 @@ class Wire:
         self.frames.append(packet)
         if len(self.frames) != self.lose:
             self.destination.put(packet)
+
+
+def test_go_back_n_accepts_a_receiver_adapter() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, 8e9), Host(env, 8e9)
+    a.out, b.out = b, a
+    sink = RoCESink(env, host=b, size=100)
+    adapter = SimpleNamespace(host=b, size=100, put=sink.put, duplicate_ack=True)
+    b.receivers.update({0: adapter})
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=1e-6, sink=b.receivers[0],
+    )
+    env.run()
+    assert sender.snd_una == sink.bytes_delivered == 100
 
 
 def test_window_may_be_crossed_and_completion_waits_for_the_final_ack() -> None:

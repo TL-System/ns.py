@@ -103,17 +103,22 @@ ecn = {{ kmin_bytes = {low}, kmax_bytes = {high}, pmax = {pmax} }}
     duration = rng.choice([0.00001, 0.0001, 0.0003, 0.001])
     topology = topology.replace("duration = 0.0001", f"duration = {duration}")
 
-    controlled = transport in ("roce-dcqcn", "dcqcn")
+    controlled = transport in ("roce-dcqcn", "selective-dcqcn", "dcqcn")
+    selective = transport.startswith("selective")
 
-    def stream(src: int, dst: int, kind: str) -> str:
+    def stream(src: int, dst: int, kind: str, *, gbn: bool = False) -> str:
         mtu = rng.choice(sizes)
         size = mtu * rng.randint(4, 12) - rng.randrange(mtu)
         frame = serialization_ns(mtu, rate)
         start = rng.choice([0, 0, 1, frame])
         params = traffic(size, mtu, start, rng.choice([1, frame]))
         if kind == "RoCE":
-            rto = rng.choice([0, 10_000, 30_000, 100_000])
-            cadence = rng.randint(1, 3)
+            if selective and not gbn:
+                rto = rng.choice([frame, 4 * frame, 10_000, 30_000, 100_000])
+                cadence = 1
+            else:
+                rto = rng.choice([0, 10_000, 30_000, 100_000])
+                cadence = rng.randint(1, 3)
             window = rng.choice([0, 1, mtu, mtu + 1, 3 * mtu])
             if not rto and window:
                 window = max(window, (cadence - 1) * mtu + 1)
@@ -127,6 +132,11 @@ ack_size_bytes = {rng.choice([40, 64, 128])}
 duplicate_ack = {str(bool(rto or rng.getrandbits(1))).lower()}
 nack_interval_ns = {rng.choice([0, 1000, 500000])}
 feedback_priority = {rng.randrange(3)}
+"""
+            if selective and not gbn:
+                params += f"""recovery = "selective"
+reorder_packets = {rng.choice([1, 2, 3, 4, 8, 64, 65, 32640])}
+retry_limit = {rng.choice([1, 2, 3, 8, 16])}
 """
             if controlled and window and (rto or cadence == 1) and rng.getrandbits(1):
                 params += "variable_window = true\n"
@@ -144,6 +154,8 @@ feedback_priority = {rng.randrange(3)}
     if mixed:
         for src, dst in [(0, target), (target, 0)]:
             flows += [stream(src, dst, "TCP"), stream(src, dst, "PacketDistribution")]
+            if selective:
+                flows.append(stream(src, dst, "RoCE", gbn=True))
     rng.shuffle(flows)
     return topology + "".join(flows)
 
@@ -155,8 +167,9 @@ def main() -> None:
         "--traffic", required=True,
         choices=[
             "roce", "mixed", "roce-dcqcn", "roce-dcqcn-mixed", "dcqcn", "dcqcn-mixed",
+            "selective", "selective-mixed", "selective-dcqcn", "selective-dcqcn-mixed",
         ],
-        help="Mixed runs add TCP and constant sources on both end hosts.",
+        help="Mixed runs add TCP and constant sources, plus Go-back-N for selective.",
     )
     parser.add_argument("--discipline", choices=DISCIPLINES)
     parser.add_argument("--seed", type=int, default=20261226)
@@ -164,7 +177,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.cases <= 0:
         parser.error("--cases must be positive")
-    packets = delivered = drops = marked = nacks = cnps = 0
+    packets = delivered = drops = marked = nacks = sacks = cnps = 0
     mixed = args.traffic.endswith("mixed")
     transport = args.traffic.removesuffix("-mixed")
     with TemporaryDirectory() as tmp:
@@ -186,11 +199,13 @@ def main() -> None:
                 for row in csv.DictReader(file):
                     marked += int(row["ecn_marked"])
                     nacks += row["kind"] == "roce_nack"
+                    sacks += row["kind"] == "roce_selective_ack"
                     cnps += row["kind"] == "dcqcn_cnp"
     print(
         f"{args.cases} {args.traffic} {args.discipline or 'all disciplines'} scenarios "
         f"equal byte for byte. {packets} packets, {delivered} delivered, "
-        f"{drops} dropped, {marked} marked, {nacks} NACKs, {cnps} CNPs."
+        f"{drops} dropped, {marked} marked, {nacks} NACKs, {sacks} selective ACKs, "
+        f"{cnps} CNPs."
     )
 
 
