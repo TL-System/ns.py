@@ -14,9 +14,10 @@ sender can have the full 4 Gbit/s, or 100,000 bytes per 200 us. From 500 to 1,50
 host sends 2 Gbit/s through the same queue, which leaves 50,000 bytes per 200 us.
 
 The table shows the smoothed delay, the window in packets, the waiting packets and the bytes
-delivered in each 200 us. The first window of 16 packets makes too much delay, and the window
-falls. When the other traffic starts, the delay jumps above the target and the window falls
-again, and after it stops the window and the throughput come back.
+delivered since the row above (200 us, but only 100 us in the first row, where 50,000 is the most).
+The first window of 16 packets makes too much delay, and the window falls. When the other traffic
+starts, the delay jumps above the target and the window falls again, and after it stops the window
+and the throughput come back.
 
 Output:
 

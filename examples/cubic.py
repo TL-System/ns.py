@@ -9,10 +9,13 @@ slowly. CUBIC keeps 0.7 of it and then follows a cubic curve of the time since t
 first, flat near the window where the loss happened, then faster and faster to find new room.
 The curve depends on seconds, not on round trips.
 
-The path holds 10 Mbit/s x 200 ms = 250,000 bytes, or 250 segments of 1000 bytes, and both
-senders start with that window. One segment is lost in the first second. Reno drops to about
-125 segments and gains 5 per second (one per 0.2 s round trip): about 25 seconds back to 250.
-CUBIC drops to about 175 and needs K = cbrt((250 - 175) / 0.4) = 5.7 seconds.
+The path holds 10 Mbit/s x 200 ms = 250,000 bytes, or 250 segments of 1000 bytes, and both senders
+start with that window. One segment is lost in the first second. Reno drops to about 125 segments
+and gains 5 per second (one per 0.2 s round trip): about 25 seconds back to 250.
+
+CUBIC drops to about 175. Its curve, t seconds after the recovery, is 250 + 0.4 x (t - K)^3
+segments (0.4 is a constant of CUBIC). It starts at 175 if K = cbrt((250 - 175) / 0.4) = 5.7, so
+it is back at 250 after 5.7 seconds.
 
 The table shows each window every 2 seconds. CUBIC is back near 250 at 4 to 8 seconds, stays
 flat there, and then accelerates, while Reno climbs by 10 segments every 2 seconds. The port's

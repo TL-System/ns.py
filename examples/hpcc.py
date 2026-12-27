@@ -16,10 +16,10 @@ An empty network has a round trip of 6,160 ns: a 1008-byte frame (8 bytes of sta
 of wire. Without control each sender sends at 8 Gbit/s: 4 packets arrive per microsecond and 1
 leaves, so the queue grows by 3 per microsecond until the senders are done at 256 us.
 
-The table shows the waiting packets with and without HPCC, the maximum, and the data delivered
-in 600 us. Without control the queue reaches hundreds of packets. With HPCC it is at most 22,
-while the first stamps are still on their way, and 1 or 2 from 50 us on. It delivers 3% less data,
-partly the stamps and partly the 95% target.
+The table shows the waiting packets with and without HPCC, the maximum, and the data delivered in
+600 us. Without control the queue reaches hundreds of packets. With HPCC it is at most 22, while the
+first stamps are still on their way, and at most 3 from 50 us on. It delivers 3% less data, partly
+the stamps and partly the 95% target.
 
 Output:
 

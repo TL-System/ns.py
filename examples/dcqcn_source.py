@@ -8,6 +8,7 @@ The source has a rate in bits/s, not a window. On every tick (here 1 us, the tim
 saved enough for one, at most one per tick. This is a token bucket. When a switch marks a
 packet, the receiver returns a CNP (congestion notification packet) and the source cuts its
 rate. It never resends lost data.
+
 At 3 Gbit/s each tick earns 3000 bits and a packet costs 8000. Counting the tick at time 0,
 the saved bits first reach 8000 on tick 2 (9000, 1000 left over), then on tick 5 (10,000), then
 on tick 7 (8000, nothing left), and the pattern repeats every 8 ticks: 3 packets per 8 us.

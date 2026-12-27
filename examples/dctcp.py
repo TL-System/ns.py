@@ -4,10 +4,10 @@
     a <---------------------------------- wire (50 us) <-- b
 
 Reno learns of congestion only from a lost packet, so it grows its window (the bytes in flight)
-until the queue overflows. DCTCP asks the switch to mark packets instead (ECN, explicit
-congestion notification): here every packet that finds more than 20,000 bytes waiting is
-marked. The receiver echoes the marks, and DCTCP shrinks its window in proportion to the
-fraction of marked bytes, not by half.
+until the queue overflows. DCTCP asks the switch to mark packets instead (ECN, explicit congestion
+notification): here every packet that brings the waiting bytes to 20,000 or more is marked. The
+receiver echoes the marks, and DCTCP shrinks its window in proportion to the fraction of marked
+bytes, not by half.
 
 The path holds about 1 Gbit/s x 108 us = 14 packets of 1000 bytes. Reno's window reaches
 about 100 waiting + 14 before a drop, and half of that is still far more than 14, so its queue

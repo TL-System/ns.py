@@ -32,8 +32,8 @@ Output:
        1500    3.59    3.59      24
        2000    3.21    3.21       0
        2500    4.34    done       0
-       3000    5.42    done       0
-       4000    7.22    done       0
+       3000    5.92    done       0
+       4000    8.00    done       0
        5000    8.00    done       0
     retransmitted frames: 0
 
@@ -61,7 +61,7 @@ def main() -> None:
     hosts = {i: Host(env, 8e9) for i in range(2)}
     destination = Host(env, 8e9)
 
-    # The shared link marks every packet that finds more than 20,000 bytes waiting.
+    # The shared link marks every packet that brings the waiting bytes to 20,000 or more.
     ramp = ECNRamp(kmin=20_000, kmax=20_000, pmax=1, capacity=1_000_000)
     queue = FIFOServer(env, 8e9, ecn=ramp)
     queue.out = destination
@@ -75,8 +75,15 @@ def main() -> None:
         sink = RoCESink(env, host=destination, size=size)
 
         # Faster timers than the defaults, so that the whole story fits in 6 ms. `rp_timer_ns`
-        # is the time between two rate increases, `ai_rate` the step in bits/s.
-        cc = DCQCN(8e9, rp_timer_ns=55_000, fast_recovery_times=5, ai_rate=200_000_000)
+        # is the time between two rate increases. The first 5 after a cut only go back toward the
+        # old rate. The next one raises the goal by `ai_rate`, all later ones by `hai_rate` (bits/s).
+        cc = DCQCN(
+            8e9,
+            rp_timer_ns=55_000,
+            fast_recovery_times=5,
+            ai_rate=200_000_000,
+            hai_rate=200_000_000,
+        )
         flow = Flow(fid, fid, "receiver", size=size)
         senders.append(
             RoCEPacketGenerator(env, flow, host=hosts[fid], mtu=1000, rto=1e-3, cc=cc, sink=sink)
