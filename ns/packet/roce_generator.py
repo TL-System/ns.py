@@ -31,8 +31,11 @@ class RoCEPacketGenerator:
     A fresh HPCC instead sets both window and rate from switch telemetry.
     Reserve INT bytes before sending by calling net.route or setting flow.path.
     Unlike the simulator of Li et al. (SIGCOMM 2019), Days paces a full MTU
-    plus INT, keeps a pending tick for at most one base RTT and never moves
-    it on feedback. The completing ACK leaves the window and rate unchanged.
+    plus INT. A tick stays put up to one base RTT ahead. A turn already
+    waiting at the card survives a rate cut if the window stays open.
+    An old NACK cannot rewind the sender. An ACK can advance a rewound
+    cursor, and the completing ACK freezes the rate and window. Days also
+    supports a fixed timeout and ACKs for duplicate frames.
 
     Pass the destination sink to check the pair and register both ends,
     or wire the receiver yourself. Yield ``action`` for the final ACK.
@@ -53,8 +56,8 @@ class RoCEPacketGenerator:
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
         self._int_bytes = 0
-        self._hpcc = cc if isinstance(cc, HPCC) else None
-        self._dcqcn = None if isinstance(cc, HPCC) else cc
+        self._hpcc = None
+        self._dcqcn = None
         if isinstance(cc, HPCC):
             if rate is not None or window or variable_window:
                 raise ValueError("HPCC sets its own rate and window.")
@@ -62,15 +65,20 @@ class RoCEPacketGenerator:
             if hops is None and flow.path is not None:
                 hops = len(flow.path) - 2
             if hops is None and cc.int_bytes_per_hop:
-                raise ValueError("Call net.route or set flow.path to size HPCC frames.")
+                raise ValueError(
+                    "Use Network(..., telemetry=True) and call net.route first, "
+                    "or set flow.path to size HPCC frames."
+                )
             if hops is not None and hops < 1:
                 raise ValueError("HPCC needs at least one switch on its path.")
+            self._hpcc = cc
             self._hops = hops
             self._int_bytes = (hops or 0) * cc.int_bytes_per_hop
             rate, window = cc.pacing_rate, cc.cwnd
         elif cc is not None:
             if rate is not None:
                 raise ValueError("Set the initial rate on the DCQCN controller.")
+            self._dcqcn = cc
             rate = cc.rate
         bps = host.rate if rate is None else rate
         if not bps.is_integer() or bps <= 0:
@@ -113,8 +121,8 @@ class RoCEPacketGenerator:
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
         self.place = host.tx.register(self)
-        if isinstance(cc, HPCC):
-            cc.bind(mtu, self.size)
+        if self._hpcc is not None:
+            self._hpcc.bind(mtu, self.size)
         host.senders[flow.fid] = self
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
@@ -268,6 +276,12 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE feedback must acknowledge sent bytes.")
         if self.snd_una == self.size:
             return
+        cc = self._hpcc
+        if cc is not None and (
+            not packet.hops
+            or (self._hops is not None and len(packet.hops) != self._hops)
+        ):
+            raise ValueError("Enable telemetry=True at every HPCC switch output.")
         nack = packet.kind in ("roce_nack", "hpcc_nack")
         current = ack > self.snd_una or (nack and ack == self.snd_una)
         if current:
@@ -275,12 +289,7 @@ class RoCEPacketGenerator:
             # An older copy may carry the ACK past a rewound cursor.
             self.next_psn = ack if nack else max(ack, self.next_psn)
         # Even a stale reply can echo congestion. It cannot restart the RTO.
-        cc = self._hpcc
         if cc is not None:
-            if not packet.hops or (
-                self._hops is not None and len(packet.hops) != self._hops
-            ):
-                raise ValueError("Enable telemetry=True at every HPCC switch output.")
             cc.on_ack(ack, self.next_psn, packet.hops, nack=nack)
             self.rate, self.window = cc.pacing_rate, cc.cwnd
             if ack == self.size and self._pacer is not None:

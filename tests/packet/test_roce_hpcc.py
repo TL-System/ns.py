@@ -206,6 +206,25 @@ def test_a_rate_cut_delays_service_when_the_original_tick_fires() -> None:
     assert [to_ns(t) for t in sink.packet_times[0]] == [0, 741]
 
 
+def test_a_rate_cut_does_not_take_away_a_turn_already_waiting_at_the_card() -> None:
+    env = simpy.Environment()
+    a = Host(env, LINK)
+    a.out = sink = PacketSink(env)
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 1, size=300), host=a, mtu=100, rto=0,
+        cc=HPCC(400, LINK // 2, ai_bytes=10),
+    )
+    call_at(env, 100, a.pause, 0)
+    call_at(env, 110, sender.put, reply(0, 10, 0, 10000))
+    # The tick at 200 wins a place on the paused card before the rate cut.
+    call_at(env, 250, sender.put, reply(100, 60, 100, 10000))
+    call_at(env, 300, a.resume, 0)
+    call_at(env, 450, sender.put, reply(200, 60, 100, 10000))
+    env.run()
+    # The second frame leaves on resume. Only the next gap uses the new rate.
+    assert [to_ns(t) for t in sink.packet_times[0]] == [0, 300, 1041]
+
+
 def test_unstamped_data_is_a_wiring_error() -> None:
     env = simpy.Environment()
     a, b = Host(env, LINK), Host(env, LINK)
@@ -218,6 +237,22 @@ def test_unstamped_data_is_a_wiring_error() -> None:
     with pytest.raises(ValueError, match="telemetry=True"):
         env.run()
     assert sink.bytes_delivered == 0
+
+
+def test_incomplete_telemetry_cannot_advance_the_sender() -> None:
+    env = simpy.Environment()
+    a = Host(env, LINK)
+    a.out = PacketSink(env)
+    cc = HPCC(1000, LINK)
+    sender = RoCEPacketGenerator(
+        env, Flow(0, 0, 1, size=100, path=[0, "a", "b", 1]),
+        host=a, mtu=100, rto=0, cc=cc,
+    )
+    env.run()
+    with pytest.raises(ValueError, match="telemetry=True"):
+        sender.put(reply(100, 120, 0))  # Only one of the two switches stamped.
+    assert sender.snd_una == cc.snd_una == 0
+    assert not sender.action.triggered
 
 
 def test_credits_must_cover_telemetry_even_for_a_single_short_frame() -> None:
@@ -272,7 +307,7 @@ def test_reject_conflicting_or_unreachable_settings_before_registration() -> Non
         pair(cc, window=100)
     with pytest.raises(ValueError, match="window"):
         pair(cc, variable_window=True)
-    with pytest.raises(ValueError, match="path"):
+    with pytest.raises(ValueError, match="telemetry=True.*path"):
         pair(HPCC(1000, LINK, int_bytes_per_hop=1))
     with pytest.raises(ValueError, match="window"):
         pair(cc, cadence=2)  # The minimum window is only 12 bytes.
