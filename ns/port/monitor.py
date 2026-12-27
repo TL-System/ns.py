@@ -61,7 +61,7 @@ class PortMonitor:
 
         self.pkt_in_service_included = pkt_in_service_included
 
-    def run(self) -> Generator[simpy.Event, None, None]:
+    def run(self) -> Generator[simpy.Event]:
         """Sample at each interval after deliveries at the same instant.
 
         This is a SimPy process. Each wait is rounded to whole nanoseconds.

@@ -17,7 +17,6 @@ from ns.scheduler.virtual_clock import VirtualClockServer
 from ns.scheduler.wfq import WFQServer
 from ns.scheduler.wrr import WRRServer
 
-
 SERVERS = {
     "SP": SPServer,
     "DRR": DRRServer,

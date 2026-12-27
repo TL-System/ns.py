@@ -237,7 +237,7 @@ def test_oversized_peak_packet_waits_and_empty_peak_defers_next_packet():
     ],
 )
 def test_invalid_single_rate_settings(kwargs):
-    settings: dict[str, Any] = dict(rate=800, bucket_size=100)
+    settings: dict[str, Any] = {"rate": 800, "bucket_size": 100}
     settings.update(kwargs)
     with pytest.raises(ValueError):
         TokenBucketShaper(simpy.Environment(), **settings)
@@ -257,7 +257,7 @@ def test_invalid_single_rate_settings(kwargs):
     ],
 )
 def test_invalid_two_rate_settings(kwargs):
-    settings: dict[str, Any] = dict(cir=800, cbs=100)
+    settings: dict[str, Any] = {"cir": 800, "cbs": 100}
     settings.update(kwargs)
     with pytest.raises(ValueError):
         TwoRateTokenBucketShaper(simpy.Environment(), **settings)

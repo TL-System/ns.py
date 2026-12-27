@@ -5,8 +5,8 @@ Packets are delivered data packets. Hops count link traversals in both
 directions, including TCP ACKs. The chain uses one port with propagation delay.
 """
 
-from collections.abc import Callable
 import random
+from collections.abc import Callable
 from time import perf_counter
 
 import simpy

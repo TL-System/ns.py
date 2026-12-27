@@ -1,6 +1,6 @@
 """Hand-counted FatTrees and real packet forwarding through generated FIBs."""
 
-from itertools import combinations
+from itertools import combinations, pairwise
 
 import networkx as nx
 import pytest
@@ -90,7 +90,7 @@ def test_fib_forward_and_ack_paths_deliver_with_hand_calculated_link_times(k):
     assert ack_sink.arrivals[10017] == pytest.approx([2.4])
     assert data_sink.bytes_received[17] == 100
     assert ack_sink.bytes_received[10017] == 40
-    for before, after in zip(path, path[1:]):
+    for before, after in pairwise(path):
         assert graph.nodes[before]["flow_to_nexthop"][17] == after
         assert graph.nodes[after]["flow_to_nexthop"][10017] == before
     assert all(data["device"].demux.packets_dropped == 0 for _, data in graph.nodes(data=True))

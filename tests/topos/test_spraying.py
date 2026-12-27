@@ -1,5 +1,6 @@
 """Per-packet path choices use a zero-based send ordinal."""
 
+import itertools
 import random
 from collections import Counter
 
@@ -37,7 +38,7 @@ def test_round_robin_wraps_in_path_order() -> None:
 def test_random_spraying_draws_with_replacement() -> None:
     paths = all_shortest_paths(fattree.build(4), 20, 35)
     sent = [tuple(spray(paths, 3, n, "random", seed=5)) for n in range(8192)]
-    assert any(a == b for a, b in zip(sent, sent[1:]))
+    assert any(a == b for a, b in itertools.pairwise(sent))
     counts = Counter(sent)
     for path in paths:
         assert counts[tuple(path)] == pytest.approx(2048, rel=0.1)

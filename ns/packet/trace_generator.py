@@ -49,7 +49,7 @@ class TracePacketGenerator:
 
         self.debug = debug
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Wait to each trace timestamp, stopping at finish or end of file."""
         start = self.env.now + self.initial_delay
         delay = min(self.initial_delay, max(0, self.finish - self.env.now))

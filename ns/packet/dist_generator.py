@@ -83,7 +83,7 @@ class DistPacketGenerator:
         self.size_rec = []
         self.debug = debug
 
-    def run(self) -> Generator[simpy.Event, Any, None]:
+    def run(self) -> Generator[simpy.Event, Any]:
         """Send at start, then wait between packets; never wait past finish."""
         delay = min(self.initial_delay, max(0, self.finish - self.env.now))
         yield self.env.timeout(delay)

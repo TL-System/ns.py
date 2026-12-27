@@ -55,7 +55,7 @@ def test_concurrent_and_sequential_calls() -> None:
     first = Collective(net, send_recv(2, 300), ["a", "b"])
     second = Collective(net, send_recv(2, 100), ["a", "c"], first_flow=1)
 
-    def next_round() -> Generator[simpy.Event, None, None]:
+    def next_round() -> Generator[simpy.Event]:
         """Insert an ordinary compute delay after both transfers."""
         yield first.done & second.done
         yield env.timeout(seconds(100))

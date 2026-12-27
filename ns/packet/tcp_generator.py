@@ -20,7 +20,6 @@ from ns.packet.packet import Packet
 from ns.utils.schedule import NS_PER_SECOND, ScheduledEvent, call_at, seconds, to_ns
 from ns.utils.timer import Timer
 
-
 RTO_GRANULARITY_NS = 1_000_000
 
 

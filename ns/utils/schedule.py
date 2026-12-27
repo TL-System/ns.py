@@ -56,7 +56,7 @@ class Origin:
 class ScheduledEvent(simpy.Event):
     """A successful event that can be yielded or cancelled before it runs."""
 
-    __slots__ = ("env", "callbacks", "time_ns", "_priority")
+    __slots__ = ("_priority", "callbacks", "env", "time_ns")
     _ok = True
     _value = None
 
@@ -104,7 +104,7 @@ class ScheduledEvent(simpy.Event):
 class _Call[T](ScheduledEvent):
     """Store the function and argument directly instead of closing over them."""
 
-    __slots__ = ("fn", "arg")
+    __slots__ = ("arg", "fn")
 
     def __init__(
         self,

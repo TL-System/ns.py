@@ -81,7 +81,7 @@ def test_red_oversize_keeps_both_buckets_available_for_next_packet():
     ],
 )
 def test_invalid_marker_settings(kwargs):
-    settings = dict(pir=800, pbs=100, cir=400, cbs=50)
+    settings = {"pir": 800, "pbs": 100, "cir": 400, "cbs": 50}
     settings.update(kwargs)
     with pytest.raises(ValueError):
         TrTCM(simpy.Environment(), **settings)

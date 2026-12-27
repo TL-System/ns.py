@@ -26,7 +26,6 @@ from ns.utils.schedule import (
     to_ns,
 )
 
-
 type Classifier = Callable[[Packet], Hashable]
 type QueuedPacket = tuple[Hashable, Packet]
 
@@ -83,22 +82,22 @@ class Scheduler:
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
-        "_waiting",
-        "_choice",
-        "_admitted",
-        "_has_policy",
-        "ecn",
-        "_default_origin",
-        "pfc",
-        "_paused",
-        "_priorities",
-        "_monitors",
-        "credit",
-        "available_credits",
-        "_returns",
-        "resident",
         "__dict__",
         "__weakref__",
+        "_admitted",
+        "_choice",
+        "_default_origin",
+        "_has_policy",
+        "_monitors",
+        "_paused",
+        "_priorities",
+        "_returns",
+        "_waiting",
+        "available_credits",
+        "credit",
+        "ecn",
+        "pfc",
+        "resident",
     )
 
     def __init__(

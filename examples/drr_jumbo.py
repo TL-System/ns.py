@@ -5,8 +5,8 @@ credit across visits, while MTU packets progress in the intervening visits.
 Per-packet timestamps show both flows sharing the link.
 """
 
-import simpy
 import matplotlib.pyplot as plt
+import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
