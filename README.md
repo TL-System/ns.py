@@ -271,12 +271,6 @@ scenario gives the same packet records byte for byte.
 to check it, and the [reference fixtures](tests/reference/README.md) hold
 recorded runs.
 
-## Speed
-
-On fat-tree benchmarks with 16 and 128 hosts, ns.py takes about twice as long as
-ns-3 3.46.1 in serial mode (measured December 2026 on one core, simulation time
-without start-up).
-
 ## Emulation mode
 
 Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulation mode* that serves as a proxy between a real-world client (such as a modern web browser) and a real-world server (such as a node.js webserver). All incoming traffic from a real-world client are handled by the `ProxyPacketGenerator`, sent via a simulated network topology, and forwarded by the `ProxySink` to a real-world server. Here is a high-level overview of the design of `ns.py`'s emulation mode:
