@@ -19,6 +19,7 @@ from ns.collectives import (
     nvls_all_reduce,
     ring_all_gather,
     ring_all_reduce,
+    ring_broadcast,
     ring_reduce_scatter,
     send_recv,
 )
@@ -203,6 +204,35 @@ def test_mixed_all_to_all(roce: bool, end: int) -> None:
     # RoCE reserves its pacing IDs first and builds frames at transmission.
     assert list(rec.packets)[:4] == ([49, 61, 73, 85] if roce else [13, 25, 37, 49])
     assert run.completion_time == seconds(end)
+
+
+def test_tied_broadcasts_open_one_tcp_window_at_a_time() -> None:
+    """Two NVLink arrivals release two TCP sends on GPU 1 at 552 ns."""
+    env = simpy.Environment()
+    net = Network(env, rail.build(4, 2, 2, 1), 8e9, delay=100e-9)
+    nvlink = NVLink(32e9, 25e-9)
+    rec = Recorder(env)
+    relay = net.hosts[1]
+    relay.out = rec.source(relay.out, route=[])
+
+    # Each broadcast goes 0 -> 1 locally and 1 -> 2 through the network.
+    runs = [
+        Collective(
+            net, ring_broadcast(3, 1001), [0, 1, 2], first_flow=fid, compute=1e-9, nvlink=nvlink
+        )
+        for fid in (0, 2)
+    ]
+    env.run()
+    assert [run.started[1] for run in runs] == [seconds(552)] * 2
+
+    # Host 1 gets every twelfth ID. Its compute timers took 1 and 13.
+    # Reno sends 1,000 bytes and one more before the next window opens.
+    assert [(uid, row.flow) for uid, row in rec.packets.items()] == [
+        (25, 1),
+        (37, 1),
+        (49, 3),
+        (61, 3),
+    ]
 
 
 def test_nvls_reuses_heads_and_clips_the_last_stripe() -> None:

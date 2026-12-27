@@ -46,7 +46,7 @@ from ns.packet.tcp_sink import TCPSink
 from ns.topos.network import Network
 from ns.topos.routing import shortest_path
 from ns.utils.recorder import Tap
-from ns.utils.schedule import ARRIVAL, TIMER, ScheduledEvent, call_at, seconds, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, to_ns
 
 # A factory for the two endpoints of a flow: it takes the flow, the sending host
 # and the receiving host, and returns the sender and the sink.
@@ -140,9 +140,6 @@ class Collective:
 
         self.started: dict[int, float] = {}  # Release time in seconds by message ID.
 
-        # One turn per rank for opening TCP windows. Stays empty without TCP.
-        self._tcp_turns: list[simpy.Resource] = []
-
         # A message with no predecessors can start as soon as its rank finishes compute.
         self._compute_done: dict[Host, ScheduledEvent] = {}
         start_ns = to_ns(self._env.now) + to_ns(compute)
@@ -200,11 +197,6 @@ class Collective:
             completions.extend(self._compute_done.values())
         self.done = env.all_of(completions)
 
-        # At each rank TCP opens one window at a time. Local timers
-        # take their packet IDs in this same order in a mixed schedule.
-        if len(local) < len(self._messages) and self._roce is None:
-            self._tcp_turns = [simpy.Resource(env) for _ in hosts]
-
         # The path of each pair of ranks, found when it is first needed.
         paths: dict[tuple[int, int], list[Hashable]] = {}
 
@@ -260,24 +252,12 @@ class Collective:
         if transfer.reduction is not None:
             yield transfer.reduction.finished(src)
 
-        # A message that waited queues behind the rank's TCP senders, if any.
         self.started[m.id] = self._env.now
-        if ready is not None and self._tcp_turns:
-            yield from self._pass_turn(m.src)
 
         # `deliver` fires `acked` on the way and returns at the arrival.
         yield from transfer.deliver(src, self.acked[m.id])
         self._last_completion = self._env.now
         self.received[m.id].succeed(self._env.now)
-
-    def _pass_turn(self, rank: int) -> Generator[simpy.Event]:
-        """Queue behind the TCP senders of this rank that were released earlier.
-
-        This takes no time. It only orders packet IDs: those senders reserve
-        theirs before the local timer does, as in Days.
-        """
-        with self._tcp_turns[rank].request() as turn:
-            yield turn
 
     def _network_message(self, m: Message, flow: Flow) -> Generator[simpy.Event]:
         """Release a routed message at the instant its last prerequisite completes.
@@ -314,14 +294,10 @@ class Collective:
             yield ready
             self.started[m.id] = env.now
 
-            # Fill one opening window before the next sender reserves an ID.
-            # Senders of one rank that are released together take turns, so
-            # each window takes its packet IDs in one go. The event below
-            # fires later in this same nanosecond, after the sender has sent.
-            with self._tcp_turns[m.src].request() as turn:
-                yield turn
-                sender, sink = self._tcp(flow, src, dst)
-                yield ScheduledEvent(env, to_ns(env.now), ARRIVAL, src.origin.draw())
+            # Days fills the whole window in the releasing event, before a
+            # tied arrival can start another collective on this same host.
+            sender, sink = self._tcp(flow, src, dst)
+            sender.start_now()
 
         else:
             # Nothing to wait for: the message starts as the collective does.
