@@ -95,7 +95,6 @@ class RoCESink(PacketSink):
         if packet.kind == "hpcc_data":
             reply.kind = "hpcc_ack" if kind == "roce_ack" else "hpcc_nack"
             reply.hops = packet.hops
-            reply.acknowledged_bytes = int(size)
             reply.int_bytes = packet.int_bytes
             reply.size += packet.int_bytes
         else:

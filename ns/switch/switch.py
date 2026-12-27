@@ -12,10 +12,7 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.pfc import PFC
 from ns.switch.fair import FairPacketSwitch as FairPacketSwitch  # noqa: PLC0414 (public here too)
-from ns.switch.fair import (
-    PortCredits,
-    port_credits,
-)
+from ns.switch.fair import PortCredits, port_credits
 
 
 class SimplePacketSwitch:

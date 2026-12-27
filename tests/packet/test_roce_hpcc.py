@@ -113,10 +113,10 @@ def test_short_tail_nacks_the_gap_and_retry_waits_a_full_wire_mtu() -> None:
         (216, 0, 108),
         (324, 100, 58),
     ]
-    assert [(p.kind, p.ack, p.acknowledged_bytes) for p in replies] == [
-        ("hpcc_nack", 0, 50),
-        ("hpcc_ack", 100, 100),
-        ("hpcc_ack", 150, 50),
+    assert [(p.kind, p.ack) for p in replies] == [
+        ("hpcc_nack", 0),
+        ("hpcc_ack", 100),
+        ("hpcc_ack", 150),
     ]
     for reply, frame in zip(replies, frames[1:], strict=True):
         assert reply.size == 16 and reply.is_roce_control
@@ -282,6 +282,25 @@ def test_unstamped_data_is_a_wiring_error() -> None:
     with pytest.raises(ValueError, match="telemetry=True"):
         env.run()
     assert sink.bytes_delivered == 0
+
+
+def test_two_stamping_stages_in_one_output_are_a_wiring_error() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, LINK), Host(env, LINK)
+    a.out = first = FIFOServer(env, LINK, telemetry=True)
+    first.out = second = FIFOServer(env, LINK, telemetry=True)
+    second.out, b.out = b, a
+    RoCEPacketGenerator(
+        env,
+        Flow(0, 0, 1, size=100, path=[0, "switch", 1]),
+        host=a,
+        mtu=100,
+        rto=0,
+        cc=HPCC(1000, LINK),
+        sink=RoCESink(env, host=b, size=100),
+    )
+    with pytest.raises(ValueError, match="2 telemetry stamps for 1 switches.*exactly one stage"):
+        env.run()
 
 
 def test_incomplete_telemetry_cannot_advance_the_sender() -> None:

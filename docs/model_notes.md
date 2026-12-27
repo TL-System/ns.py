@@ -449,7 +449,10 @@ when charging INT bytes. The default charge is zero.
 Each switch appends to `packet.hops` when service starts. A stamp gives
 bytes still waiting, time in ns, wire bytes sent before this frame across
 all flows, link rate in bits/s and link ID. ACKs and NACKs carry the data
-stamps back. `sink.bytes_received` counts wire bytes including retries.
+stamps back. A stamp counts only the packets waiting at the stage that writes
+it. If several stages [share one buffer](#scheduling-choices), let the slowest
+one stamp, and only that one.
+`sink.bytes_received` counts wire bytes including retries.
 Only in-order payload advances `sink.bytes_delivered`. Sequence numbers
 and the window count payload bytes.
 

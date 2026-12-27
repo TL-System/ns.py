@@ -16,6 +16,25 @@ from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
 
+def _switch_count(host: Host, flow: Flow, cc: HPCC) -> int | None:
+    """Count the switches on the path, each of which adds a stamp to a frame.
+
+    None means that the path is unknown. That is fine while stamps add no bytes.
+    """
+    count = host.switch_hops.get(flow.fid)
+    if count is None and flow.path is not None:
+        count = len(flow.path) - 2  # Without the two hosts.
+
+    if count is None and cc.int_bytes_per_hop:
+        raise ValueError(
+            "Use Network(..., telemetry=True) and call net.route first, "
+            "or set flow.path to size HPCC frames."
+        )
+    if count is not None and count < 1:
+        raise ValueError("HPCC needs at least one switch on its path.")
+    return count
+
+
 class RoCEPacketGenerator:
     """Send one finite RoCE flow through a shared host card.
 
@@ -64,25 +83,18 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE takes a byte size and has no finish_time.")
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
-        self._int_bytes = 0
+
+        # The controller, also under the name of its kind, and the bytes that
+        # HPCC's stamps add to each frame.
         self._hpcc = None
         self._dcqcn = None
+        self._int_bytes = 0
         if isinstance(cc, HPCC):
             if rate is not None or window or variable_window:
                 raise ValueError("HPCC sets its own rate and window.")
-            hops = host.switch_hops.get(flow.fid)
-            if hops is None and flow.path is not None:
-                hops = len(flow.path) - 2
-            if hops is None and cc.int_bytes_per_hop:
-                raise ValueError(
-                    "Use Network(..., telemetry=True) and call net.route first, "
-                    "or set flow.path to size HPCC frames."
-                )
-            if hops is not None and hops < 1:
-                raise ValueError("HPCC needs at least one switch on its path.")
             self._hpcc = cc
-            self._hops = hops
-            self._int_bytes = (hops or 0) * cc.int_bytes_per_hop
+            self._hops = _switch_count(host, flow, cc)
+            self._int_bytes = (self._hops or 0) * cc.int_bytes_per_hop
             rate, window = cc.pacing_rate, cc.cwnd
         elif cc is not None:
             if rate is not None:
@@ -262,11 +274,12 @@ class RoCEPacketGenerator:
         if not self.rto_ns:
             return
         if self.snd_una == self.bytes_emitted:
-            if self.timer is not None:
-                if self._hpcc is None:
-                    self.timer.stop()
-                else:
-                    self.timer.cancel()
+            # Nothing is in flight. The next frame can reuse the queued wakeup,
+            # but after the last ACK it would only prolong the run.
+            if self.timer is not None and self.snd_una == self.size:
+                self.timer.cancel()
+            elif self.timer is not None:
+                self.timer.stop()
         elif self.timer is None:
             self.timer = Timer(
                 self.env,
@@ -295,10 +308,13 @@ class RoCEPacketGenerator:
         if self.snd_una == self.size:
             return
         cc = self._hpcc
-        if cc is not None and (
-            not packet.hops or (self._hops is not None and len(packet.hops) != self._hops)
-        ):
-            raise ValueError("Enable telemetry=True at every HPCC switch output.")
+        if cc is not None:
+            stamps = len(packet.hops)
+            if not stamps or (self._hops is not None and stamps != self._hops):
+                raise ValueError(
+                    f"HPCC got {stamps} telemetry stamps for {self._hops or 'unknown'} switches. "
+                    "Each switch output needs telemetry=True on exactly one stage."
+                )
         nack = packet.kind in ("roce_nack", "hpcc_nack")
         current = ack > self.snd_una or (nack and ack == self.snd_una)
         if current:

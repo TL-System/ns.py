@@ -42,7 +42,6 @@ class Packet:
     # Switches append to HPCC data. Its reply carries the same immutable stamps.
     hops: tuple[Hop, ...] = ()
     int_bytes: int = 0
-    acknowledged_bytes: int | None = None
 
     @property
     def is_roce_control(self) -> bool:
