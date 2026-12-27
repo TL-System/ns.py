@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A scheduler or shaper behind a stage with `zero_downstream_buffer=True` raises a
+  `ValueError` if it lacks `zero_buffer=True`. Old: it never released a packet's
+  place, so the shared buffer filled up and dropped everything after that.
+
 ## 0.6.0 (December 27, 2026)
 
 Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
