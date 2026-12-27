@@ -18,6 +18,8 @@ class RoCESink(PacketSink):
     Only in-order data advances ``bytes_delivered``. PacketSink statistics
     include every arrival. ACKs and NACKs echo the triggering attempt's
     send time and CE bit and share the destination host's output link.
+    For HPCC, both directions carry the forward path's stamps. Only the
+    payload advances the byte frontier, including on a short final frame.
     """
 
     def __init__(
@@ -57,12 +59,15 @@ class RoCESink(PacketSink):
     def put(self, packet: Packet) -> simpy.Event:
         """Discard gaps. Every reply restarts the count toward the next ACK."""
         psn = packet.packet_id
-        if psn + packet.size > self.size:
+        size = packet.size - packet.int_bytes
+        if packet.kind == "hpcc_data" and not packet.hops:
+            raise ValueError("Enable telemetry=True at every HPCC switch output.")
+        if psn + size > self.size:
             raise ValueError("RoCE packet exceeds the flow size.")
         super().put(packet)
         kind = "roce_ack"
         if psn == self.bytes_delivered:
-            self.bytes_delivered += int(packet.size)
+            self.bytes_delivered += int(size)
             self._last_nack_ns = None  # A new gap may be reported immediately.
             self._since_ack += 1
             if self._since_ack < self.ack_every_packets and self.bytes_delivered < self.size:
@@ -87,7 +92,13 @@ class RoCESink(PacketSink):
             dst=packet.src,
             flow_id=packet.flow_id,
         )
-        reply.kind = kind
+        if packet.kind == "hpcc_data":
+            reply.kind = "hpcc_ack" if kind == "roce_ack" else "hpcc_nack"
+            reply.hops = packet.hops
+            reply.int_bytes = packet.int_bytes
+            reply.size += packet.int_bytes
+        else:
+            reply.kind = kind
         reply.ack = self.bytes_delivered
         reply.sent_time = packet.sent_time
         reply.ece = packet.ce

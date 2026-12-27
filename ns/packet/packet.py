@@ -5,6 +5,8 @@ A very simple class that represents a packet.
 from collections.abc import Hashable
 from typing import Any
 
+from ns.flow.hpcc import Hop
+
 
 class Packet:
     """
@@ -37,6 +39,9 @@ class Packet:
 
     # Days' packet kind. Ordinary sources keep the default.
     kind: str = "data"
+    # Switches append to HPCC data. Its reply carries the same immutable stamps.
+    hops: tuple[Hop, ...] = ()
+    int_bytes: int = 0
 
     @property
     def is_roce_control(self) -> bool:
@@ -46,6 +51,8 @@ class Packet:
             "roce_nack",
             "roce_selective_ack",
             "dcqcn_cnp",
+            "hpcc_ack",
+            "hpcc_nack",
         }
 
     def __init__(

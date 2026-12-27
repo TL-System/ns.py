@@ -67,6 +67,7 @@ class Network:
     counts resident packets per switch output. waiting_limit counts waiting
     packets, unless ECN supplies a byte limit. For a fair switch give server,
     weights and optionally flow_classes as in FairPacketSwitch.
+    Set telemetry=True for HPCC stamps on every switch output.
 
     Send via hosts[src].tx and register receivers on hosts[dst]. Give TCP and
     RoCE endpoints host=hosts[node]. Each ports[u, v] is the transmitting host
@@ -91,6 +92,7 @@ class Network:
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
         if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
             raise ValueError("Use a simple undirected graph without self-loops.")
@@ -126,6 +128,7 @@ class Network:
         self.ports: dict[Link, Host | Port | Scheduler] = {}
         self.port_numbers: dict[Link, int] = {}
         self.wires = _Wires()
+        self.telemetry = telemetry
         self._routed: set[Hashable] = set()
 
         process_count = 2 * graph.number_of_edges()
@@ -158,6 +161,7 @@ class Network:
                     ecn=ecn,
                     pfc=pfc,
                     credit=pools,
+                    telemetry=telemetry,
                 )
             else:
                 switch = FairPacketSwitch(
@@ -172,6 +176,7 @@ class Network:
                     ecn=ecn,
                     pfc=pfc,
                     credit=pools,
+                    telemetry=telemetry,
                 )
             switch.demux.default = _NoRoute()
             self.switches[u] = switch
@@ -216,4 +221,6 @@ class Network:
             fib = cast(dict[Hashable, int], demux.fib)
             fib[flow_id] = self.port_numbers[u, v]
             demux.feedback[flow_id] = self.port_numbers[u, previous]
+        if self.telemetry:
+            self.hosts[path[0]].switch_hops[flow_id] = len(path) - 2
         self._routed.add(flow_id)

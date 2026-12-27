@@ -75,6 +75,7 @@ class Host:
 
         self.senders: dict[Hashable, Any] = {}
         self.receivers: dict[Hashable, Any] = {}
+        self.switch_hops: dict[Hashable, int] = {}  # INT space on routed flows.
         self.tx = _TransmitQueue(self)
         self.out: Any = None
 
@@ -163,9 +164,11 @@ class _TransmitQueue:
         rank = 0 if packet.is_roce_control else 1
         entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
         heappush(self._waiting, entry)
-        if credit or self._choice is None:
-            if not host._paused or self._open(packet):
-                self.reconsider()
+        if credit:
+            self.reconsider()
+        elif self._choice is None and (not host._paused or self._open(packet)):
+            # This packet alone guarantees there is work for the card.
+            self._schedule(now)
         return self._accepted
 
     def _open(self, packet: Packet) -> bool:
@@ -198,25 +201,31 @@ class _TransmitQueue:
     def reconsider(self) -> None:
         """Keep one service event only if the winner has enough credit."""
         host = self.host
-        if self._ready or host._paused:
+        if host.credit or host._paused:
             choice = self._choose()
+            eligible = choice is not None
+            if host.credit and choice is not None:
+                if isinstance(choice, tuple):
+                    size = choice[4].size
+                else:
+                    size = self._ready[choice].frame_bytes
+                # Each whole credit covers unit_bytes of this frame.
+                eligible = size <= host.available_credits * host.credit.unit_bytes
         else:
-            choice = self._waiting[0] if self._waiting else None
-        if host.credit and choice is not None:
-            if isinstance(choice, tuple):
-                size = choice[4].size
-            else:
-                size = self._ready[choice].frame_bytes
-            # Each whole credit covers unit_bytes of this frame.
-            if size > host.available_credits * host.credit.unit_bytes:
-                choice = None
-        if choice is None:
+            # Everyone can send. Choose just once, after all arrivals and timers.
+            eligible = bool(self._ready or self._waiting)
+        if not eligible:
             if self._choice is not None:
                 self._choice.cancel()
                 self._choice = None
         elif self._choice is None:
-            start = max(to_ns(host.env.now), self._free_ns)
-            self._choice = call_at(host.env, start, self._serve, start, SERVICE, host.origin.draw())
+            self._schedule(to_ns(host.env.now))
+
+    def _schedule(self, now: int) -> None:
+        """The card can start once the current frame clears the link."""
+        host = self.host
+        start = max(now, self._free_ns)
+        self._choice = call_at(host.env, start, self._serve, start, SERVICE, host.origin.draw())
 
     def _serve(self, start: int) -> None:
         """Wait for arrivals and timers, then spend credit only on the winner."""

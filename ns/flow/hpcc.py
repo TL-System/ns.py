@@ -22,6 +22,8 @@ class HPCC:
     ``base_rtt_ns`` is the unloaded round trip in ns, ``max_rate`` the host link
     rate. Set ``total_bytes`` to skip the completing ACK and later feedback.
     Set ``min_rate`` on links below 100 Mbit/s, or the window cannot shrink.
+    On a RoCE sender, the flow supplies the size and MTU. Each switch adds
+    ``int_bytes_per_hop`` to the wire size of both data and feedback.
     """
 
     def __init__(
@@ -35,22 +37,56 @@ class HPCC:
         max_stage: int = 5,
         min_rate: int | None = None,
         total_bytes: int | None = None,
+        int_bytes_per_hop: int = 0,
     ) -> None:
+        for name, value in (
+            ("base_rtt_ns", base_rtt_ns),
+            ("max_stage", max_stage),
+            ("ai_bytes", mtu if ai_bytes is None else ai_bytes),
+        ):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"HPCC {name} must be a positive integer.")
+        if type(target_ppm) is not int or not 1 <= target_ppm <= 1_000_000:
+            raise ValueError("HPCC target_ppm must be an integer from 1 to 1000000.")
+        if type(int_bytes_per_hop) is not int or int_bytes_per_hop < 0:
+            raise ValueError("int_bytes_per_hop must be a nonnegative integer.")
+        if not max_rate.is_integer() or max_rate <= 0:
+            raise ValueError("HPCC max_rate must be a positive whole number of bits/s.")
+        if min_rate is None:
+            min_rate = min(100_000_000, int(max_rate))
+        if not min_rate.is_integer() or not 0 < min_rate <= max_rate:
+            raise ValueError("HPCC needs whole rates with 0 < min_rate <= max_rate.")
         self.base_rtt_ns = base_rtt_ns
         self.max_rate = int(max_rate)
-        self.min_rate = min(100_000_000, self.max_rate) if min_rate is None else min_rate
+        self.min_rate = int(min_rate)
+        self.int_bytes_per_hop = int_bytes_per_hop
         self.target_q32 = target_ppm * Q32_ONE // 1_000_000
+        self._use_mtu = ai_bytes is None
         self.ai_bytes = mtu if ai_bytes is None else ai_bytes
         self.max_stage = max_stage
         self.total_bytes = total_bytes
+        self._bound = False
 
         # Bandwidth-delay products in whole bytes.
         self.min_window = max(1, self.min_rate * base_rtt_ns // BITS_PER_BYTE_NS)
         self.max_window = self.max_rate * base_rtt_ns // BITS_PER_BYTE_NS
+        if not self.max_window:
+            raise ValueError("HPCC needs a base RTT window of at least one byte.")
         self.cwnd = self.reference_window_bytes = self.max_window
         self.smoothed_u_q32 = Q32_ONE
         self.inc_stage = self.last_update_seq = self.snd_una = 0
         self._previous: list[Hop] = []
+
+    def bind(self, mtu: int, size: int) -> None:
+        """Take the payload MTU and final byte offset from one RoCE flow."""
+        if self._bound:
+            raise ValueError("Use a fresh HPCC controller for each flow.")
+        if self.total_bytes is not None and self.total_bytes != size:
+            raise ValueError("HPCC total_bytes must match the flow size.")
+        self._bound = True
+        self.total_bytes = size
+        if self._use_mtu:
+            self.ai_bytes = mtu
 
     @property
     def utilization(self) -> float:
