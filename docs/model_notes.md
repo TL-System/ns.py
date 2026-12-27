@@ -159,8 +159,8 @@ service, the monitors report one waiting and two resident packets.
 A switch output can be extended in the same way, and `buffer_size` then covers
 all its stages. To add a scheduler before the one in the switch, give it both
 flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. To add one
-after it, set `ports[i].zero_downstream_buffer = True` and `ports[i].out` to a
-scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
+after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives
+and `ports[i].out` to a scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
 to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must
 forward `upstream_update` and `upstream_store` with the packet.
 
