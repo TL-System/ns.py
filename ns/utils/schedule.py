@@ -44,9 +44,9 @@ SERVICE = EventPriority(3)
 NS_PER_SECOND = 1_000_000_000
 
 
-def to_ns(seconds: float) -> int:
-    """Round seconds to the nearest whole nanosecond."""
-    return round(seconds * NS_PER_SECOND)
+def to_ns(time: float) -> int:
+    """Round a time in seconds to the nearest whole nanosecond."""
+    return round(time * NS_PER_SECOND)
 
 
 def seconds(ns: int) -> float:

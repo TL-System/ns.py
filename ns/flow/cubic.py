@@ -121,7 +121,7 @@ class TCPCubic(LossBasedCongestionControl):
 
         # The same constants as exact integer ratios. Reading the decimal text of 0.7 gives 7/10,
         # not the binary number closest to it.
-        self._beta = Fraction(str(beta)).as_integer_ratio()
+        self._beta_ratio = Fraction(str(beta)).as_integer_ratio()
 
         # Convert C from segments/s³ to scaled segments/ns³ once.
         c = Fraction(str(cubic_constant)) * self.scale / NS_PER_SECOND**3
@@ -304,7 +304,7 @@ class TCPCubic(LossBasedCongestionControl):
         # the gentler cut: alpha is 3 * (1 - beta) / (1 + beta), which is 9/17 for beta=0.7, until
         # W_est reaches the pre-loss window.
         if self.w_est_scaled < self.w_last_max_scaled:
-            num, den = self._beta
+            num, den = self._beta_ratio
             gain, cost = 3 * (den - num), den + num
         else:
             gain, cost = 1, 1
@@ -337,7 +337,7 @@ class TCPCubic(LossBasedCongestionControl):
             flight = min(self._limit, self._scaled(self.flight_size))
 
         # The threshold keeps the fraction beta of that, and at least two segments.
-        num, den = self._beta
+        num, den = self._beta_ratio
         self.ssthresh_scaled = max(2 * self.scale, flight * num // den)
 
         # Remember the window at the loss, and end the epoch.
@@ -353,7 +353,7 @@ class TCPCubic(LossBasedCongestionControl):
         # Set the plateau to the window at the loss. If that is below the previous plateau, the
         # flow's share is shrinking, so fast convergence sets it lower still, at (1 + beta) / 2
         # of the window.
-        num, den = self._beta
+        num, den = self._beta_ratio
         if self.fast_convergence and self.cwnd_scaled < self.w_max_scaled:
             self.w_max_scaled = self.cwnd_scaled * (den + num) // (2 * den)
         else:

@@ -14,6 +14,7 @@ from typing import Any
 
 import simpy
 
+from ns.flow.flow import ACK_ID_OFFSET
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
@@ -74,7 +75,7 @@ class TCPSink(PacketSink):
         self.out: Any = host.tx if host is not None else None
 
         # What to add to the data flow ID to get the ACK's flow ID.
-        self._ack_offset = 0 if host is not None else 10000
+        self._ack_offset = 0 if host is not None else ACK_ID_OFFSET
 
         self.ele_id = element_id
 
