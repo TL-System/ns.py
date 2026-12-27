@@ -35,6 +35,8 @@ A script that reads `packet_count` at exactly that nanosecond can therefore
 see one packet fewer than with a separate `Wire`. Drops are the same.
 An output with a scheduler (`FairPacketSwitch`, or a switch with `ecn`, `pfc`
 or `credit`) takes no delay and needs a `Wire`.
+`Host(env, rate, delay=5e-6)` includes the delay of a host's link in the same
+way. It reads `out` when it starts to send a packet.
 Packets in flight only occupy the buffer with `zero_downstream_buffer=True`,
 in which case `store.items` includes them until downstream release.
 
@@ -76,8 +78,8 @@ to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
 without a route raises an error. PAUSE frames and credits take the
 `reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
 link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Access a port as `net.ports[u, v]`. A plain FIFO port
-includes the delay of its link, which saves an event per packet. For a tap
+replace a transmitter. Access a port as `net.ports[u, v]`. A host and a plain FIFO
+port include the delay of their link, which saves an event per packet. For a tap
 or a stage between port and link, get the separate wire `net.wires[u, v]`
 before the first packet. For a [shared buffer](#scheduling-choices), use
 `net.switches[u].egress_ports[net.port_numbers[u, v]]`.

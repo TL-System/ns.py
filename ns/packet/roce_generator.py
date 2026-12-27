@@ -138,6 +138,7 @@ class RoCEPacketGenerator:
         scale `window` with the DCQCN rate. Defaults to False.
     """
 
+    # The kind of the data frames. SwiftRoCE replaces it. HPCC names its own.
     _data_kind = "roce_data"
 
     def __init__(
@@ -182,6 +183,7 @@ class RoCEPacketGenerator:
             # HPCC starts with a full window, and the rate that goes with it.
             rate, window = cc.pacing_rate, cc.cwnd
         elif isinstance(cc, Swift):
+            # Swift needs delay samples and pacing that this class does not do.
             raise ValueError("Use SwiftRoCE with a SwiftSink for cc=Swift(...).")
         elif cc is not None:
             if rate is not None:
@@ -221,6 +223,8 @@ class RoCEPacketGenerator:
         if sink is not None:
             if isinstance(sink, SelectiveRoCESink):
                 raise ValueError("Go-back-N cannot use a SelectiveRoCESink.")
+
+            # A SwiftSink accepts only the frames of a SwiftRoCE sender.
             if isinstance(sink, SwiftSink) and self._data_kind != "swift_data":
                 raise ValueError("Use SwiftRoCE with a SwiftSink.")
             if sink.size != flow.size:
@@ -314,7 +318,13 @@ class RoCEPacketGenerator:
                 raise ValueError("The window must reach an ACK at the rate floor.")
 
     def _turn_ns(self) -> int:
-        """Space frame starts by one full MTU, converting wire bytes to bits."""
+        """The earliest start of the next frame, in ns, as `rate` paces it.
+
+        Frame starts are one full MTU apart at `rate`, converting wire bytes to
+        bits. SwiftRoCE replaces this with its own gap.
+        """
+
+        # The first frame has nothing to keep a distance from.
         if not self.bytes_emitted:
             return self._last_frame_ns
         return self._last_frame_ns + serialization_ns(self._wire_mtu, self.rate)
@@ -452,7 +462,12 @@ class RoCEPacketGenerator:
         return self.next_psn + retry_bytes
 
     def _in_flight(self) -> bool:
-        """Keep timing the missing bytes even while a replay waits."""
+        """Say whether the retransmission timer has something to time.
+
+        Here any byte that was sent and not acknowledged counts, so the timer
+        keeps running for the missing bytes even while a repeat waits its turn.
+        SwiftRoCE replaces this rule.
+        """
         return self.snd_una < self.bytes_emitted
 
     def _restart(self) -> None:
@@ -515,7 +530,8 @@ class RoCEPacketGenerator:
                 )
 
         # A reply is current if it acknowledges new bytes, or if it is a NACK
-        # for the first unacknowledged one. Anything else is stale.
+        # for the first unacknowledged one. Anything else is stale. A Swift
+        # "resource_nack" (the receiver had no room) asks for a repeat too.
         nack = packet.kind in {"roce_nack", "hpcc_nack", "swift_nack", "swift_resource_nack"}
         current = ack > self.snd_una or (nack and ack == self.snd_una)
         if current:

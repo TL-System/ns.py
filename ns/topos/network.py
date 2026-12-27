@@ -55,20 +55,20 @@ class _NoRoute:
 
 
 class _Wires(dict[Link, Wire]):
-    """Split a plain FIFO link into port and Wire when a script asks for the wire.
+    """Split a link into sender and Wire when a script asks for the wire.
 
-    A plain FIFO `Port` can add the propagation delay of its link by itself, so
-    that one event per packet covers both sending and propagation. Such a link is
-    "folded": it has no `Wire` object. Looking it up as `wires[u, v]` creates the
-    wire on demand and moves the delay from the port into it.
+    A `Host` and a plain FIFO `Port` can add the propagation delay of their link
+    by themselves, so that one event per packet covers both sending and
+    propagation. Such a link is "folded": it has no `Wire` object. Looking it up
+    as `wires[u, v]` creates the wire on demand and moves the delay into it.
 
     Only the lookup with square brackets does that. `in`, `get`, `len` and
     iteration see just the wires that already exist.
     """
 
     def __init__(self) -> None:
-        # The folded links: their sending port and the node at the far end.
-        self.folded: dict[Link, tuple[Port, Any]] = {}
+        # The folded links: their sender and the node at the far end.
+        self.folded: dict[Link, tuple[Port | Host, Any]] = {}
 
     def add(self, link: Link, tx: Any, delay: float, node: Any) -> Wire:
         """Create the wire of `link` behind the sender `tx`, ending at `node`."""
@@ -86,21 +86,21 @@ class _Wires(dict[Link, Wire]):
         """Unfold a link. Python calls this when `self[link]` finds no wire."""
 
         # An unknown link raises KeyError here, as in any dictionary.
-        port, node = self.folded[link]
+        tx, node = self.folded[link]
 
-        # Packets already admitted have their arrival scheduled with the delay
-        # included, so it is too late to move the delay into a wire.
-        if port.packets_received:
+        # Earlier packets have their arrival scheduled with the delay included,
+        # so it is too late to move the delay into a wire.
+        if tx.packets_sent if isinstance(tx, Host) else tx.packets_received:
             raise ValueError(f"Get net.wires[{link}] before the first packet.")
 
         # The delay moves to the wire, so that it is not counted twice.
-        wire = self.add(link, port, port.delay, node)
-        port.delay = 0
+        wire = self.add(link, tx, tx.delay, node)
+        tx.delay = 0
 
-        # Put the wire between port and node. If the script has already placed
-        # its own stage behind the port, it connects that stage to the wire.
-        if port.out is node:  # Otherwise a later stage already follows the port.
-            port.out = wire
+        # Put the wire between sender and node. If the script has already placed
+        # its own stage behind the sender, it connects that stage to the wire.
+        if tx.out is node:
+            tx.out = wire
         return wire
 
 
@@ -130,8 +130,8 @@ class Network:
       a `DRRServer`. A FIFO switch with `ecn`, `pfc`, `credit` or `telemetry`
       uses a `FIFOServer`, which is a scheduler too.
     - For each direction also the link itself, a `Wire`, in `wires[u, v]`. A
-      plain FIFO port includes the link's delay instead, which saves an event
-      per packet. Such a wire is made only when a script asks for it.
+      host or a plain FIFO port includes the link's delay instead, which saves an
+      event per packet. Such a wire is made only when a script asks for it.
 
     Port numbers and ties
     ---------------------
@@ -180,7 +180,7 @@ class Network:
 
     To put a tap or another stage between a sender and its link, get the `Wire`
     and connect `ports[u, v].out = tap` and `tap.out = wires[u, v]`. Get the
-    wire of a plain FIFO port before the first packet.
+    wire of a host or a plain FIFO port before the first packet.
 
     Options
     -------
@@ -423,9 +423,9 @@ class Network:
 
             node = self.hosts[v] if v in self.hosts else self.switches[v]
 
-            # A plain FIFO port can carry a delay itself. A host, a scheduler, or
-            # a link whose delay rounds to zero nanoseconds gets a wire.
-            if isinstance(tx, Port) and to_ns(latency):
+            # A host and a plain FIFO port can carry a delay themselves. A scheduler,
+            # or a link whose delay rounds to zero nanoseconds, gets a wire.
+            if isinstance(tx, (Host, Port)) and to_ns(latency):
                 tx.delay, tx.out = latency, node
                 self.wires.folded[u, v] = tx, node
             else:
