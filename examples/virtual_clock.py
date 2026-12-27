@@ -67,8 +67,8 @@ sink_1 = PacketSink(env)
 sink_2 = PacketSink(env)
 
 # The link rate in bit/s, and the vtick of flows 0 and 1 in seconds per bit.
-source_rate = 4600.0
-vc_server = VirtualClockServer(env, source_rate, [2, 1], debug=True)
+link_rate = 4600.0
+vc_server = VirtualClockServer(env, link_rate, [2, 1], debug=True)
 
 # The monitor samples the queue of every flow about every 10 seconds, counting
 # the packet being sent.

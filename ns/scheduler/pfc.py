@@ -1,7 +1,27 @@
 """Priority flow control after IEEE 802.1Qbb and Days' scalar/pfc/threshold.rs.
 
-Days uses edge-triggered PAUSE and RESUME. There is no pause duration,
-periodic refresh or expiry timer.
+A packet that arrives at a full queue is lost. With priority flow control (PFC)
+the receiving end of a link tells the sending end to stop before that happens,
+and to go on once there is room. It does so separately for each priority, so
+that stopping one kind of traffic lets the others pass.
+
+Each egress queue counts the waiting bytes that came in over each link, per
+priority. When a count reaches XOFF ("transmit off"), the queue sends PAUSE to
+the sender on that link. When it has fallen to XON ("transmit on"), the queue
+sends RESUME:
+
+    waiting bytes
+      capacity  -----------------------------  an arrival beyond this is dropped
+                     headroom for what is already on its way
+      XOFF      -----------------------------  reaching this sends PAUSE
+      XON       -----------------------------  falling to this sends RESUME
+
+The room above XOFF is needed because PAUSE takes time to arrive, and packets
+keep coming until it does. `docs/model_notes.md` gives the formula for it.
+
+Days, the author's simulator written in Rust, uses edge-triggered PAUSE and
+RESUME: a frame is sent only when the state changes. There is no pause
+duration, periodic refresh or expiry timer.
 """
 
 from collections.abc import Callable, Hashable
@@ -20,9 +40,14 @@ class PFC:
     flow ID. Give priority= if the queues map flows to scheduling classes,
     so that the sender holds the packets that the receiver meant.
 
+    Thresholds are in bytes: xoff sends PAUSE, xon sends RESUME, and
+    buffer_capacity is the most that one link and priority may have waiting.
+    They satisfy 0 <= xon < xoff <= buffer_capacity.
+
     reverse_delay is propagation in seconds, or a function of the upstream
     transmitter returning seconds. Control frames serialize at its line rate.
-    Enable host_links to include host transmitters.
+    Enable host_links to include host transmitters. By default
+    reverse_delay is 0 and only switches are paused.
     """
 
     def __init__(
@@ -35,6 +60,7 @@ class PFC:
         priority: Callable[[Packet], Hashable] | None = None,
         host_links: bool = False,
     ) -> None:
+        # Store one (xoff, xon, capacity) row, or one row per priority.
         if isinstance(xoff, int) and isinstance(xon, int) and isinstance(buffer_capacity, int):
             self.thresholds = [(xoff, xon, buffer_capacity)]
             self.by_priority = False
@@ -43,6 +69,8 @@ class PFC:
             self.by_priority = True
         else:
             raise ValueError("Give three integer thresholds or three lists.")
+
+        # Check the order of the thresholds, skipping disabled priorities.
         for high, low, limit in self.thresholds:
             if self.by_priority and high == 0:
                 continue
@@ -53,11 +81,20 @@ class PFC:
         self.host_links = host_links
 
     def monitor(self, upstream: Any, priority: Hashable) -> PFCMonitor | None:
-        """Start a separate counter for a link that can be paused."""
+        """Start a separate counter for a link that can be paused.
+
+        `upstream` is the host or scheduler that sends on the incoming link.
+        Returns None if this traffic is not to be paused.
+        """
+
+        # Imported here, since the host module imports this one.
         from ns.host.host import Host
 
+        # A packet put in directly has no sender that could be paused.
         if upstream is None or (not self.host_links and isinstance(upstream, Host)):
             return None
+
+        # Find the thresholds of this priority.
         if self.by_priority:
             if not isinstance(priority, int) or not (0 <= priority < len(self.thresholds)):
                 raise ValueError(f"No PFC thresholds for priority {priority!r}.")
@@ -66,12 +103,15 @@ class PFC:
                 return None
         else:
             high, low, capacity = self.thresholds[0]
+
+        # How long a control frame takes to reach the sender.
         delay = self.reverse_delay
         if not isinstance(delay, (float, int)):
             delay = delay(upstream)
         propagation = to_ns(delay)
         if propagation < 0:
             raise ValueError("reverse_delay must be nonnegative.")
+
         # A PAUSE or RESUME is 64 bytes, serialized at the link's bit rate.
         latency = serialization_ns(64, upstream.rate) + propagation
         return PFCMonitor(upstream, priority, high, low, capacity, latency)
@@ -79,7 +119,12 @@ class PFC:
 
 @dataclass
 class PFCMonitor:
-    """One upstream link and priority feeding one egress queue."""
+    """One upstream link and priority feeding one egress queue.
+
+    `xoff`, `xon`, `capacity` and `waiting` are in bytes. `latency` is the
+    nanoseconds from the decision until the sender acts on it. `paused` records
+    the last frame sent: True after PAUSE.
+    """
 
     upstream: Any
     priority: Hashable
@@ -93,6 +138,9 @@ class PFCMonitor:
     def change(self, amount: int, now: int, origin: Origin) -> None:
         """Add on admission, subtract at service and signal only transitions."""
         self.waiting += amount
+
+        # Act only when a threshold is crossed for the first time since the
+        # opposite frame.
         if not self.paused and self.waiting >= self.xoff:
             self.paused = True
             receive = self.upstream.pause
@@ -101,6 +149,7 @@ class PFCMonitor:
             receive = self.upstream.resume
         else:
             return
+
         # As in Days, the control descriptor and event share one origin number.
         call_at(
             self.upstream.env,

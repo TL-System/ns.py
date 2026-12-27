@@ -1,4 +1,30 @@
-"""RoCE with one pacing tick and one retransmission timer per sender."""
+"""RoCE with one pacing tick and one retransmission timer per sender.
+
+RoCE is RDMA (remote direct memory access) over Converged Ethernet: a network
+card sends a stream of bytes to another one and repeats what gets lost. A
+"frame" here is one data packet, with at most one MTU (maximum transmission
+unit) of payload.
+
+A sender numbers the bytes, not the packets. A PSN (packet sequence number) is
+the offset of a frame's first byte in the flow. With Go-back-N, three offsets
+describe how far a transfer has come:
+
+    0 .......... snd_una .......... next_psn .......... bytes_emitted .......... size
+      acknowledged   |  sent, waiting    |  sent, but to be    |  never sent
+                     |  for an ACK       |  sent again         |
+
+`next_psn` equals `bytes_emitted` until a loss makes the sender go back. In
+`SelectiveRoCE`, `next_psn` is the next frame to repair, if there is one.
+
+The sender does not queue frames. It "waits at the card" when it may send, and
+the host's card (`ns/host/host.py`) calls `next_frame` when its turn comes.
+Between frames it "paces": it spaces their starts in time so that they average
+its rate. A "tick" is the single event that ends such a pause.
+
+`RoCEPacketGenerator` recovers from a loss with Go-back-N: it goes back to the
+first unacknowledged byte and sends everything from there again. `SelectiveRoCE`
+repeats only the frames that the receiver has not reported.
+"""
 
 from collections import deque
 from collections.abc import Callable, Hashable
@@ -8,6 +34,7 @@ import simpy
 
 from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
+from ns.flow.hpcc import HPCC
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import RoCESink, SelectiveAck, SelectiveRoCESink
@@ -15,20 +42,95 @@ from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
 
+def _switch_count(host: Host, flow: Flow, cc: HPCC) -> int | None:
+    """Count the switches on the path, each of which adds a stamp to a frame.
+
+    None means that the path is unknown. That is fine while stamps add no bytes.
+    """
+    count = host.switch_hops.get(flow.fid)
+    if count is None and flow.path is not None:
+        count = len(flow.path) - 2  # Without the two hosts.
+
+    if count is None and cc.int_bytes_per_hop:
+        raise ValueError(
+            "Use Network(..., telemetry=True) and call net.route first, "
+            "or set flow.path to size HPCC frames."
+        )
+    if count is not None and count < 1:
+        raise ValueError("HPCC needs at least one switch on its path.")
+    return count
+
+
 class RoCEPacketGenerator:
     """Send one finite RoCE flow through a shared host card.
 
     This models reliable connections from the InfiniBand Architecture
-    Specification, Vol. 1 and Annex A17. As in Days' scalar/qp.rs, PSNs
-    count bytes instead of packets. Each offset determines the frame size,
-    so recovery needs just three offsets and no record of sent packets.
-    The fixed rate defaults to the card's bits/s. Pass a fresh DCQCN as
-    ``cc`` to pace from ECN echoes on ACKs and NACKs. A zero byte window
-    is unlimited. With ``variable_window``, the window scales with the
-    controller's rate. Set rto to zero seconds for NACK-only recovery.
+    Specification, Vol. 1 and Annex A17.
+
+    **Sequence numbers.** As in Days' scalar/qp.rs, PSNs count bytes instead of
+    packets. The offset of a frame also determines its size, so recovery needs
+    just three offsets and no record of sent packets.
+
+    **Loss.** A NACK (the receiver reports a gap) or the retransmission timeout
+    sends the sender back to the first unacknowledged byte. Set rto to zero
+    seconds for NACK-only recovery. An old NACK, for bytes that are since
+    acknowledged, cannot rewind the sender. An ACK can advance a rewound
+    cursor (`next_psn`), when an older copy of the data did arrive. Days also
+    supports a fixed timeout and ACKs for duplicate frames.
+
+    **Window.** The window limits the bytes that are sent but not acknowledged.
+    A new frame may start while fewer than `window` bytes are in flight. A zero
+    byte window is unlimited.
+
+    **Rate.** The sender paces its frames at a rate. The fixed rate defaults to
+    the card's bits/s. A congestion controller, passed as ``cc``, can change it:
+
+    * DCQCN. Pass a fresh DCQCN as ``cc`` to pace from ECN echoes (congestion
+      marks) on ACKs and NACKs. With ``variable_window``, the window scales
+      with the controller's rate.
+    * HPCC. A fresh HPCC instead sets both window and rate from switch
+      telemetry, stamps that the switches write into each frame (INT). The
+      stamps take room, so reserve INT bytes before sending by calling
+      net.route or setting flow.path.
+
+    The completing ACK freezes the rate and window.
+
+    **Timing rules.** Unlike the simulator of Li et al. (SIGCOMM 2019), Days
+    paces a full MTU plus INT, even before a short last frame. A tick that is
+    set stays put when the rate changes, and with HPCC it is at most one base
+    RTT (round-trip time) ahead. A turn already waiting at the card survives a
+    rate cut if the window stays open.
 
     Pass the destination sink to check the pair and register both ends,
     or wire the receiver yourself. Yield ``action`` for the final ACK.
+
+    Parameters
+    ----------
+    env: simpy.Environment
+        the simulation environment.
+    flow: Flow
+        `size` in bytes (a positive integer), `start_time` in seconds, and the
+        `fid`, `src` and `dst` of the frames. No `finish_time`.
+    host: Host
+        the sending machine.
+    mtu: int
+        largest payload of a frame in bytes.
+    rto: float
+        retransmission timeout in seconds, or 0 for none.
+    rate: float or None
+        pacing rate in bits/s, a whole number. Defaults to None, the host's
+        rate. Must stay None with `cc`, which brings its own rate.
+    window: int
+        most bytes in flight. Defaults to 0, no limit.
+    priority: hashable or None
+        the PFC priority of the data. Defaults to None, the flow ID. Give it
+        exactly when the host's PFC has its own priority function.
+    sink: RoCESink or None
+        the receiver, registered for this flow if given. Defaults to None.
+    cc: DCQCN, HPCC or None
+        a congestion controller, one per flow. Defaults to None.
+    variable_window: bool
+        scale `window` with the DCQCN rate. Defaults to False.
     """
 
     def __init__(
@@ -43,9 +145,10 @@ class RoCEPacketGenerator:
         window: int = 0,
         priority: Hashable | None = None,
         sink: RoCESink | None = None,
-        cc: DCQCN | None = None,
+        cc: DCQCN | HPCC | None = None,
         variable_window: bool = False,
     ) -> None:
+        # Check the flow and the frame size.
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("RoCE needs a positive integer flow size in bytes.")
         if flow.start_time is not None and flow.start_time < 0:
@@ -54,10 +157,30 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE takes a byte size and has no finish_time.")
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
-        if cc is not None:
+
+        # The controller, also under the name of its kind, and the bytes that
+        # HPCC's stamps add to each frame.
+        self._hpcc = None
+        self._dcqcn = None
+        self._int_bytes = 0
+
+        # The controller decides where the initial rate and window come from.
+        if isinstance(cc, HPCC):
+            if rate is not None or window or variable_window:
+                raise ValueError("HPCC sets its own rate and window.")
+            self._hpcc = cc
+            self._hops = _switch_count(host, flow, cc)
+            self._int_bytes = (self._hops or 0) * cc.int_bytes_per_hop
+
+            # HPCC starts with a full window, and the rate that goes with it.
+            rate, window = cc.pacing_rate, cc.cwnd
+        elif cc is not None:
             if rate is not None:
                 raise ValueError("Set the initial rate on the DCQCN controller.")
+            self._dcqcn = cc
             rate = cc.rate
+
+        # Check the rate, timeout, window and priority.
         bps = host.rate if rate is None else rate
         if not bps.is_integer() or bps <= 0:
             name = "The host rate" if rate is None else "rate"
@@ -72,10 +195,20 @@ class RoCEPacketGenerator:
             raise ValueError("Pass priority= exactly when host.pfc.priority is set.")
 
         self.env, self.flow, self.host = env, flow, host
+
+        # Sizes in bytes and the current rate in bits/s. A full frame on the
+        # wire is the MTU plus any telemetry.
         self.size, self.mtu, self.rate = flow.size, mtu, int(bps)
+        self._wire_mtu = mtu + self._int_bytes
+
+        # The controller, the timeout in ns and the window in bytes.
         self.congestion_control = cc
         self.rto_ns = to_ns(rto)
         self.window, self.variable_window = window, variable_window
+
+        # A sink, if given, must fit this sender. With a timeout it has to
+        # answer duplicates, or a lost final ACK would be retried forever.
+        # Without one, the window must not close before the next ACK is due.
         if sink is not None:
             if isinstance(sink, SelectiveRoCESink):
                 raise ValueError("Go-back-N cannot use a SelectiveRoCESink.")
@@ -86,45 +219,86 @@ class RoCEPacketGenerator:
             if not rto and window:
                 self._check_window(sink.ack_every_packets)
 
+        # The class that PFC pauses, the event of completion, and a hook that is
+        # called with each frame as it is built.
         self.priority = flow.fid if priority is None else priority
         self.action = env.event()
         self.on_frame: Callable[[Packet], None] | None = None
+
+        # The three offsets in bytes, see the module docstring.
         self.snd_una = 0  # First unacknowledged byte.
         self.next_psn = 0  # Next byte to send, possibly a retry.
         self.bytes_emitted = 0  # First byte never sent.
+
+        # Counters for the user: frames sent again, and timeouts.
         self.retransmissions = self.timeouts = 0
+
+        # The retransmission timer, made at the first frame.
         self.timer: Timer | None = None
+
+        # Whether the sender waits at the card for a turn now.
         self.waiting = False
+
+        # The start of the latest frame in ns, from which pacing counts. Before
+        # the first frame it is the time at which the flow starts.
         start = max(to_ns(env.now), to_ns(flow.start_time or 0))
         self._last_frame_ns = start
+
+        # Take a place in the card's round and register both endpoints.
         self.place = host.tx.register(self)
+        if self._hpcc is not None:
+            self._hpcc.bind(mtu, self.size)
         host.senders[flow.fid] = self
         if sink is not None:
             sink.host.receivers[flow.fid] = sink
+
         host.next_packet_id()  # Days reserves one ID for the pacing timer token.
+
+        # The pending tick, if any. The first one starts the flow.
         self._pacer = call_at(env, start, self._tick, start, TIMER, host.origin.draw())
 
     @property
     def frame_bytes(self) -> int:
-        """The card can check credit before asking for a frame."""
-        return min(self.mtu, self.size - self.next_psn)
+        """The card can check credit before asking for a frame.
+
+        This is the wire size in bytes of the frame at `next_psn`, telemetry
+        included, or 0 if there is none.
+        """
+        remaining = self.size - self.next_psn
+        if remaining >= self.mtu:
+            return self._wire_mtu
+        return remaining + self._int_bytes if remaining else 0
 
     def _window_at(self, rate: int) -> int:
+        """Return the window in bytes at `rate` bits/s. Zero means no limit."""
+
+        # A variable window is the given one times rate / line rate, rounded
+        # down, and at least one byte.
         if not self.variable_window:
             return self.window
         assert self.congestion_control is not None
         return max(1, self.window * rate // self.congestion_control.max_rate)
 
     def _check_window(self, cadence: int) -> None:
-        """Without a timeout, each group must fit even after a rate cut."""
+        """Without a timeout, each group must fit even after a rate cut.
+
+        The receiver ACKs one group of `cadence` frames at a time. If the window
+        closes before the last frame of a group is sent, no ACK comes, no timer
+        rescues the sender, and the flow hangs.
+        """
+
         # Only the first byte of the frame earning the ACK has to fit.
         packets = (self.size + self.mtu - 1) // self.mtu
-        if self._window_at(self.rate) <= (min(packets, cadence) - 1) * self.mtu:
+        window = self._hpcc.min_window if self._hpcc else self._window_at(self.rate)
+        if window <= (min(packets, cadence) - 1) * self.mtu:
             raise ValueError("The window must reach an ACK when rto is zero.")
+
+        # The first group goes out before any reply can cut the rate. Later
+        # groups must also fit the window at the lowest rate DCQCN can reach.
         if self.variable_window and packets > cadence:
-            assert self.congestion_control is not None
+            assert self._dcqcn is not None
             remaining = min(packets - cadence, cadence)
-            floor = self.congestion_control.rate_floor
+            floor = self._dcqcn.rate_floor
             if self._window_at(floor) <= (remaining - 1) * self.mtu:
                 raise ValueError("The window must reach an ACK at the rate floor.")
 
@@ -135,8 +309,20 @@ class RoCEPacketGenerator:
         end_ns: int | None = None,
         feedback: Packet | None = None,
     ) -> None:
-        """Apply DCQCN on demand, then wait at the card or keep one tick."""
-        cc = self.congestion_control
+        """Apply DCQCN on demand, then wait at the card or keep one tick.
+
+        This runs after everything that can change what the sender may do: its
+        tick, its frame, a reply, a timeout. `now` is in ns. `end_ns`, given
+        only for a frame just built, is when the card is free again. `feedback`
+        is the reply being handled, if any.
+
+        The outcome is one of three: the sender waits at the card for a turn, or
+        it has a tick for later, or it rests because it has nothing it may send.
+        """
+
+        # DCQCN changes its rate on timers but schedules no events. Bring it up
+        # to date just before the rate is read.
+        cc = self._dcqcn
         if cc is not None:
             # Replies precede tied timers. Ticks, timeouts and service follow them.
             if feedback is None:
@@ -149,30 +335,47 @@ class RoCEPacketGenerator:
                 cc.materialize(now)
             self.rate = cc.rate
 
+        # Rest if every byte is sent or the window is closed. Only a reply or a
+        # timeout can change that. The window test looks at the bytes in flight
+        # before the frame, so a frame may cross the window's edge.
         window = self._window_at(self.rate)
         if self.next_psn == self.size or (window and self.next_psn - self.snd_una >= window):
             waiting = False
+
+        # Otherwise keep what is already arranged: a tick that is set stays, and
+        # so does a place in the queue at the card.
         elif self._pacer is not None or (
             self.waiting and (end_ns is None or self.rate >= self.host.rate)
         ):
             # At line rate the next turn is due by the end of this full frame.
             return
         else:
+            # The next turn is due one frame time after the last start.
             turn = self._last_frame_ns
             if self.bytes_emitted:
                 # Pace in whole MTUs, converting bytes to bits at the current rate.
-                turn += serialization_ns(self.mtu, self.rate)
+                turn += serialization_ns(self._wire_mtu, self.rate)
+
+            # A turn due by the time the card can next decide needs no tick: wait
+            # at the card now. A later one gets a tick.
             waiting = turn <= (now if end_ns is None else end_ns)
             if not waiting:
+                if self._hpcc is not None:
+                    turn = min(turn, now + self._hpcc.base_rtt_ns)
                 key = self.host.origin.draw()
                 self._pacer = call_at(self.env, turn, self._tick, turn, TIMER, key)
 
+        # Tell the card only if the sender joins or leaves its round.
         if waiting != self.waiting:
             self.waiting = waiting
             self.host.tx.set_waiting(self)
 
     def _tick(self, now: int) -> None:
-        """Recheck the rate when the tick fires, after same-time arrivals."""
+        """Recheck the rate when the tick fires, after same-time arrivals.
+
+        The tick was set for the rate of that moment. If the rate has dropped
+        since, `_decide` finds the turn still ahead and sets a new tick.
+        """
         self._pacer = None
         if self.snd_una == self.size:
             return
@@ -180,7 +383,12 @@ class RoCEPacketGenerator:
         self.host.tx.reconsider()
 
     def next_frame(self, end_ns: int) -> Packet:
-        """Build one frame now. The card is busy until end_ns."""
+        """Build one frame now. The card is busy until end_ns.
+
+        The card calls this when it gives the sender its turn.
+        """
+
+        # The frame starts at the cursor. Its packet ID is that offset.
         psn, size = self.next_psn, self.frame_bytes
         packet = Packet(
             self.env.now,
@@ -190,16 +398,32 @@ class RoCEPacketGenerator:
             dst=self.flow.dst,
             flow_id=self.flow.fid,
         )
-        packet.kind = "roce_data"
+
+        # An HPCC frame also has room for one stamp per switch.
+        if self._hpcc is not None:
+            packet.kind = "hpcc_data"
+            packet.int_bytes = self._int_bytes
+            size -= self._int_bytes  # PSNs and windows count only payload bytes.
+        else:
+            packet.kind = "roce_data"
+
+        # A new ID for every attempt, and the time that the reply will echo.
+        # `ect` lets switches mark the frame instead of only dropping.
         packet.uid = self.host.next_packet_id()
         packet.sent_time = self.env.now
         packet.ect = True
+
+        # Advance the offsets. A frame below `bytes_emitted` is a repeat.
         first_outstanding = self.snd_una == self.bytes_emitted
         if psn < self.bytes_emitted:
             self.retransmissions += 1
             self.next_psn = self._next_psn(size)
         else:
             self.next_psn = self.bytes_emitted = psn + size
+
+        # Pace from this start, then start the timer if nothing was in flight.
+        # The tick is created before the timer: their event keys, which order
+        # tied events, follow Days.
         self._last_frame_ns = to_ns(self.env.now)
         self._decide(self._last_frame_ns, end_ns=end_ns)
         if first_outstanding:
@@ -213,11 +437,19 @@ class RoCEPacketGenerator:
         return self.next_psn + retry_bytes
 
     def _restart(self) -> None:
-        """Time the oldest outstanding byte, even while a replay waits."""
+        """Time the oldest outstanding byte, even while a replay waits.
+
+        Start or restart the timeout if bytes are unacknowledged, and stop it
+        if none are.
+        """
         if not self.rto_ns:
             return
         if self.snd_una == self.bytes_emitted:
-            if self.timer is not None:
+            # Nothing is in flight. The next frame can reuse the queued wakeup,
+            # but after the last ACK it would only prolong the run.
+            if self.timer is not None and self.snd_una == self.size:
+                self.timer.cancel()
+            elif self.timer is not None:
                 self.timer.stop()
         elif self.timer is None:
             self.timer = Timer(
@@ -231,14 +463,23 @@ class RoCEPacketGenerator:
             self.timer.restart(seconds(self.rto_ns))
 
     def _timeout(self, _: int) -> None:
+        """Go back to the first unacknowledged byte and send from there again."""
         self.timeouts += 1
         self.next_psn = self.snd_una
+
+        # Rejoin the card if possible, and time the replay even if it must wait.
         self._decide(to_ns(self.env.now))
         self._restart()
         self.host.tx.reconsider()
 
     def put(self, packet: Packet) -> None:
-        """Advance cumulatively. A NACK at the frontier also requests replay."""
+        """Advance cumulatively. A NACK at the frontier also requests replay.
+
+        The host calls this when an ACK or NACK of this flow arrives. Its `ack`
+        says that all bytes before that offset have arrived.
+        """
+
+        # Check the reply. After completion, late replies change nothing.
         if packet.kind == "roce_selective_ack":
             raise ValueError("Go-back-N cannot use selective RoCE feedback.")
         ack = packet.ack
@@ -246,13 +487,40 @@ class RoCEPacketGenerator:
             raise ValueError("RoCE feedback must acknowledge sent bytes.")
         if self.snd_una == self.size:
             return
-        nack = packet.kind == "roce_nack"
+
+        # HPCC needs one stamp from every switch on the path.
+        cc = self._hpcc
+        if cc is not None:
+            stamps = len(packet.hops)
+            if not stamps or (self._hops is not None and stamps != self._hops):
+                raise ValueError(
+                    f"HPCC got {stamps} telemetry stamps for {self._hops or 'unknown'} switches. "
+                    "Each switch output needs telemetry=True on exactly one stage."
+                )
+
+        # A reply is current if it acknowledges new bytes, or if it is a NACK
+        # for the first unacknowledged one. Anything else is stale.
+        nack = packet.kind in ("roce_nack", "hpcc_nack")
         current = ack > self.snd_una or (nack and ack == self.snd_una)
         if current:
             self.snd_una = ack
+
+            # A NACK rewinds the cursor to the gap. An ACK only moves it forward.
             # An older copy may carry the ACK past a rewound cursor.
             self.next_psn = ack if nack else max(ack, self.next_psn)
+
         # Even a stale reply can echo congestion. It cannot restart the RTO.
+        if cc is not None:
+            cc.on_ack(ack, self.next_psn, packet.hops, nack=nack)
+            self.rate, self.window = cc.pacing_rate, cc.cwnd
+
+            # A finished flow needs no tick, which may be a base RTT ahead.
+            if ack == self.size and self._pacer is not None:
+                self._pacer.cancel()
+                self._pacer = None
+
+        # DCQCN reads the echo here. The window may have opened, so decide again,
+        # restart the timeout on progress, and let the card look.
         self._decide(to_ns(self.env.now), feedback=packet)
         if current:
             self._restart()
@@ -267,9 +535,27 @@ class SelectiveRoCE(RoCEPacketGenerator):
     Like Days' executor/src/roce_selective.rs, adapt Ultra Ethernet 1.0.2
     §§3.5.11–12 to RoCE with one fixed timeout per flow and no packet trimming.
 
+    Each reply says which frames arrived beyond the first gap. When the timeout
+    expires, the sender queues the sent frames that no reply has reported as
+    "repairs", and sends them before any new data. Repairs are not held back by a
+    window.
+
     Take the MTU and reorder window from the sink. Set a positive ``rto`` in
     seconds for the oldest missing frame. Yield ``action`` for True on the
     final ACK or False when ``retry_limit`` retries fail to close the gap.
+
+    Parameters
+    ----------
+    sink: SelectiveRoCESink
+        a fresh receiver on another host. It is registered for this flow.
+    retry_limit: int
+        timeouts in a row, without progress, that are answered with repairs.
+        Defaults to 3. The next one gives up.
+    cc: DCQCN or None
+        a congestion controller. Defaults to None. HPCC is not supported.
+
+    The other parameters are those of `RoCEPacketGenerator`, but `rto` must be
+    positive.
     """
 
     def __init__(
@@ -287,8 +573,12 @@ class SelectiveRoCE(RoCEPacketGenerator):
         cc: DCQCN | None = None,
         variable_window: bool = False,
     ) -> None:
+        # Both ends must fit each other, and be unused. The checks come before
+        # the base class takes a place at the card.
         if not isinstance(sink, SelectiveRoCESink):
             raise ValueError("Selective RoCE needs a SelectiveRoCESink.")
+        if isinstance(cc, HPCC):
+            raise ValueError("HPCC requires Go-back-N recovery.")
         if sink.size != flow.size:
             raise ValueError("Both ends must agree on the flow size.")
         if host is sink.host or host.env is not env or sink.host.env is not env:
@@ -317,11 +607,17 @@ class SelectiveRoCE(RoCEPacketGenerator):
             cc=cc,
             variable_window=variable_window,
         )
+
+        # Register the receiver, and limit new data to its reorder window.
         sink.host.receivers[flow.fid] = sink
         sink._bound = True
         self.reorder_packets = sink.reorder_packets
+
+        # Timeouts since the last progress, and whether the sender gave up.
         self.retry_limit, self.retry_count = retry_limit, 0
         self.exhausted = False
+
+        # What the receiver reported, and what is queued to be sent again.
         self._acked: set[int] = set()  # Received beyond the first gap.
         self._repairs: deque[int] = deque()  # In increasing PSN order.
 
@@ -329,11 +625,18 @@ class SelectiveRoCE(RoCEPacketGenerator):
         """Repairs bypass both windows. New frames must fit both."""
         if self._repairs:
             return 0
+
+        # The tighter of the reorder window and the byte window, if there is one.
         limit = self.reorder_packets * self.mtu
         return min(limit, super()._window_at(rate) or limit)
 
     def _next_psn(self, retry_bytes: int = 0) -> int:
-        """Remove the sent repair and skip any acknowledged while waiting."""
+        """Remove the sent repair and skip any acknowledged while waiting.
+
+        Return the next cursor: the first repair still needed, or else the first
+        byte never sent. A nonzero `retry_bytes` says that a repair was just
+        sent.
+        """
         if retry_bytes:
             self._repairs.popleft()
         while self._repairs:
@@ -344,29 +647,49 @@ class SelectiveRoCE(RoCEPacketGenerator):
         return self.bytes_emitted
 
     def _acknowledge(self, reply: SelectiveAck, ack: int) -> bool:
-        """Even old reports add evidence. A missing bit never withdraws it."""
+        """Even old reports add evidence. A missing bit never withdraws it.
+
+        `ack` is the reply's cumulative byte offset. Return whether `snd_una`
+        advanced.
+        """
+
+        # The reply's packet_id names the frame whose arrival caused it.
         trigger = reply.packet_id
         if not 0 <= trigger < self.bytes_emitted or trigger % self.mtu:
             raise ValueError("Selective ACK must name a sent frame.")
+
+        # Note every frame that the reply shows to have arrived.
         old = self.snd_una
         for psn in (trigger, *reply.sack):
             if old <= psn < self.bytes_emitted:
                 self._acked.add(psn)
+
+        # Move the frontier one frame at a time over what is acknowledged, either
+        # cumulatively or individually. The last frame may be short.
         while self.snd_una < ack or self.snd_una in self._acked:
             self._acked.discard(self.snd_una)
             self.snd_una = min(self.size, self.snd_una + self.mtu)
+
+        # Progress starts the count of retries afresh.
         if self.snd_una > old:
             self.retry_count = 0
         return self.snd_una > old
 
     def _settle(self, restart: bool, feedback: Packet | None = None) -> None:
+        """Finish a reply or a timeout: end the flow or go on, then set the timer."""
+
+        # The cursor moves to the first repair, or to the new data.
         now = to_ns(self.env.now)
         self.next_psn = self._next_psn()
         if self.exhausted or self.snd_una == self.size:
-            cc = self.congestion_control
+            # The end. Freeze DCQCN's rate: a final ACK comes before timers due
+            # at this instant, giving up (on a timeout) after them.
+            cc = self._dcqcn
             if cc is not None:
                 cc.advance(now, inclusive=feedback is None)
                 self.rate = cc.rate
+
+            # Leave the card, drop the tick and report success or failure.
             if self.waiting:
                 self.waiting = False
                 self.host.tx.set_waiting(self)
@@ -376,6 +699,9 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self.action.succeed(not self.exhausted)
         else:
             self._decide(now, feedback=feedback)
+
+        # With nothing left to time, remove the timer. Otherwise restart it only
+        # if asked: after progress or a timeout.
         if self.exhausted or self.snd_una == self.bytes_emitted:
             assert self.timer is not None
             self.timer.cancel()
@@ -391,14 +717,20 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self._repairs.clear()
         else:
             self.retry_count += 1
+
+            # Every frame that was sent and not reported is a repair.
             sent = range(self.snd_una, self.bytes_emitted, self.mtu)
             self._repairs = deque(psn for psn in sent if psn not in self._acked)
         self._settle(restart=True)
 
     def put(self, packet: Packet) -> None:
         """Restart the timeout only for cumulative progress."""
+
+        # Late replies, after success or giving up, are ignored.
         if self.action.triggered:
             return
+
+        # The cumulative offset must be a frame boundary within the sent bytes.
         ack = packet.ack
         if (
             ack is None
@@ -408,4 +740,6 @@ class SelectiveRoCE(RoCEPacketGenerator):
             raise ValueError("Selective feedback must refer to sent whole frames.")
         if not isinstance(packet, SelectiveAck):
             raise ValueError("Expected a selective RoCE ACK.")
+
+        # A report without progress leaves the running timeout alone.
         self._settle(self._acknowledge(packet, ack), packet)

@@ -1,4 +1,19 @@
-"""Wire ordinary ns.py hosts, switches and links from a NetworkX graph."""
+"""Wire ordinary ns.py hosts, switches and links from a NetworkX graph.
+
+A NetworkX graph only says who is connected to whom. `Network` turns it into
+running objects: a `Host` or a packet switch for every node, and for both
+directions of every edge a sending port and the link behind it. A script then
+tells the network which way each flow goes (`route`), attaches its traffic
+sources and sinks to the hosts, and runs the SimPy environment.
+
+A flow is a stream of packets with the same `flow_id`. A packet travels as
+follows, where each arrow is `out.put(packet)`:
+
+    hosts[a].tx --> link --> a switch: demux --> output port --> link --> hosts[b]
+
+The demux (demultiplexer) of a switch looks the flow up in the switch's
+forwarding table and picks the output port.
+"""
 
 from collections.abc import Hashable, Sequence
 from itertools import pairwise
@@ -19,10 +34,15 @@ from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.utils.schedule import Origin, to_ns
 
+# One direction of an edge, as (sending node, receiving node).
 type Link = tuple[Hashable, Hashable]
 
 
 def _label(node: Hashable) -> tuple[bool, int | str]:
+    """Sort key for node names: integers by value, then all others as text.
+
+    Python cannot compare 3 with "s", and one graph may hold both kinds.
+    """
     return (False, node) if isinstance(node, int) else (True, str(node))
 
 
@@ -30,6 +50,8 @@ class _NoRoute:
     """The default output of each switch: a lost flow is a mistake in the script."""
 
     def put(self, packet: Packet) -> None:
+        # A demux would otherwise drop the packet and only count it, and the
+        # script would end with an empty sink and no hint why.
         raise ValueError(
             f"No route for flow {packet.flow_id!r}. Call net.route(flow_id, path), "
             "and give TCP and RoCE endpoints host=net.hosts[node]."
@@ -37,24 +59,50 @@ class _NoRoute:
 
 
 class _Wires(dict[Link, Wire]):
-    """Split a plain FIFO link into port and Wire when a script asks for the wire."""
+    """Split a plain FIFO link into port and Wire when a script asks for the wire.
+
+    A plain FIFO `Port` can add the propagation delay of its link by itself, so
+    that one event per packet covers both sending and propagation. Such a link is
+    "folded": it has no `Wire` object. Looking it up as `wires[u, v]` creates the
+    wire on demand and moves the delay from the port into it.
+
+    Only the lookup with square brackets does that. `in`, `get`, `len` and
+    iteration see just the wires that already exist.
+    """
 
     def __init__(self) -> None:
+        # The folded links: their sending port and the node at the far end.
         self.folded: dict[Link, tuple[Port, Any]] = {}
 
     def add(self, link: Link, tx: Any, delay: float, node: Any) -> Wire:
+        """Create the wire of `link` behind the sender `tx`, ending at `node`."""
+
+        # The wire shares the sender's origin, so its arrivals are ordered among
+        # other events of the same nanosecond by the number of this link.
         origin = tx.origin
         wire = Wire(tx.env, lambda: delay, wire_id=origin.number, origin=origin)
+
         wire.out = node
         self[link] = wire
         return wire
 
     def __missing__(self, link: Link) -> Wire:
+        """Unfold a link. Python calls this when `self[link]` finds no wire."""
+
+        # An unknown link raises KeyError here, as in any dictionary.
         port, node = self.folded[link]
+
+        # Packets already admitted have their arrival scheduled with the delay
+        # included, so it is too late to move the delay into a wire.
         if port.packets_received:
             raise ValueError(f"Get net.wires[{link}] before the first packet.")
+
+        # The delay moves to the wire, so that it is not counted twice.
         wire = self.add(link, port, port.delay, node)
         port.delay = 0
+
+        # Put the wire between port and node. If the script has already placed
+        # its own stage behind the port, it connects that stage to the wire.
         if port.out is node:  # Otherwise a later stage already follows the port.
             port.out = wire
         return wire
@@ -63,17 +111,165 @@ class _Wires(dict[Link, Wire]):
 class Network:
     """Connect each edge in both directions. Nodes have type host or switch.
 
-    Edge rate (bits/s) and delay (seconds) override the defaults. buffer_size
-    counts resident packets per switch output. waiting_limit counts waiting
-    packets, unless ECN supplies a byte limit. For a fair switch give server,
-    weights and optionally flow_classes as in FairPacketSwitch.
+    The graph
+    ---------
+    It must be a simple undirected `networkx.Graph`: one edge at most between
+    two nodes, and no edge from a node to itself. Node names are any hashable
+    values, such as 7 or "server". Every node needs the attribute `type`, which
+    is "host" or "switch", and every host needs exactly one edge. An edge may
+    carry `rate` (bits/s) and `delay` (seconds), which override the defaults of
+    this class in both directions. The builders in `ns.topos` make such graphs;
+    their `layer` node attribute also affects the port numbering below.
 
-    Send via hosts[src].tx and register receivers on hosts[dst]. Give TCP and
-    RoCE endpoints host=hosts[node]. Each ports[u, v] is the transmitting host
-    or switch port of a link. A plain FIFO port includes the link's delay, which
-    saves an event per packet. Get wires[u, v] before the first packet to have a
-    separate Wire on any link, for a tap or another stage. PAUSE frames and
-    credits take the reverse_delay of pfc or credit, so set it to the link delay.
+    What is made
+    ------------
+    - For each host node a `Host`, in `hosts[node]`. It is a network card that
+      all flows of the host share. Its transmit queue has no limit.
+    - For each switch node a packet switch, in `switches[node]`, with one output
+      per neighbor. It is a `SimplePacketSwitch` if `server` is "FIFO", and a
+      `FairPacketSwitch` otherwise.
+    - For each direction of an edge a sender, in `ports[u, v]`, which puts the
+      packets of `u` onto the link to `v`. From a host this is the `Host`
+      itself. From a switch it is a `Port` (a plain FIFO) or a scheduler such as
+      a `DRRServer`. A FIFO switch with `ecn`, `pfc`, `credit` or `telemetry`
+      uses a `FIFOServer`, which is a scheduler too.
+    - For each direction also the link itself, a `Wire`, in `wires[u, v]`. A
+      plain FIFO port includes the link's delay instead, which saves an event
+      per packet. Such a wire is made only when a script asks for it.
+
+    Port numbers and ties
+    ---------------------
+    The outputs of switch `u` are numbered from 0, and `port_numbers[u, v]` is
+    the one toward `v`: an index into `switches[u].ports` and `.egress_ports`.
+    Host neighbors come first, then switch neighbors, each group in the order of
+    the nodes described next.
+
+    Every sender also has a number of its own, `ports[u, v].origin.number`,
+    unique in the network. Hosts come first, then the switch outputs, switch by
+    switch. When several events fall into the same nanosecond, the lower number
+    goes first. So the numbers decide, for example, which of two packets that
+    arrive together gets the last place in a full queue. The numbers follow from
+    the node names, layers and edges, not from the order in which the script
+    added them. The rule is that of Days, a simulator written in Rust:
+
+    - Switches: those with `layer` "aggregation" come after the others, and
+      "core" switches last. Within a layer they go by name (integers by value,
+      then other names as text).
+    - Hosts: by their slot on their switch, then by name. The slot counts the
+      hosts of one switch in name order, starting at 0, so all first hosts come
+      before all second hosts. Only switches with `layer` "edge" or "router"
+      give slots, as in a fat tree or a Dragonfly. Elsewhere hosts simply go by
+      name.
+
+    Traffic
+    -------
+    Call `route(flow_id, path)` for every flow. Send via `hosts[src].tx` (make it
+    the `out` of a source) and register receivers on the destination, as
+    `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints
+    `host=hosts[node]`.
+
+    Measuring
+    ---------
+    - `switches[u].egress_ports[port_numbers[u, v]]` is the buffer of the output
+      toward `v`, for every kind of switch: `packet_count` and `byte_size` say
+      what it holds, `packets_received` and `packets_dropped` what came in and
+      what was lost.
+    - `ports[u, v]` is the sender itself. A scheduler there also tells how many
+      packets are still waiting, with `total_packets()`. Change `rate`, or a
+      scheduler's `flow_classes`, to change just that one.
+    - `switches[u].demux.packets_received` counts what reached the switch.
+    - A sink's `perhop_times` records when a packet arrived at each switch
+      output, under the name "{node}_{port number}".
+
+    To put a tap or another stage between a sender and its link, get the `Wire`
+    and connect `ports[u, v].out = tap` and `tap.out = wires[u, v]`. Get the
+    wire of a plain FIFO port before the first packet.
+
+    Options
+    -------
+    Each switch option applies to every switch output of the network.
+
+    Parameters
+    ----------
+    env: simpy.Environment
+        the simulation environment.
+    graph: networkx.Graph
+        the topology, as described above.
+    rate: float
+        rate of every link in bits/s, unless its edge has `rate`. It must be
+        positive and finite.
+    delay: float
+        propagation delay of every link in seconds, unless its edge has `delay`.
+        Defaults to 0.
+    buffer_size: int or None
+        packets that may be resident in one switch output, including the one
+        being sent. Zero admits nothing. Defaults to None, which is unlimited.
+    server: str
+        how switches pick the next packet: "FIFO", "SP", "DRR", "WRR", "WFQ" or
+        "VirtualClock". Defaults to "FIFO".
+    weights: list, dict or None
+        one value per scheduling class, as in `FairPacketSwitch`: weights for
+        DRR, WRR and WFQ, priorities for SP, seconds per bit for VirtualClock.
+        A list is indexed by class number. Required unless `server` is "FIFO",
+        which ignores it. Defaults to None.
+    flow_classes: callable
+        returns the scheduling class of a packet. Defaults to its flow ID, so
+        `weights` then needs an entry for every flow. With `pfc`, a function of
+        your own also needs `PFC(priority=...)`. A plain FIFO port ignores it.
+    waiting_limit: int
+        limit in packets on those waiting in one switch output, not counting the
+        one being sent. Defaults to 0, which is unlimited. With `ecn` its byte
+        limit applies instead.
+    ecn: ECNRamp or None
+        marks data packets that find a long queue at a switch output (explicit
+        congestion notification). Defaults to None.
+    pfc: PFC or None
+        priority flow control: a switch output with a long queue tells the
+        sender before it to pause. Hosts are paused only with
+        `PFC(host_links=True)`. A PAUSE frame needs the time to send 64 bytes
+        plus the `reverse_delay` of this object to get back. The delay of the
+        link does not enter, so set `reverse_delay` to it, or to a function of
+        the sender if the links differ. Defaults to None.
+    credit: Credit or None
+        credit flow control on every link into a switch: the sender sends only
+        what the receiver has room for. Returned credits likewise take the
+        `reverse_delay` of this object, so set it to the link delay. Not
+        together with `pfc`. Defaults to None.
+    telemetry: bool
+        whether every switch output stamps HPCC data packets with its queue and
+        link state (HPCC is a congestion control that reads these stamps).
+        Defaults to False.
+
+    Example
+    -------
+    Host "a" sends three packets of 1000 bytes, 1 µs apart, to host "b". Each
+    takes 1 µs to send on the first link and 8 µs on the slower second one, so
+    they queue in the switch and each waits longer than the one before:
+
+        import networkx as nx
+        import simpy
+
+        from ns.packet.dist_generator import DistPacketGenerator
+        from ns.packet.sink import PacketSink
+        from ns.topos.network import Network
+
+        env = simpy.Environment()
+        graph = nx.Graph()
+        graph.add_nodes_from(["a", "b"], type="host")
+        graph.add_node("s", type="switch")
+        graph.add_edge("a", "s")
+        graph.add_edge("s", "b", rate=1e9)
+
+        net = Network(env, graph, rate=8e9, delay=1e-6)
+        net.route(0, ["a", "s", "b"])
+        sink = net.hosts["b"].receivers[0] = PacketSink(env)
+        source = DistPacketGenerator(env, "g", lambda: 1e-6, lambda: 1000, size=3000)
+        source.out = net.hosts["a"].tx
+        env.run()
+
+        queue = net.switches["s"].egress_ports[net.port_numbers["s", "b"]]
+        print([round(wait * 1e6) for wait in sink.waits[0]], queue.packets_received)
+        # [11, 18, 25] 3
     """
 
     def __init__(
@@ -91,15 +287,19 @@ class Network:
         ecn: ECNRamp | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        telemetry: bool = False,
     ) -> None:
+        # Refuse input that would otherwise fail later with a puzzling message.
         if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
             raise ValueError("Use a simple undirected graph without self-loops.")
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")
 
+        # Sort the nodes into the two kinds.
         hosts, switches = [], []
         for node, kind in graph.nodes(data="type"):
             if kind == "host":
+                # A host has one network card, so it needs no forwarding table.
                 if len(graph[node]) != 1:
                     raise ValueError(f"Host {node!r} needs exactly one link.")
                 hosts.append(node)
@@ -108,46 +308,88 @@ class Network:
             else:
                 raise ValueError(f"Node {node!r} needs type 'host' or 'switch'.")
 
+        # The order of the nodes fixes every number below, and thereby who goes
+        # first among events of the same nanosecond (see the class docstring).
         # Days numbers fat-tree and Dragonfly hosts by slot across switches.
         # Ports follow (switch, neighbor), with host neighbors first.
+
+        # First the switches: by tier, then by name. A layer that is not listed,
+        # or none at all, counts as the lowest tier.
         layer = nx.get_node_attributes(graph, "layer")
         tiers = {"edge": 0, "aggregation": 1, "core": 2}
         switches.sort(key=lambda s: (tiers.get(layer.get(s), 0), _label(s)))
+
+        # A host's slot is its place among the hosts of its edge switch (in a fat
+        # tree) or router (in a Dragonfly).
         slots = {}
         for s in switches:
             if layer.get(s) in ("edge", "router"):
                 rack = [v for v in graph[s] if graph.nodes[v]["type"] == "host"]
                 slots.update({h: i for i, h in enumerate(sorted(rack, key=_label))})
+
+        # Then the hosts: by slot, so that the first host of every switch comes
+        # before any second one, then by name.
         hosts.sort(key=lambda h: (slots.get(h, 0), _label(h)))
+
+        # One ranking of all nodes, hosts first.
         order = {node: i for i, node in enumerate(hosts + switches)}
 
+        # The graph itself, for its node attributes. NVLink reads `server` there.
         self.graph = graph
+
+        # The devices, by node name.
         self.hosts: dict[Hashable, Host] = {}
         self.switches: dict[Hashable, SimplePacketSwitch | FairPacketSwitch] = {}
+
+        # What sends in each direction of a link, by (sending node, receiving node).
         self.ports: dict[Link, Host | Port | Scheduler] = {}
+
+        # The index of a switch output within its switch. Hosts have no entry.
         self.port_numbers: dict[Link, int] = {}
+
+        # The link behind each sender, with the same key.
         self.wires = _Wires()
+
+        # Whether switches stamp packets, and the flows that have a route.
+        self.telemetry = telemetry
         self._routed: set[Hashable] = set()
 
+        # Every attempt to send a packet gets a unique ID. Each host takes every
+        # `process_count`-th number, starting at its own origin number, where
+        # the count is that of all senders: two for each edge.
         process_count = 2 * graph.number_of_edges()
+
+        # Create the hosts first. They are entered into `ports` in order, so host
+        # number i has origin number i.
         for u in hosts:
+            # The one neighbor of this host.
             (v,) = graph[u]
+
             host = Host(
                 env,
                 graph[u][v].get("rate", rate),
                 origin=Origin(order[u]),
                 process_count=process_count,
                 pfc=pfc,
+                # A host spends credits only if its link leads into a switch.
                 credit=credit if graph.nodes[v]["type"] == "switch" else None,
             )
+
+            # The host is also the sender of its link.
             self.hosts[u] = self.ports[u, v] = host
 
+        # Then the switches, each with one output per neighbor.
         for u in switches:
+            # Output i leads to neighbors[i]. Hosts come first, as they rank lower.
             neighbors = sorted(graph[u], key=order.__getitem__)
+
             # Only transmissions into a switch spend credits.
             pools = None
             if credit is not None:
                 pools = [None if v in self.hosts else credit for v in neighbors]
+
+            # A FIFO switch can use plain ports. The other disciplines need a
+            # scheduler at each output.
             if server == "FIFO":
                 switch = SimplePacketSwitch(
                     env,
@@ -159,6 +401,7 @@ class Network:
                     ecn=ecn,
                     pfc=pfc,
                     credit=pools,
+                    telemetry=telemetry,
                 )
             else:
                 switch = FairPacketSwitch(
@@ -173,24 +416,43 @@ class Network:
                     ecn=ecn,
                     pfc=pfc,
                     credit=pools,
+                    telemetry=telemetry,
                 )
+
+            # Complain about a packet whose flow has no route, rather than drop it.
             switch.demux.default = _NoRoute()
             self.switches[u] = switch
+
+            # Adjust each output to its link.
             for i, v in enumerate(neighbors):
                 port = switch.ports[i]
                 port.rate = graph[u][v].get("rate", rate)
+
+                # The next free number in the network. The buffer in front of a
+                # scheduler gets the same one (for a plain port they are one object).
                 port.origin = switch.egress_ports[i].origin = Origin(len(self.ports))
+
+                # An ECN ramp limits the queue in bytes, which replaces the limit
+                # in packets.
                 port.waiting_limit = waiting_limit if ecn is None else 0
+
                 self.ports[u, v] = port
                 self.port_numbers[u, v] = i
 
+        # Every node exists now, so each sender can be connected to the far end.
         for (u, v), tx in self.ports.items():
             latency = graph[u][v].get("delay", delay)
+
+            # Check the values that are actually used, from the edge or the default.
             if not isfinite(tx.rate) or tx.rate <= 0:
                 raise ValueError(f"Link {u!r} to {v!r} needs a positive finite rate.")
             if not isfinite(latency) or latency < 0:
                 raise ValueError(f"Link {u!r} to {v!r} needs a finite delay >= 0.")
+
             node = self.hosts[v] if v in self.hosts else self.switches[v]
+
+            # A plain FIFO port can carry a delay itself. A host, a scheduler, or
+            # a link whose delay rounds to zero nanoseconds gets a wire.
             if isinstance(tx, Port) and to_ns(latency):
                 tx.delay, tx.out = latency, node
                 self.wires.folded[u, v] = tx, node
@@ -198,7 +460,24 @@ class Network:
                 tx.out = self.wires.add((u, v), tx, latency, node)
 
     def route(self, flow_id: Hashable, path: Sequence[Hashable]) -> None:
-        """Install one host-to-host path and the reverse route for its replies."""
+        """Install one host-to-host path and the reverse route for its replies.
+
+        `path` lists node names from the sending host to the receiving host, such
+        as `["a", "s", "b"]`. `ns.topos.routing.shortest_path` returns one.
+
+        Each switch on the path gets two entries for `flow_id`: data goes to the
+        next node, and replies go to the previous one, so they retrace the path.
+        A reply is a packet with an acknowledgment number (TCP or RoCE ACKs and
+        NACKs) or a RoCE control packet, and carries the same flow ID as the
+        data. Hosts need no entry, as they have only one link.
+
+        This only fills forwarding tables. Attaching the source and the sink to
+        the two hosts is up to the script. A flow can be routed once. Call this
+        before creating an HPCC sender, which needs the number of switches.
+        """
+
+        # Check everything before changing any table, so that a refused call
+        # leaves no half-installed route behind.
         if flow_id in self._routed:
             raise ValueError(f"Flow {flow_id!r} is already routed.")
         for node in path:
@@ -212,9 +491,18 @@ class Network:
             if (u, v) not in self.ports:
                 raise ValueError(f"No link from {u!r} to {v!r}.")
 
+        # Visit every switch, that is, every node with a neighbor on both sides.
         for previous, u, v in zip(path, path[1:], path[2:]):
             demux = self.switches[u].demux
             fib = cast(dict[Hashable, int], demux.fib)
+
+            # The forwarding table for data, and the one for replies.
             fib[flow_id] = self.port_numbers[u, v]
             demux.feedback[flow_id] = self.port_numbers[u, previous]
+
+        # Each switch adds a stamp to an HPCC packet, which makes it longer on
+        # the wire. The sending host keeps the number of switches, so that an
+        # HPCC sender knows how long its frames become.
+        if self.telemetry:
+            self.hosts[path[0]].switch_hops[flow_id] = len(path) - 2
         self._routed.add(flow_id)

@@ -1,4 +1,35 @@
-"""A network card shared by the flows of one host."""
+"""A network card shared by the flows of one host.
+
+A host has one link, and the card puts one packet at a time onto it. Putting all its bits there
+takes time ("serialization"), and whatever else wants to leave has to wait. This module decides who
+goes next. Two kinds of traffic share the card.
+
+* Ready packets: TCP data and ACKs, packets of plain sources and of `DCQCNSource`, and replies of
+  RoCE receivers. Their owners build them and put them into the card's transmit queue,
+  `host.tx.put`.
+* RoCE senders (RoCE is RDMA, remote direct memory access, over Converged Ethernet). They queue no
+  packets. A sender that may send says that it is waiting, and builds one frame (its packet) only
+  when the card chooses it. The frame thus reflects the latest ACKs, and no backlog of frames can
+  form inside the host.
+
+Who goes first:
+
+1. RoCE control packets: ACKs, NACKs and CNPs (the replies that tell a sender what arrived, or to
+   slow down). They are small, and a late reply makes the sender react late.
+2. Everything else takes turns ("round robin"). Each RoCE sender has a permanent "place", a number
+   in the order in which the senders registered. A "turn" is the right to send one frame. The turn
+   goes to the next waiting place after the sender served last. The whole transmit queue counts
+   as one more sender, whose place is after all the others.
+
+The card decides when it is free, in the last phase of that nanosecond, after all packet arrivals
+and timers of the same instant (see `ns/utils/schedule.py`). The winner thus does not depend on
+which of those events happens to run first.
+
+Flow control can hold the card back, so that the switch at the other end of the link does not have
+to drop packets. With PFC (priority flow control) the switch pauses one priority, a class of
+traffic, and the card skips it. With credits, the card may send only as many bytes as the switch
+has reserved room for.
+"""
 
 from bisect import bisect_left
 from collections import Counter
@@ -44,6 +75,22 @@ class Host:
     A PFC receiver can pause the card by flow ID. For a custom priority,
     pass the same pfc option here and give each RoCE sender its data priority.
     With credits, the chosen frame must fit before any packet can leave.
+
+    Parameters
+    ----------
+    env: simpy.Environment
+        the simulation environment.
+    rate: float
+        the speed of the link in bits/s, positive.
+    origin: Origin or None
+        orders the card's events among others at the same nanosecond. Defaults
+        to None, which creates one.
+    process_count: int or None
+        the step between two IDs of this host. Defaults to None: IDs 0, 1, 2...
+    pfc: PFC or None
+        priority flow control of the link. Defaults to None.
+    credit: Credit or None
+        credit flow control of the link. Defaults to None. Not with `pfc`.
     """
 
     def __init__(
@@ -60,12 +107,23 @@ class Host:
             raise ValueError("Host rate must be positive.")
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
+
+        # The clock and the link speed in bits/s.
         self.env = env
         self.rate = rate
+
+        # PFC: for each paused priority, how many receivers hold it. A priority
+        # that nobody holds has no entry.
         self.pfc = pfc
         self._paused: Counter[Hashable] = Counter()
+
+        # Credits: the room left at the other end of the link, counted in units
+        # of `credit.unit_bytes` bytes.
         self.credit = credit
         self.available_credits = credit.initial_credits if credit else 0
+
+        # The source of this host's event keys and of its transmission IDs. A
+        # step of `process_count` keeps the IDs of different hosts apart.
         self.origin = origin if origin is not None else Origin()
         self._ids = count()
         if process_count is not None:
@@ -73,8 +131,14 @@ class Host:
                 raise ValueError("Host number must be in range(process_count).")
             self._ids = count(self.origin.number, process_count)
 
+        # The endpoints on this host by flow ID, and for each routed flow that
+        # starts here the number of switches on its path. A sender needs it to
+        # reserve room for telemetry (INT) stamps, one per switch.
         self.senders: dict[Hashable, Any] = {}
         self.receivers: dict[Hashable, Any] = {}
+        self.switch_hops: dict[Hashable, int] = {}  # INT space on routed flows.
+
+        # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
         self.out: Any = None
 
@@ -83,19 +147,27 @@ class Host:
         return next(self._ids)
 
     def pause(self, cls: Hashable) -> None:
-        """Hold a priority from the next service decision onward."""
+        """Hold a priority from the next service decision onward.
+
+        A packet that the card is already sending finishes.
+        """
         self._paused[cls] += 1
         self.tx.reconsider()
 
     def resume(self, cls: Hashable) -> None:
         """Lift one hold, allowing service once every receiver has resumed."""
+
+        # Several receivers may hold one priority. Only the last RESUME frees it.
         if self._paused[cls] > 1:
             self._paused[cls] -= 1
         elif self._paused.pop(cls, 0):
             self.tx.reconsider()
 
     def refund(self, units: int) -> None:
-        """Return receive space and retry the head of the queue."""
+        """Return receive space and retry the head of the queue.
+
+        `units` are credits of `credit.unit_bytes` bytes each.
+        """
         if self.credit is None:
             raise ValueError("This link has no credits.")
         self.available_credits = self.credit.refund(self.available_credits, units)
@@ -104,6 +176,9 @@ class Host:
     def put(self, packet: Packet) -> None:
         """Deliver data to its receiver or feedback to the original sender."""
         flow = packet.flow_id
+
+        # Data finds a receiver here. An ACK or CNP finds no receiver for its
+        # flow on the sender's host, only the sender.
         endpoint = self.receivers.get(flow)
         if endpoint is None:
             endpoint = self.senders.get(flow)
@@ -115,31 +190,58 @@ class Host:
         endpoint.put(packet)
 
 
+# One queued packet: (rank, arrival time in ns, flow ID, transmission ID, packet). The heap pops
+# the smallest tuple first. Rank 0 is a RoCE control packet, rank 1 anything else. The last three
+# keys break ties, and no two packets share a transmission ID.
 type _Entry = tuple[int, int, Hashable, int, Packet]
 
 
 class _TransmitQueue:
-    """Serve RoCE feedback first, then senders and the queued traffic in turn."""
+    """Serve RoCE feedback first, then senders and the queued traffic in turn.
+
+    This is `host.tx`, the sending side of the card.
+    """
 
     def __init__(self, host: Host) -> None:
         self.host = host
+
+        # The transmit queue: a heap of ready packets.
         self._waiting: list[_Entry] = []
+
+        # The round of RoCE senders. `_places` hands out places, `_ready` holds
+        # the senders that wait for a turn now, and `_next` is the place from
+        # which the round goes on.
         self._places = count()
         self._ready: list[RoCEPacketGenerator] = []  # In registration order.
         self._next = 0
+
+        # The nanosecond at which the last bit of the current packet has left.
         self._free_ns = 0
+
+        # One finished event, returned by `put` so that a process can yield it.
         self._accepted = processed(host.env)
+
+        # The pending service event, the card's next decision. At most one.
         self._choice: ScheduledEvent | None = None
 
     def register(self, sender: RoCEPacketGenerator) -> int:
         """Give a sender its permanent place in the host's generator order."""
+
+        # A frame that exceeds the whole credit pool could never leave.
         credit = self.host.credit
         if credit and credit.units(sender.frame_bytes) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this frame.")
         return next(self._places)
 
     def set_waiting(self, sender: RoCEPacketGenerator) -> None:
-        """Update the round only when a sender joins or leaves it."""
+        """Update the round only when a sender joins or leaves it.
+
+        `sender.waiting` says which of the two it is. The card thus never looks
+        at senders that are idle, pacing or finished. The caller then calls
+        `reconsider`, unless the card is choosing right now.
+        """
+
+        # `_ready` stays sorted by place, so a binary search finds the spot.
         index = bisect_left(self._ready, sender.place, key=attrgetter("place"))
         if sender.waiting:
             self._ready.insert(index, sender)
@@ -147,7 +249,11 @@ class _TransmitQueue:
             self._ready.pop(index)
 
     def assign_uid(self, packet: Packet) -> int:
-        """Number an attempt once, even if a source tap sees it first."""
+        """Number an attempt once, even if a source tap sees it first.
+
+        A tap, such as a trace recorder, stands before the queue and wants the
+        ID that the card would otherwise only assign in `put`.
+        """
         if packet.uid is None:
             packet.uid = self.host.next_packet_id()
         return packet.uid
@@ -155,20 +261,31 @@ class _TransmitQueue:
     def put(self, packet: Packet) -> simpy.Event:
         """Join the queue at the current time, even if echoing an old timestamp."""
         host = self.host
+
+        # A packet that exceeds the whole credit pool could never leave.
         credit = host.credit
         if credit and credit.units(packet.size) > credit.initial_credits:
             raise ValueError("Even the initial credits cannot cover this packet.")
         now = to_ns(host.env.now)
+
         # Only RoCE feedback goes before data and TCP ACKs (Days' scalar/source.rs).
         rank = 0 if packet.is_roce_control else 1
         entry = (rank, now, packet.flow_id, self.assign_uid(packet), packet)
         heappush(self._waiting, entry)
-        if credit or self._choice is None:
-            if not host._paused or self._open(packet):
-                self.reconsider()
+
+        # With credits the new packet may become the winner, and whether the
+        # winner fits decides if the card can send at all: look again.
+        if credit:
+            self.reconsider()
+        elif self._choice is None and (not host._paused or self._open(packet)):
+            # This packet alone guarantees there is work for the card.
+            self._schedule(now)
         return self._accepted
 
     def _open(self, packet: Packet) -> bool:
+        """Say whether a queued packet's priority is not paused."""
+
+        # The priority is the flow ID unless PFC brings its own function.
         host = self.host
         priority = packet.flow_id
         if host.pfc and host.pfc.priority:
@@ -176,14 +293,26 @@ class _TransmitQueue:
         return priority not in host._paused
 
     def _choose(self) -> int | _Entry | None:
-        """Preview an index in the ready list or the first eligible queued packet."""
+        """Preview an index in the ready list or the first eligible queued packet.
+
+        An int is the index of a sender in `_ready`, a tuple an entry of the
+        transmit queue, and None means that everything is paused or nothing
+        wants to send. Nothing changes here: only `_serve` takes the winner.
+        """
+
+        # The queue offers one packet, its first one.
         head = self._waiting[0] if self._waiting else None
         if head is not None and self.host._paused and not self._open(head[4]):
             # Skip paused priorities without changing their original queue order.
             head = min((row for row in self._waiting if self._open(row[4])), default=None)
+
+        # A control packet (rank 0) goes before any sender's turn.
         if not self._ready or (head is not None and head[0] == 0):
             return head
+
         # The shared queue takes the last place in the round (Days' card.rs).
+        # Go once around, from the first place at or after `_next`. The index
+        # `count`, one past the senders, stands for the queue.
         start = bisect_left(self._ready, self._next, key=attrgetter("place"))
         count = len(self._ready)
         for offset in range(count + 1):
@@ -196,36 +325,68 @@ class _TransmitQueue:
         return None
 
     def reconsider(self) -> None:
-        """Keep one service event only if the winner has enough credit."""
+        """Keep one service event only if the winner has enough credit.
+
+        Call this after anything that can change whether the card has something
+        to send: a sender joining or leaving, a PAUSE or RESUME, new credits.
+        """
         host = self.host
-        if self._ready or host._paused:
+
+        # Flow control can block everything, so find out who would win.
+        if host.credit or host._paused:
             choice = self._choose()
+            eligible = choice is not None
+            if host.credit and choice is not None:
+                if isinstance(choice, tuple):
+                    size = choice[4].size
+                else:
+                    size = self._ready[choice].frame_bytes
+
+                # The card waits for the winner's credit. It does not send a
+                # smaller packet in its place, which could starve a large one.
+                # Each whole credit covers unit_bytes of this frame.
+                eligible = size <= host.available_credits * host.credit.unit_bytes
         else:
-            choice = self._waiting[0] if self._waiting else None
-        if host.credit and choice is not None:
-            if isinstance(choice, tuple):
-                size = choice[4].size
-            else:
-                size = self._ready[choice].frame_bytes
-            # Each whole credit covers unit_bytes of this frame.
-            if size > host.available_credits * host.credit.unit_bytes:
-                choice = None
-        if choice is None:
+            # Everyone can send. Choose just once, after all arrivals and timers.
+            eligible = bool(self._ready or self._waiting)
+
+        # Cancel a decision that could send nothing, or ask for one.
+        if not eligible:
             if self._choice is not None:
                 self._choice.cancel()
                 self._choice = None
         elif self._choice is None:
-            start = max(to_ns(host.env.now), self._free_ns)
-            self._choice = call_at(host.env, start, self._serve, start, SERVICE, host.origin.draw())
+            self._schedule(to_ns(host.env.now))
+
+    def _schedule(self, now: int) -> None:
+        """The card can start once the current frame clears the link.
+
+        `now` and the start time are in ns. The event only fixes when to decide,
+        not who wins: that is settled when it runs.
+        """
+        host = self.host
+        start = max(now, self._free_ns)
+
+        # SERVICE is the last phase of a nanosecond.
+        self._choice = call_at(host.env, start, self._serve, start, SERVICE, host.origin.draw())
 
     def _serve(self, start: int) -> None:
-        """Wait for arrivals and timers, then spend credit only on the winner."""
+        """Wait for arrivals and timers, then spend credit only on the winner.
+
+        This is the card's decision, at nanosecond `start`: take the winner off
+        the queue or the round and put it onto the link.
+        """
         host = self.host
         self._choice = None
+
+        # Without senders and pauses the winner is simply the head of the queue.
         choice = self._choose() if self._ready or host._paused else self._waiting[0]
         assert choice is not None
+
         # Convert frame bytes to link bits and round up for each transmission.
         if isinstance(choice, tuple):
+            # A queued packet. After a pause it need not be the heap's head, and
+            # removing from the middle means rebuilding the heap.
             if choice is self._waiting[0]:
                 heappop(self._waiting)
             else:
@@ -233,16 +394,28 @@ class _TransmitQueue:
                 heapify(self._waiting)
             packet = choice[4]
             self._free_ns = start + serialization_ns(packet.size, host.rate)
+
+            # The queue had the last place, so the round starts over.
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
         else:
+            # A sender's turn: move the round past it, then let it build the
+            # frame. It learns when the card is free again, and may leave the
+            # round or stay in it.
             sender = self._ready[choice]
             self._next = sender.place + 1
             self._free_ns = start + serialization_ns(sender.frame_bytes, host.rate)
             packet = sender.next_frame(self._free_ns)
+
+        # Credits are spent when transmission starts.
         if host.credit:
             host.available_credits -= host.credit.units(packet.size)
+
+        # The next switch uses `upstream` to pause this card or return credits.
         setattr(packet, "upstream", host)
+
+        # The wire gets the packet once its last bit has left, and the card
+        # plans its next decision for that same time.
         call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
         if self._waiting or self._ready:
             self.reconsider()

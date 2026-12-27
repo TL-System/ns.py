@@ -64,8 +64,8 @@ sink_1 = PacketSink(env)
 sink_2 = PacketSink(env)
 
 # The link rate in bit/s, and the weights of flows 0 and 1.
-source_rate = 4600
-wfq_server = WFQServer(env, source_rate, [1, 2], debug=True)
+link_rate = 4600
+wfq_server = WFQServer(env, link_rate, [1, 2], debug=True)
 
 # The monitor samples the queue of every flow about every 10 seconds, counting
 # the packet being sent.

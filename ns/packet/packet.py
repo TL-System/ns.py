@@ -1,9 +1,15 @@
 """
 A very simple class that represents a packet.
+
+A packet is one object that travels through the simulation: sources create it,
+ports and wires pass it on, and a sink reads it. It is mostly a record. Elements
+on the way may write into it, for example a mark that says "a queue was long".
 """
 
 from collections.abc import Hashable
 from typing import Any
+
+from ns.flow.hpcc import Hop
 
 
 class Packet:
@@ -28,24 +34,46 @@ class Packet:
     size: float
         the size of the packet in bytes
     packet_id: int
-        an identifier for the packet
+        an identifier for the packet. TCP and RoCE data use the offset of their
+        first byte in the flow's byte stream.
+    realtime: float
+        the wall-clock time in seconds at which a proxy read the data from a real
+        socket. Defaults to 0.
     src, dst: int
-        identifiers for the source and destination
+        identifiers for the source and destination. Default to "source" and
+        "destination".
     flow_id: int or str
-        an integer or string that can be used to identify a flow
+        an integer or string that can be used to identify a flow. Defaults to 0.
+    payload: any
+        the data carried, if any. Defaults to None.
     """
 
-    # Days' packet kind. Ordinary sources keep the default.
+    # Days' packet kind, which tells what the packet is for. Ordinary sources
+    # keep the default. RoCE data, replies and CNPs set their own.
     kind: str = "data"
+
+    # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
+    # about its output queue into the packet. Switches append to HPCC data. Its
+    # reply carries the same immutable stamps.
+    hops: tuple[Hop, ...] = ()
+
+    # The bytes of `size` reserved for those stamps, on top of the payload.
+    int_bytes: int = 0
 
     @property
     def is_roce_control(self) -> bool:
-        """RoCE replies and CNPs go ahead of the shared data and TCP queue."""
+        """RoCE replies and CNPs go ahead of the shared data and TCP queue.
+
+        An ACK says which bytes arrived, a NACK that some are missing, and a CNP
+        (congestion notification packet) asks a DCQCN sender to slow down.
+        """
         return self.kind in {
             "roce_ack",
             "roce_nack",
             "roce_selective_ack",
             "dcqcn_cnp",
+            "hpcc_ack",
+            "hpcc_nack",
         }
 
     def __init__(
@@ -59,9 +87,15 @@ class Packet:
         flow_id: Hashable = 0,
         payload: Any = None,
     ) -> None:
+        # When the packet was generated, in seconds of simulation time.
         self.time = time
-        # TCP and RoCE receivers echo the send time of this attempt.
+
+        # When this attempt was sent, in seconds. It differs from `time` for a
+        # TCP retransmission. TCP and RoCE receivers echo the send time of this
+        # attempt.
         self.sent_time: float | None = None
+
+        # What the packet is: size in bytes, identity and where it belongs.
         self.size = size
         self.packet_id = packet_id
         self.realtime = realtime
@@ -69,17 +103,28 @@ class Packet:
         self.dst = dst
         self.flow_id = flow_id
         self.payload = payload
+
+        # What meters and schedulers may attach.
         self.color = None  # String color used by two-rate shaping and TrTCM.
-        self.prio = {}  # used by the Static Priority scheduler
+        self.prio = {}  # Each `SPServer` notes its priority here, by its element ID.
+
+        # In a reply: every byte before this offset has arrived ("cumulative").
         self.ack: int | None = None  # Cumulative byte frontier for TCP and RoCE.
+
         # Number of this transmission within a run, which a Host sets if it is None.
+        # A retransmission keeps its `packet_id` but gets a new `uid`.
         self.uid: int | None = None
-        # ECN: the sender supports it, a queue marked the packet, the receiver echoes a mark.
+
+        # ECN, explicit congestion notification, lets a queue report congestion
+        # without dropping. `ect`: the sender supports it. `ce`: a queue marked
+        # the packet. `ece`: the receiver echoes a mark in its reply.
         self.ect = self.ce = self.ece = False
+
         # Latest wire-entry time, retained as diagnostic metadata for compatibility.
         # Wire keeps its actual propagation clock locally so sharing this packet
         # across two paths cannot overwrite either path's timing state.
         self.current_time: float = 0
+
         self.perhop_time = {}  # per-port arrival times in simulation seconds
 
     def __repr__(self) -> str:
