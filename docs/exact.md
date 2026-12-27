@@ -9,7 +9,7 @@ protocol transition files.
 ## Run the check
 
 From the repository root, run one of the [recorded references](../tests/reference/days/)
-or check all seventeen cases with pytest. These commands work without a Days
+or check all eighteen cases with pytest. These commands work without a Days
 installation.
 
 ```sh
@@ -22,6 +22,7 @@ uv run --locked python scripts/compare_days.py tests/reference/days/roce_go_back
 uv run --locked python scripts/compare_days.py tests/reference/days/roce_selective
 uv run --locked python scripts/compare_days.py tests/reference/days/dcqcn
 uv run --locked python scripts/compare_days.py tests/reference/days/hpcc
+uv run --locked python scripts/compare_days.py tests/reference/days/swift
 uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
 ```
 
@@ -52,7 +53,8 @@ do
         --mechanism "$mechanism" --seed 20261226 --cases 200
 done
 for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed dcqcn dcqcn-mixed \
-    selective selective-mixed selective-dcqcn selective-dcqcn-mixed hpcc hpcc-mixed
+    selective selective-mixed selective-dcqcn selective-dcqcn-mixed hpcc hpcc-mixed \
+    swift swift-mixed
 do
     uv run --locked python tests/exact/random_roce.py --days "$DAYS" \
         --traffic "$traffic" --seed 20261226 --cases 200
@@ -157,6 +159,33 @@ window and rate at every ACK. The `hpcc-mixed` runs add fixed-rate RoCE,
 both forms of DCQCN, TCP and constant sources in both directions.
 See the [incast example](model_notes.md#hpcc).
 
+## RoCE with Swift
+
+Set `congestion_control = "swift"` and `retransmit_timeout_ns` in
+`[flow.traffic.roce]`. Use Go-back-N and omit `window_bytes`. Supply a
+`[flow.traffic.swift]` table, which can be empty for the defaults.
+Set `base_target_ns`, `hop_ns` and `flow_scale_ns` in whole nanoseconds.
+The target counts forward links. Windows use `min_cwnd_packets`,
+`max_cwnd_packets` and `initial_cwnd_packets`. The defaults are 0.001,
+1,000 and 1 packet. Set `rx_packets`, `rx_bytes` and `rx_service_gbps` to
+limit the receiver. Days accepts an `rx_bytes` below one full frame, which no
+frame could ever enter. ns.py refuses it. The gains are `ai`, `beta`, `max_cut` and `ema_alpha`.
+`rx_target` defaults to level 16 of 31.
+
+Swift sorts with interval zero, after fixed-rate RoCE on a tie. The
+targets and windows come first, then receiver settings, gains, receive
+target and feedback priority. Fractional windows and gains round to
+Q16.16, ties to even. Each flow reserves a pacing ID at the sender and
+a drain ID at the receiver. Neither appears as a packet.
+
+The [reference](../tests/reference/days/swift.json) sends five 1,000-byte
+frames. The last ACK arrives at 40,848 ns. The [transport test](../tests/packet/test_roce_swift.py)
+checks both windows, the gap and both smoothed delays after each reply.
+`swift-mixed` adds TCP, constant traffic, fixed-rate RoCE and both forms
+of DCQCN in both directions. The Days scalar engine rejects scenarios
+combining HPCC and Swift. The two can share a card in Python.
+See the [delay example](model_notes.md#swift).
+
 ## Rail ECMP
 
 The [network tests](../tests/topos/test_days_network.py) run the two ECMP
@@ -260,8 +289,8 @@ rec.write("build/trace")
 
 ## Coverage
 
-The seventeen references cover constant `PacketDistribution` flows, Reno,
-CUBIC, DCTCP, DCQCN, HPCC, fixed-rate RoCE with Go-back-N or selective recovery,
+The eighteen references cover constant `PacketDistribution` flows, Reno,
+CUBIC, DCTCP, DCQCN, HPCC, Swift, fixed-rate RoCE with Go-back-N or selective recovery,
 marking and link control with TailDrop. Fresh runs support explicit flows
 on custom graphs, including per-edge delays and rates. When a flow has
 several shortest paths, `shortest_path` picks the same one as Days, whose
@@ -273,7 +302,7 @@ can have a departure without a matching arrival.
 The [ECMP checks](#rail-ecmp) run `ecmp_fat_tree` and `ecmp_rail` separately
 from `scripts/compare_days.py`. The remaining references are outside these checks.
 
-- Transport and routing include `swift`, `spray_random` and `spray_permute`.
+- Routing includes `spray_random` and `spray_permute`.
 - Collective and local transfers include `ring_allreduce`, `allgather`,
   `reduce_scatter`, `all_to_all`, `seeded_all_to_all`, `send_recv`, `double_tree`,
   `halving_doubling`, `hierarchical`, `nvls`, `broadcast` and `nvlink`.

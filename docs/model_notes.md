@@ -527,6 +527,77 @@ a tick stays fixed up to one base RTT ahead. It checks the rate again
 when it fires. A pause consumes pacing time, so a sender can resume
 immediately without accumulating a burst.
 
+### Swift
+
+[Swift](../ns/flow/swift.py) adjusts two windows in packets. One follows
+the round-trip delay through the network, the other the fill of the
+receiver's buffer. The smaller window governs the [sender](../ns/packet/swift.py).
+Here a host sends at 8 Gbit/s into a 4 Gbit/s switch output. The target
+is 8,000 ns plus 1,000 ns for each of the two forward links. The smoothed
+delay reaches 31,777 ns at 80 µs and falls to 10,018 ns at 200 µs.
+
+```python
+import simpy
+
+from ns.flow.flow import Flow
+from ns.flow.swift import Swift
+from ns.host.host import Host
+from ns.packet.roce_sink import SwiftSink
+from ns.packet.swift import SwiftRoCE
+from ns.scheduler.fifo import FIFOServer
+
+env = simpy.Environment()
+a, b = Host(env, 8e9), Host(env, 8e9)
+queue = FIFOServer(env, 4e9)
+a.out = queue
+queue.out = b
+b.out = a
+
+flow = Flow(0, 0, 1, size=256_000, path=[0, "switch", 1])
+cc = Swift(initial_cwnd=16, base_target_ns=8000)
+sink = SwiftSink(env, host=b, size=256_000, rx_service_rate=8e9)
+sender = SwiftRoCE(env, flow, host=a, mtu=1000, rto=100e-6, cc=cc, sink=sink)
+
+for us in (20, 50, 80, 100, 200, 300, 400):
+    env.run(until=us * 1e-6)
+    print(us, "us,", cc.smoothed_delay_ns, "ns of fabric delay,", queue.total_packets(), "waiting")
+env.run()
+assert sender.snd_una == sink.bytes_delivered == 256_000
+```
+
+Give each flow its own controller and sink. The target counts the links on
+the way to the receiver. After `net.route` on a `Network` the sender knows
+their number. Without it, include both hosts in `flow.path`, or set
+`Swift(hops=...)`. With none of these, it assumes one link. A small window can earn up to
+`flow_scale_ns` extra delay. Read the current target in `cc.target_delay`.
+
+Both cards stamp the start of transmission. On each reply the sender
+subtracts the time the reply waited at the receiver from the raw RTT.
+Serialization in both directions counts. So does time in **every** stage
+of a [shared buffer chain](#scheduling-choices). Keep the usual
+`zero_downstream_buffer` and `zero_buffer` connections. The last stage
+releases the space. Swift needs no switch telemetry and ignores ECN.
+
+The receiving card drains at `rx_service_rate` bits/s (default 100 Gbit/s).
+It reserves a slot and the frame's bytes even for duplicates and gaps.
+If either pool would overflow, it refuses the frame and sends a resource
+NACK. `rx_bytes` must hold at least one full frame. The default
+is `rx_packets` (64) times the MTU. Read `sink.used_packets` and
+`sink.used_bytes` for current occupancy. If an arrival and a drain share a
+nanosecond, the arrival goes first. The card catches up on arrivals and reads
+without scheduling drain events. Each admission and release updates two
+moving averages. The fuller pool determines `sink.rx_level` from 0 to 31.
+Both averages, the RTT and the fabric delay share `ema_alpha` (default 0.25).
+
+The sender rounds `cc.cwnd` down to a whole number of packets. Below one
+it sends one at a time, spacing starts by `cc.gap` ns. A scheduled tick
+waits for the full gap, then checks it again. Like Days, Swift uses
+Go-back-N. Its single timer runs only while frames are in flight. On
+expiry it sets the next timeout to twice the smoothed RTT, with `rto`
+in seconds as a floor. The first timeout in a row can cut the fabric
+window and the fifth puts it at its minimum. With `rto=0`, a lost frame
+or an ACK cadence larger than the window can stall a flow.
+
 ### RoCE selective recovery
 
 In this example a slow port with room for two packets drops the third

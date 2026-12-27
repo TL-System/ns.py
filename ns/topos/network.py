@@ -491,9 +491,7 @@ class Network:
         for u, v in pairwise(reply_path[1:]):
             self.switches[u].demux.feedback[flow_id] = self.port_numbers[u, v]
 
-        # Each switch adds a stamp to an HPCC packet, which makes it longer on
-        # the wire. The sending host keeps the number of switches, so that an
-        # HPCC sender knows how long its frames become.
-        if self.telemetry:
-            self.hosts[path[0]].switch_hops[flow_id] = len(path) - 2
+        # The sending host keeps the number of switches. An HPCC frame grows by
+        # one stamp at each, and Swift allows more delay on a longer path.
+        self.hosts[path[0]].switch_hops[flow_id] = len(path) - 2
         self._routed.add(flow_id)

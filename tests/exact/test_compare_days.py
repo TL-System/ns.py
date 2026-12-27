@@ -30,6 +30,7 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
         "dcqcn",
         "roce_selective",
         "hpcc",
+        "swift",
         "shortest_path",
     ],
 )

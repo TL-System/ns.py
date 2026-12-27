@@ -66,6 +66,7 @@ The network components that have already been implemented include:
 * [`SelectiveRoCE` and `SelectiveRoCESink`](docs/model_notes.md#roce-selective-recovery) buffer out-of-order frames and retransmit only missing ones.
 * [DCQCN](docs/model_notes.md#dcqcn) paces `RoCEPacketGenerator` from ECN echoes or `DCQCNSource` from congestion notifications sent by `DCQCNSink`.
 * [HPCC](docs/model_notes.md#hpcc) uses switch telemetry to adjust the byte window and pacing rate of a Go-back-N flow.
+* [`SwiftRoCE`](docs/model_notes.md#swift) uses fabric delay and buffer fill from `SwiftSink`.
 
 * `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 

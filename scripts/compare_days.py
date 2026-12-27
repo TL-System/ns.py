@@ -22,13 +22,15 @@ from ns.flow.dcqcn import DCQCN
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow as Stream
 from ns.flow.hpcc import HPCC
+from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
-from ns.packet.roce_sink import RoCESink, SelectiveRoCESink
+from ns.packet.roce_sink import RoCESink, SelectiveRoCESink, SwiftSink
 from ns.packet.sink import PacketSink
+from ns.packet.swift import SwiftRoCE
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
@@ -94,10 +96,33 @@ class HPCCKey(NamedTuple):
         )
 
 
+@dataclass(frozen=True, order=True)
+class SwiftKey:
+    """Days sorts the receive pools between the window limits and the gains."""
+
+    targets_and_windows: tuple[int, ...]
+    rx_packets: int
+    rx_bytes: int
+    rx_service_bps: int
+    gains_and_target: tuple[int, ...]
+    cc: Swift = field(compare=False)
+
+
+class RoCEControl(IntEnum):
+    """Order of the variants of Days' RoceControlKey."""
+
+    DCQCN = 0
+    NONE = 1
+    SWIFT = 2
+    HPCC = 3
+
+
 class RoCE(NamedTuple):
     """Days' RoceTrafficKey order. A zero reorder window sorts Go-back-N first."""
 
-    hpcc: HPCCKey | tuple[()]  # Empty sorts line rate before HPCC.
+    control: RoCEControl
+    hpcc: HPCCKey | None
+    swift: SwiftKey | None
     feedback_priority: int
     retransmit_timeout_ns: int
     ack_every_packets: int = 1
@@ -200,20 +225,79 @@ def dcqcn_key(
     return DCQCNKey(key, cnp, pacing, feedback, cc)
 
 
+def swift_key(options: Table, mtu: int) -> SwiftKey:
+    """Keep decimal gains until the controller rounds them to Q16.16."""
+
+    # The receiver counts slots and bytes separately. Convert Gbit/s to
+    # whole bit/s before using the drain rate to order flows.
+    config = options.copy()
+    packets = config.pop("rx_packets", 64)
+    capacity = config.pop("rx_bytes", packets * mtu)
+    rate = Decimal(str(config.pop("rx_service_gbps", 100))) * 1_000_000_000
+    if rate <= 0 or rate != int(rate):
+        raise ValueError("Swift rx_service_gbps must give a positive whole number of bits/s.")
+
+    # Times must be whole ns, even if the input uses decimal notation.
+    times = {"base_target_ns", "hop_ns", "flow_scale_ns"}
+    windows = {"initial_cwnd_packets", "min_cwnd_packets", "max_cwnd_packets"}
+    gains = {"ai", "beta", "max_cut", "ema_alpha", "rx_target"}
+    if unknown := config.keys() - times - windows - gains:
+        raise ValueError(f"Unknown Swift option {min(unknown)!r}.")
+    for name in times & config.keys():
+        if config[name] != int(config[name]):
+            raise ValueError(f"Swift {name} must give whole nanoseconds.")
+        config[name] = int(config[name])
+    for name in windows & config.keys():
+        config[name.removesuffix("_packets")] = config.pop(name)
+
+    # Sort the same rounded values that the controller will use. Comparing
+    # the input decimals can assign different flow IDs on a tie.
+    cc = Swift(**config)
+    return SwiftKey(
+        (
+            cc.base_target_ns,
+            cc.hop_ns,
+            config.get("flow_scale_ns", 0),
+            cc.min_cwnd_q16,
+            cc.max_cwnd_q16,
+            cc.fcwnd_q16,
+        ),
+        packets,
+        capacity,
+        int(rate),
+        (cc.ai_q16, cc.beta_q16, cc.max_cut_q16, cc.ema_q16, cc.rx_target),
+        cc,
+    )
+
+
 def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
     """DCQCN is the default. A controller-free pair uses the host line rate."""
     options = traffic.get("roce", {}).copy()
     if "retransmit_timeout_ns" not in options:
         raise ValueError("RoCE needs retransmit_timeout_ns, or 0 for no timer.")
     control = options.pop("congestion_control", "dcqcn")
-    if control not in ("dcqcn", "none", "hpcc"):
-        raise ValueError('Choose RoCE congestion_control = "dcqcn", "none" or "hpcc".')
+    if control not in ("dcqcn", "none", "hpcc", "swift"):
+        raise ValueError('Choose RoCE congestion_control = "dcqcn", "none", "hpcc" or "swift".')
     if control == "dcqcn" and "dcqcn" not in traffic:
         raise ValueError("DCQCN requires a [flow.traffic.dcqcn] table.")
     if control == "none" and "dcqcn" in traffic:
         raise ValueError("Fixed-rate RoCE takes no DCQCN table.")
+
     recovery = options.pop("recovery", "go_back_n")
-    hpcc: HPCCKey | tuple[()] = ()
+    hpcc = swift = None
+    if control == "swift":
+        if "dcqcn" in traffic or "hpcc" in traffic:
+            raise ValueError("Swift takes no dcqcn or hpcc table.")
+        if "window_bytes" in options or options.get("variable_window"):
+            raise ValueError("Swift sets its own window.")
+        if recovery != "go_back_n":
+            raise ValueError("Swift requires Go-back-N recovery.")
+        if "swift" not in traffic:
+            raise ValueError("Swift needs a [flow.traffic.swift] table.")
+        swift = swift_key(traffic["swift"], mtu)
+    elif "swift" in traffic:
+        raise ValueError('The swift table requires congestion_control = "swift".')
+
     if control == "hpcc":
         if "dcqcn" in traffic:
             raise ValueError("HPCC takes no [flow.traffic.dcqcn] table.")
@@ -233,6 +317,7 @@ def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
         hpcc = HPCCKey(**config)
     elif "hpcc" in traffic:
         raise ValueError('The hpcc table requires congestion_control = "hpcc".')
+
     if recovery == "selective":
         for name in ("retransmit_timeout_ns", "reorder_packets", "retry_limit"):
             if type(options.get(name)) is not int or options[name] <= 0:
@@ -251,9 +336,9 @@ def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
     feedback = options.pop("feedback_priority", priority)
     if not 0 <= feedback <= 7:
         raise ValueError("feedback_priority must be between 0 and 7.")
-    if unknown := options.keys() - RoCE._fields[2:]:
+    if unknown := options.keys() - RoCE._fields[4:]:
         raise ValueError(f"Unknown RoCE option {min(unknown)!r}.")
-    return RoCE(hpcc, feedback, **options)
+    return RoCE(RoCEControl[control.upper()], hpcc, swift, feedback, **options)
 
 
 def flow_key(flow: Table) -> Flow:
@@ -269,6 +354,8 @@ def flow_key(flow: Table) -> Flow:
         raise ValueError("DCQCN options require a DCQCN or RoCE flow.")
     if "hpcc" in traffic and kind != "RoCE":
         raise ValueError("HPCC options require a RoCE flow.")
+    if "swift" in traffic and kind != "RoCE":
+        raise ValueError("Swift options require a RoCE flow.")
     if "size" in traffic:
         bound = ("bytes", traffic["size"])
     else:
@@ -276,7 +363,7 @@ def flow_key(flow: Table) -> Flow:
     if kind in ("RoCE", "DCQCN"):
         if not 0 <= priority <= 7:
             raise ValueError(f"{kind} priority must be between 0 and 7.")
-        if {"tcp", "swift"} & traffic.keys():
+        if "tcp" in traffic:
             raise ValueError(f"Unsupported controller table on {kind} traffic.")
         if kind == "RoCE":
             roce = roce_key(traffic, priority, packet_size)
@@ -446,6 +533,8 @@ def simulate(scenario: Table, output: Path) -> Counts:
     telemetry = any(f.roce and f.roce.hpcc for f in flows)
     if telemetry and any(f.roce and f.roce.reorder_packets for f in flows):
         raise ValueError("Days cannot combine HPCC with selective RoCE.")
+    if telemetry and any(f.roce and f.roce.swift for f in flows):
+        raise ValueError("Days cannot combine HPCC with Swift.")
 
     env = simpy.Environment()
     rec = Recorder(env)
@@ -544,7 +633,34 @@ def simulate(scenario: Table, output: Path) -> Counts:
             if flow.roce is not None:
                 pair = flow.roce
                 rto = seconds(pair.retransmit_timeout_ns)
-                if pair.reorder_packets:
+                if pair.swift:
+                    swift = pair.swift
+                    stream.path = path  # Count every forward link in the delay target.
+                    receiver = SwiftSink(
+                        env,
+                        host=destination,
+                        size=limit,
+                        rx_packets=swift.rx_packets,
+                        rx_bytes=swift.rx_bytes,
+                        rx_service_rate=swift.rx_service_bps,
+                        ack_every_packets=pair.ack_every_packets,
+                        nack_interval=seconds(pair.nack_interval_ns),
+                        duplicate_ack=pair.duplicate_ack,
+                        ack_size=pair.ack_size_bytes,
+                        rec_arrivals=False,
+                        rec_waits=False,
+                    )
+                    roce = SwiftRoCE(
+                        env,
+                        stream,
+                        host=sender,
+                        mtu=flow.packet_size,
+                        sink=receiver,
+                        rto=rto,
+                        priority=flow.priority,
+                        cc=swift.cc,
+                    )
+                elif pair.reorder_packets:
                     receiver = SelectiveRoCESink(
                         env,
                         host=destination,
