@@ -501,7 +501,8 @@ class Network:
         Replies retrace the first path unless you give a fixed `reply_path`.
         Paths can have different delays. Reordering can cause duplicate TCP
         ACKs and Go-back-N RoCE treats it as loss. Use selective recovery for
-        RoCE. Days excludes Go-back-N, HPCC and Swift from spraying.
+        RoCE. Days refuses to spray Go-back-N, HPCC and Swift. This method does
+        not know the transport, so it cannot check.
         """
         key = flow_id if flow_key is None else flow_key
         if not isinstance(key, int):

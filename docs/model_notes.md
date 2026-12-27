@@ -214,9 +214,10 @@ permute [2, 2, 2, 2]
 ```
 
 `random` draws independently for every send. `permute` (the default) visits
-each path once per round, starting at a seeded position and walking forward
-or backward. With the same seed (default 0) and integer flow ID, the order
-repeats across runs. Supply an integer `flow_key` for a named flow or to
+each path once per round. Every round draws a new starting position and
+walks forward or backward from there. With the same seed (default 0) and
+integer flow ID, the order repeats across runs. Supply an integer
+`flow_key` for a named flow or to
 [repeat Days' choices](exact.md#per-packet-spraying).
 
 The first switch writes the path number into `packet.spray_index` before
@@ -228,7 +229,7 @@ ECN echoes and CNPs retrace the first path in the list unless you give
 Different queueing delays can reorder packets. TCP responds with duplicate
 ACKs and may retransmit a segment that is still on the way. For reliable
 RoCE, use selective recovery. Go-back-N treats reordering as loss. Days
-refuses spraying with Go-back-N, HPCC or Swift.
+refuses spraying with Go-back-N, HPCC or Swift. ns.py does not check this.
 
 ## Scheduling choices
 

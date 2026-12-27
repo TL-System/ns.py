@@ -9,8 +9,10 @@ called equal-cost paths. There are two ways to use them:
 - Spraying gives each packet its own choice of path. This spreads the load more
   evenly, but packets can arrive out of order.
 
-Compute all_shortest_paths once per host pair, and pass the list to `ecmp`,
-`fat_tree_ecmp` or `spray`.
+Compute all_shortest_paths once per host pair, and pass the list to `ecmp` or
+`fat_tree_ecmp` for one path, or to `Network.spray` for a choice per packet.
+The function `spray` here answers a single question: which path would packet
+number n of this flow take?
 
 Every choice here depends only on its arguments, so a simulation repeats
 exactly from one run to the next. That is why the code does not use Python's
@@ -279,19 +281,19 @@ def _permutation(seed: int, key: int, epoch: int) -> tuple[int, int]:
     return offset, -1 if descending else 1
 
 
-def _spray_index(count: int, flow_key: int, packet_number: int, mode: str, seed: int) -> int:
+def _spray_index(path_count: int, flow_key: int, packet_number: int, mode: str, seed: int) -> int:
     """Choose a path by its position in the list, as in Days."""
 
     # An independent draw for each (flow, packet number).
     if mode == "random":
         draw = mix(seed ^ int.from_bytes(b"SPRAY_RN"), flow_key, packet_number)
-        return draw % count
+        return draw % path_count
 
     # Walk through the whole list once per round, forwards or backwards.
     if mode == "permute":
-        epoch, position = divmod(packet_number, count)
+        epoch, position = divmod(packet_number, path_count)
         offset, stride = _permutation(seed, flow_key, epoch)
-        return (offset + stride * position) % count
+        return (offset + stride * position) % path_count
 
     raise ValueError("mode must be 'round_robin', 'random' or 'permute'")
 
