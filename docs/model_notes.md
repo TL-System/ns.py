@@ -10,6 +10,24 @@ older FIFO and scheduler CPU fixtures use `9ff20eac`. Ordinary pytest runs read
 the recorded fixtures without Rust or Days. [Reference
 instructions](../tests/reference/README.md) describe regeneration.
 
+## Contents
+
+- [Time, size, and observation](#time-size-and-observation)
+- [Links](#links) and [booking ahead](#booking-ahead)
+- [Network](#network)
+- [Topologies and routes](#topologies-and-routes)
+- [Rail ECMP](#rail-ecmp)
+- [Per-packet spraying](#per-packet-spraying)
+- [Scheduling choices](#scheduling-choices)
+- [Marking and link control](#marking-and-link-control):
+  [ECN](#ecn), [PFC](#priority-flow-control), [credits](#link-credits)
+- [Congestion control and transport](#congestion-control-and-transport):
+  [Go-back-N](#roce-go-back-n), [HPCC](#hpcc), [Swift](#swift),
+  [selective recovery](#roce-selective-recovery), [DCQCN](#dcqcn)
+- [Collective transfers](#collective-transfers)
+- [NVLink on a rail fabric](#nvlink-on-a-rail-fabric)
+- [RED, shaping, sources, and real traffic](#red-shaping-sources-and-real-traffic)
+
 ## Time, size, and observation
 
 | Quantity | Unit or meaning |
@@ -21,17 +39,7 @@ instructions](../tests/reference/README.md) describe regeneration.
 | TCP sequence, window, flight, and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
 | `PacketSink.waits` | `env.now - packet.time`: end-to-end delay including service and propagation, not just queue waiting. TCP retries retain the first-transmit time. |
 
-A FIFO `Port` reads its rate and `out` when it admits a packet. Changing
-either affects only later admissions. Service starts when both packet and
-link are ready. Rate zero skips serialization and forwards inside `put()`.
-A `Host` or scheduler reads `out` when it chooses a packet to send.
-
-Connect `port.out = wire = Wire(env, 5e-6, origin=port.origin)` for 5 µs of
-propagation and set `wire.out` to the next element. The sender can
-book the far end of its own fixed wire in one event. At the exact end of
-serialization a booked packet has left service, even if the simulation
-stops at that instant. An ordinary departure stays resident until its event
-runs. Both count for admission in that nanosecond.
+Ports and schedulers have two limits on their queues.
 
 - `qlimit` counts resident packets, or bytes with `limit_bytes=True`. It includes
   local service and packets retained for a zero-buffer downstream component.
@@ -61,59 +69,35 @@ including the packet in service. An exact fit is accepted, zero admits
 nothing and `None` is unlimited. A departure in the arrival's nanosecond
 still counts for admission. Both switches return `None` on a drop.
 
-[`Network(env, graph, rate=1e9, delay=1e-6)`](../ns/topos/network.py) connects
-both directions of each edge in a simple undirected graph. Give nodes a
-`type` of `host` or `switch` and each host one link. Edge `rate` and `delay`
-override the defaults. Pass a [host path](../ns/topos/routing.py) to
-`net.route(fid, path)` to route data and replies. Send via
-`net.hosts[src].tx` and set `net.hosts[dst].receivers[fid]`
-to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
-without a route raises an error. PAUSE frames and credits take the
-`reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
-link delay. The [fat-tree example](../examples/fattree.py) shows how to
-replace a transmitter. Every `net.ports[u, v].out` initially points to
-`net.wires[u, v]`, including on zero-delay links. You can inspect or iterate
-over the wires throughout the run. For a [shared buffer](#scheduling-choices), use
-`net.switches[u].egress_ports[net.port_numbers[u, v]]`.
-
-Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
-can drain with `env.run()` if no monitor or source runs forever; otherwise use an
-explicit observation boundary and inspect outstanding work. A user process
-that samples at a completion timestamp can run before the delivery.
-
-Only a number gives a fixed delay. Passing `lambda: 5e-6` costs one extra
-event per packet. A delay rounding to zero, loss testing, debug output or
-a separate origin for a shared wire also keeps the entry event.
-With `Wire(env, delay_dist)` the wire calls the function for each survivor
-after testing loss at entry. It rounds entry time and delay in seconds to
-the nearest nanosecond. Delays overlap, but packets cannot overtake one
-another. Each survivor schedules one delivery. `wire.packets_rec` counts
-entries including losses and `wire.store.items` lists the packets in flight.
-A sender that books ahead sets `packet.current_time` to the future entry
-time immediately. Read `wire.store` afresh for a snapshot at the current time.
-
-A wire that books ahead has one sender. A second one gets a `ValueError`
-when its packet enters before or together with the last booked one. To share a
-network wire, set `wire.delay_dist = lambda: delay` before the run. A wire you
-build with its own origin already keeps both senders' entry events.
-
-To observe departures, insert a [tap](exact.md#record-a-link-without-days)
-before the wire. Booking ahead bypasses `wire.put`, so replacing that
-method can miss packets. While a booked packet has yet to enter the wire,
-changing `delay_dist`, `loss_dist` or `debug` raises `ValueError`. For loss
-that varies during a run, install a function before the run and vary its
-answer with time. After removing a tap or loss function, a sender finishes
-its ordinary departures before booking ahead again.
-
-In v0.5.0 the wire drew loss and delay when its process reached the packet.
-With a shared random generator, a seeded run with random loss or delay can now differ.
-
 For packet admission, `put(packet)` returns `None` on a drop and any other
 value on acceptance. A demux passes through the selected output's result
 and drops packets with no route. A `TrTCM` passes through its output's result.
 A splitter passes through that of its first output, which gets the original
 packet. Ports, wires, schedulers and packet sinks return an already processed
 event on acceptance, so a yielding sender can continue immediately.
+
+## Links
+
+A host, port or scheduler adds the serialization delay, `8 * size / rate`
+seconds, and a [`Wire`](../ns/port/wire.py) adds the propagation delay.
+
+Connect `port.out = wire = Wire(env, 5e-6, origin=port.origin)` for 5 µs of
+propagation and set `wire.out` to the next element.
+
+A FIFO `Port` reads its rate and `out` when it admits a packet. Changing
+either affects only later admissions. Service starts when both packet and
+link are ready. Rate zero skips serialization and forwards inside `put()`.
+A `Host` or scheduler reads `out` when it chooses a packet to send.
+
+The delay of a `Wire` is a number of seconds or a function that returns one
+delay. The wire tests loss when a packet enters. If the delay is a function, it
+is then called once for each survivor. Entry time and delay are rounded to the
+nearest nanosecond. Delays overlap, but packets cannot overtake one another.
+`wire.packets_rec` counts entries including losses, and `wire.store.items`
+lists the packets in flight.
+In v0.5.0 the wire drew loss and delay later, when its process reached the
+packet. With a shared random generator, a seeded run with random loss or delay
+can now differ.
 
 Pass `origin=port.origin` to the wire following a port. Simultaneous FIFO
 deliveries run in origin order, then in sequence within each origin. The
@@ -128,6 +112,161 @@ a phase. Ordinary SimPy timeouts precede origin-ordered arrivals at the same
 time. An ACK that arrives at the retransmission deadline cancels the timeout
 regardless of which event was scheduled first.
 See the [TCP timing contract](tcp_timing.md) for the tested boundary behavior.
+
+### Booking ahead
+
+Normally a packet takes one event when its last bit leaves the sender, and a
+second one when it arrives at the far end of the wire. A host or scheduler has
+one more, for choosing the packet. If the delay of the wire is a number, the
+sender knows the arrival time in advance and books it at once. A host or
+scheduler then takes two events instead of three, a `Port` one instead of two.
+The packet arrives at the same time either way.
+
+Only a `Port`, a `Host` or a scheduler books ahead, and only when its `out` is a
+`Wire` that was given the sender's origin (`origin=port.origin`) and a delay of
+at least 1 ns. `Wire(env, 5e-6)` alone gets a new origin and never books. A
+packet takes the ordinary events instead if:
+
+- the delay is a function, so `lambda: 5e-6` costs one event more than `5e-6`;
+- the wire has a `loss_dist` or `debug=True`;
+- another element, such as a tap or a stage, is between sender and wire;
+- stages [share its buffer place](#scheduling-choices), because the place must
+  be released when the last bit has left;
+- a scheduler's link uses [credits](#link-credits), because the next choice
+  must see the credits of that moment;
+- a `Port` still has ordinary departures ahead of this one.
+
+PFC and telemetry do not prevent it. A `Port` with rate zero hands the packet
+over inside `put()`, so it has no event to save.
+
+A booked packet has left its sender at the exact end of serialization, even if
+the simulation stops at that instant: `current_packet`, `current_class` and
+`packet_in_service()` of a scheduler already exclude it. An ordinary departure
+stays resident until its event runs. Both still count for admission in that
+nanosecond. The sender sets `packet.current_time` to the entry time at once, but
+`wire.store` and `wire.packets_rec` include the packet only once it has
+entered. Read `wire.store` and `port.store` again for each new snapshot.
+
+These rules apply to changes during a run:
+
+- To watch departures, insert a [tap](exact.md#record-a-link-without-days)
+  before the wire. Replacing `wire.put` can miss packets that were booked.
+- While a booked packet has yet to enter the wire, setting `delay_dist`,
+  `loss_dist` or `debug` raises `ValueError`. For loss that varies, install a
+  function before the run and let its answer change.
+- A wire that books ahead has one sender. A second one gets a `ValueError` if
+  its packet enters before or together with the last booked one. To share a
+  wire, set `wire.delay_dist = lambda: delay` before the run. A wire that does
+  not have its sender's `origin` never books ahead.
+
+## Network
+
+[`Network(env, graph, rate, delay=0)`](../ns/topos/network.py) connects both
+directions of each edge in a simple undirected graph. Give nodes a `type` of
+`host` or `switch` and each host one link. `buffer_size` may follow `delay`, and
+the options after it are keywords. The options for queues and schedulers apply
+to every switch output. `credit` also applies to the hosts, and so does `pfc` if
+you give it `host_links=True`.
+
+| Option | Meaning | More |
+| --- | --- | --- |
+| `rate` | Bits/s of every link, unless its edge has `rate`. Required. | [Topologies](#topologies-and-routes) |
+| `delay` | Propagation seconds, unless its edge has `delay`. Default 0. | [Links](#links) |
+| `buffer_size` | Resident packets per switch output. Default unlimited. | [Limits](#time-size-and-observation) |
+| `server` | `"FIFO"` (default), `"SP"`, `"DRR"`, `"WRR"`, `"WFQ"` or `"VirtualClock"`. | [Scheduling](#scheduling-choices) |
+| `weights` | One value per class: weights, priorities for `"SP"`, seconds per bit for `"VirtualClock"`. Needed unless `server` is `"FIFO"`. | [Scheduling](#scheduling-choices) |
+| `flow_classes` | Maps a packet to its class. Default: its flow ID. | [Scheduling](#scheduling-choices) |
+| `waiting_limit` | Waiting packets per switch output. 0 (default) is unlimited. | [Limits](#time-size-and-observation) |
+| `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | [ECN](#ecn) |
+| `pfc` | A `PFC` that pauses the switch before a long queue, and hosts too with `host_links=True`. | [PFC](#priority-flow-control) |
+| `credit` | A `Credit` for every link into a switch. Not with `pfc`. | [Credits](#link-credits) |
+| `telemetry` | Switches stamp HPCC data. Default `False`. | [HPCC](#hpcc) |
+
+Pass a [host path](../ns/topos/routing.py) to `net.route(fid, path)` to route
+data and replies. Send via `net.hosts[src].tx` and set
+`net.hosts[dst].receivers[fid]` to the sink. Give TCP and RoCE endpoints
+`host=net.hosts[node]`. A packet without a route raises an error.
+
+Each direction of a link is an output followed by a `Wire`, also at zero delay.
+The output `net.ports[u, v]` is a host, port or scheduler, and its `out` starts
+as `net.wires[u, v]`. You can put a stage between them:
+
+```python
+stage.out = net.ports[u, v].out
+net.ports[u, v].out = stage
+```
+
+The [fat-tree example](../examples/fattree.py) shows how to replace a
+transmitter. For a [shared buffer](#scheduling-choices), use
+`net.switches[u].egress_ports[net.port_numbers[u, v]]`.
+
+PAUSE frames and credits take the `reverse_delay` of `pfc` or `credit`, which
+defaults to zero, so set it to the link delay.
+
+Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite
+simulations can drain with `env.run()` if no monitor or source runs forever.
+Otherwise use an explicit observation boundary and inspect outstanding work. A
+user process that samples at a completion timestamp can run before the
+delivery.
+
+## Topologies and routes
+
+Each of these modules in [`ns/topos`](../ns/topos/) has a `build` function that
+returns a NetworkX graph for [`Network`](../ns/topos/network.py).
+
+| Call | Shape |
+| --- | --- |
+| `fattree.build(k)` | Three layers of `k`-port switches, with `k**3 / 4` hosts. |
+| `leaf_spine.build(leaves, spines, hosts_per_leaf=1)` | Every leaf links to every spine. |
+| `rail.build(gpus, gpus_per_server, nics_per_asw, psws)` | A rail-optimized GPU fabric. |
+| `dragonfly.build(routers_per_group, global_ports_per_router, hosts_per_router=1)` | Fully meshed groups, one link between each pair of groups. |
+| `torus.build(dim, n)` | A ring, grid or cube that wraps around, one host per switch. |
+
+Every node has a `type`, "host" or "switch", and a `layer`. The builders set no
+rate or delay, so `rate` (bits/s) and `delay` (seconds) of `Network` apply to
+every link. Set the `rate` or `delay` attribute of an edge to override them in
+both directions. You can also pass your own graph if each node has a `type` and
+each host has one link.
+
+A path is a list of node names from one host to another.
+[`ns.topos.routing`](../ns/topos/routing.py) finds them:
+
+- `shortest_path(graph, src, dst)` returns one shortest path.
+- `all_shortest_paths(graph, src, dst)` returns all of them, for nodes whose
+  names can be sorted, such as all integers or all strings.
+- `ecmp(paths, flow_id, seed=0)` picks one of them by a hash of the flow ID.
+  This hash is not that of Days. To compare with Days use `fat_tree_ecmp` or
+  `rail.ECMP`.
+- `fat_tree_ecmp(paths, flow_hash)` picks one on a fat tree as Days does, with
+  the hash from `fat_tree_flow_hash`.
+
+Here two spines give two paths between hosts on different leaves, and the
+uplinks are faster than the host links.
+
+```python
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import leaf_spine
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+env = simpy.Environment()
+graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "leaf_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+paths = all_shortest_paths(graph, 4, 6)
+net.route(0, ecmp(paths, 0))
+net.hosts[6].receivers[0] = sink = PacketSink(env)
+ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
+env.run()
+print(paths, sink.packets_received[0])
+# [[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
+```
 
 ## Rail ECMP
 
@@ -264,13 +403,8 @@ keeps its turn. An idle scheduler has no pending event. It reads `out` at the
 choice, so rewiring affects packets still waiting. An optional `origin` orders
 simultaneous events within a phase.
 
-With a dedicated fixed wire, a packet takes two events: the choice and the
-arrival at the far end. The next choice can run as soon as the transmission
-ends. At that instant the read-only properties `current_packet` and
-`current_class` and the method `packet_in_service()` already exclude the
-finished packet. In all other cases the departure is a third event. A shared
-buffer needs it to release its place on time, and a link with credits to count
-the credits when it becomes free.
+With a fixed wire of its own, a scheduler [books ahead](#booking-ahead). The
+next choice can then run as soon as the transmission ends.
 
 By default each flow has its own class. A `flow_classes` function assigns
 the class at admission without changing the packet's routing ID. For Days'
@@ -423,10 +557,11 @@ PAUSE would go to the last host or scheduler before it. A `FIFOServer` works.
 PFC counts whole bytes and rounds a fractional packet size up.
 Both PAUSE and RESUME take 64 bytes at the upstream link rate plus
 `reverse_delay` seconds of reverse propagation. For unequal input delays
-pass a function of the upstream transmitter. The forward propagation delay
-comes from the connected `Wire`. With maximum frame size `F` bytes,
-rate `R` bits/s, forward propagation `P` ns and total reverse control
-delay `D` ns, Days requires this headroom for each active priority.
+pass a function of the upstream transmitter. With maximum frame size `F`
+bytes, rate `R` bits/s, propagation delay `P` ns and total reverse control
+delay `D` ns, Days requires this headroom for each active priority. `P` is the
+delay of the incoming link, that is of the `Wire` from the paused sender to
+this queue.
 
 ```text
 buffer_capacity - xoff >= (F - 1) + ceil(R * (P + D) / 8e9) + F
@@ -823,65 +958,6 @@ on stale replies. The final ACK freezes the controller before any tied
 timer fires. With `variable_window=True`, the sender scales a positive
 `window` by the current rate divided by the maximum rate, rounding down
 to whole bytes with a minimum of one.
-
-## Topologies and routes
-
-Each of these modules in [`ns/topos`](../ns/topos/) has a `build` function that
-returns a NetworkX graph for [`Network`](../ns/topos/network.py).
-
-| Call | Shape |
-| --- | --- |
-| `fattree.build(k)` | Three layers of `k`-port switches, with `k**3 / 4` hosts. |
-| `leaf_spine.build(leaves, spines, hosts_per_leaf=1)` | Every leaf links to every spine. |
-| `rail.build(gpus, gpus_per_server, nics_per_asw, psws)` | A rail-optimized GPU fabric. |
-| `dragonfly.build(routers_per_group, global_ports_per_router, hosts_per_router=1)` | Fully meshed groups, one link between each pair of groups. |
-| `torus.build(dim, n)` | A ring, grid or cube that wraps around, one host per switch. |
-
-Every node has a `type`, "host" or "switch", and a `layer`. The builders set no
-rate or delay, so `rate` (bits/s) and `delay` (seconds) of `Network` apply to
-every link. Set the `rate` or `delay` attribute of an edge to override them in
-both directions. You can also pass your own graph if each node has a `type` and
-each host has one link.
-
-A path is a list of node names from one host to another.
-[`ns.topos.routing`](../ns/topos/routing.py) finds them:
-
-- `shortest_path(graph, src, dst)` returns one shortest path.
-- `all_shortest_paths(graph, src, dst)` returns all of them, for nodes whose
-  names can be sorted, such as all integers or all strings.
-- `ecmp(paths, flow_id, seed=0)` picks one of them by a hash of the flow ID.
-  This hash is not that of Days. To compare with Days use `fat_tree_ecmp` or
-  `rail.ECMP`.
-- `fat_tree_ecmp(paths, flow_hash)` picks one on a fat tree as Days does, with
-  the hash from `fat_tree_flow_hash`.
-
-Here two spines give two paths between hosts on different leaves, and the
-uplinks are faster than the host links.
-
-```python
-import simpy
-
-from ns.packet.constant import ConstantSource
-from ns.packet.sink import PacketSink
-from ns.topos import leaf_spine
-from ns.topos.network import Network
-from ns.topos.routing import all_shortest_paths, ecmp
-
-env = simpy.Environment()
-graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
-for _, _, edge in graph.edges(data=True):
-    if edge["type"] == "leaf_spine":
-        edge["rate"] = 16e9
-net = Network(env, graph, rate=8e9, delay=100e-9)
-
-paths = all_shortest_paths(graph, 4, 6)
-net.route(0, ecmp(paths, 0))
-net.hosts[6].receivers[0] = sink = PacketSink(env)
-ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
-env.run()
-print(paths, sink.packets_received[0])
-# [[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
-```
 
 ## Collective transfers
 

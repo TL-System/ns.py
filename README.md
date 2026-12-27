@@ -154,7 +154,16 @@ the protocols and where to read about each.
 * `Host`: the network card that the flows of one host share, with one transmit queue.
 * `Port`: an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the simple tail-drop mechanism to drop packets.
 * `REDPort`: an output port that drops packets with the Random Early Detection (RED) mechanism.
-* `Wire`: a network wire (cable) that carries the propagation delay, fixed or drawn from a distribution, and can lose packets. There is no need to model the bandwidth of the wire, as that is modeled by its upstream `Port` or scheduler.
+* `Wire`: a network wire (cable) that carries the propagation delay and can lose packets. Its delay is a number of seconds, `Wire(env, 5e-6)`, or a function (a distribution) that gives one delay per packet. Use a number for a fixed delay: it is faster, because a port, host or scheduler can then [book the arrival](docs/model_notes.md#booking-ahead) at the far end ahead, which saves one event per packet. There is no need to model the bandwidth of the wire, as its upstream `Port` or scheduler does that.
+
+`Port`, `Host` and the schedulers have no propagation delay of their own. The wire after them has it:
+
+```python
+port.out = wire = Wire(env, 5e-6, origin=port.origin)
+wire.out = sink  # the next component
+```
+
+`origin=port.origin` marks the wire as this port's own. Without it the wire works too, but nothing is booked ahead.
 
 ### Link control
 
@@ -207,7 +216,7 @@ schedulers of a switch.
 
 ### Topologies and `Network`
 
-* [`Network`](ns/topos/network.py): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both.
+* [`Network`](ns/topos/network.py): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both. Each direction of a link is an output (a host, port or scheduler), `net.ports[u, v]`, followed by a `Wire`, `net.wires[u, v]`, also at delay zero, so you can [put a stage between them](docs/model_notes.md#network).
 * `build` in [`fattree`](ns/topos/fattree.py), [`leaf_spine`](ns/topos/leaf_spine.py), [`rail`](ns/topos/rail.py), [`torus`](ns/topos/torus.py) and [`dragonfly`](ns/topos/dragonfly.py): make the graphs of these topologies.
 * [`ns/topos/utils.py`](ns/topos/utils.py): read a GraphML file, make random flows and fill forwarding tables, for scripts that wire their own switches.
 
