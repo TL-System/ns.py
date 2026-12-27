@@ -120,6 +120,7 @@ class Flow:
             packet_size = self.size_dist()
             if not math.isfinite(packet_size) or packet_size < 0:
                 raise ValueError("application size must be finite and nonnegative.")
+
             # Both quantities are bytes; a short final arrival exhausts the budget.
             packet_size = min(packet_size, limit - self._generated_bytes)
             new_bytes += packet_size

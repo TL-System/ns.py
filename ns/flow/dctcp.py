@@ -132,6 +132,7 @@ class DCTCP(TCPReno):
         marked_window = self._observe(newly_acked, ack, next_seq, ece)
         self._last_ack = ack
         self.duplicate_acks = 0
+
         # Then choose one reaction of the congestion window.
         high = self.recovery_high_sequence
         if self.in_fast_recovery:

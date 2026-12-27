@@ -238,6 +238,7 @@ class DCQCN:
         # Count them all at once, and move the timer past `now_ns`.
         ticks = (now_ns - self.next_alpha_ns) // self.alpha_resume_interval_ns + 1
         self.next_alpha_ns += ticks * self.alpha_resume_interval_ns
+
         # Each update is alpha = (1 - g) * alpha, plus g if a mark arrived in the interval.
         # Only the first tick can see a mark. Floor each decay individually.
         keep = DCQCN_ALPHA_ONE - self.g_q63
