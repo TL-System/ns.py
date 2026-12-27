@@ -115,7 +115,7 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
   and [link credits](docs/model_notes.md#link-credits).
 - [Collectives](docs/model_notes.md#collective-transfers) and
   [NVLink](docs/model_notes.md#nvlink-on-a-rail-fabric).
-- [Leaf-spine, rail, torus and Dragonfly](docs/protocols.md) topologies.
+- [Leaf-spine, rail, torus and Dragonfly](docs/model_notes.md#topologies-and-routes) topologies.
 - [ECMP](docs/model_notes.md#rail-ecmp) and
   [per-packet spraying](docs/model_notes.md#per-packet-spraying) in several
   modes.
