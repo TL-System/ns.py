@@ -1,5 +1,6 @@
 """Replay Days scalar packet traces through real switches."""
 
+from collections.abc import Hashable, Sequence
 from itertools import count, pairwise
 from pathlib import Path
 from typing import Any
@@ -29,18 +30,21 @@ def observe_path(
     net: Network,
     rec: Recorder,
     fid: int,
-    path: list[int],
+    path: Sequence[Hashable],
     *,
     feedback: bool = False,
+    egress_links: list[int] | None = None,
 ) -> list[int]:
     """Tap both sides of each wire without replacing the forwarding decision."""
-    links = [net.ports[edge].origin.number for edge in pairwise(path)]
+    ports = [net.ports[edge].origin.number for edge in pairwise(path)]
+    # An NVLink notification has a link number but shares the sending host's port.
+    links = ports if egress_links is None else [egress_links[p] for p in ports]
     # Days records the next egress as the target, even on a shared input.
-    targets = links[1:] + [net.hosts[path[-1]].origin.number]
-    for edge, link, target in zip(pairwise(path), links, targets, strict=True):
+    targets = ports[1:] + [net.hosts[path[-1]].origin.number]
+    for edge, source, link, target in zip(pairwise(path), ports, links, targets, strict=True):
         tx, wire = net.ports[edge], net.wires[edge]
         end = "feedback" if feedback else "delivered"
-        before = rec.departure(tx.out, link=link, source=link, target=target)
+        before = rec.departure(tx.out, link=link, source=source, target=target)
         after = rec.arrival(
             wire.out,
             link=link,

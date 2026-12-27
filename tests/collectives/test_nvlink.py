@@ -2,7 +2,6 @@
 
 import csv
 import json
-from itertools import pairwise
 from math import inf, nan
 from pathlib import Path
 from typing import cast
@@ -25,7 +24,6 @@ from ns.collectives import (
 )
 from ns.collectives.nvlink import NVLink
 from ns.collectives.runner import Collective
-from ns.demux.fib_demux import FIBDemux
 from ns.flow.cc import TCPReno
 from ns.flow.flow import Flow
 from ns.host.host import Host
@@ -38,7 +36,7 @@ from ns.topos.network import Network
 from ns.utils.recorder import Recorder
 from ns.utils.schedule import seconds, to_ns
 from scripts.days_reference import FIXTURES
-from tests.topos.test_days_network import check_trace
+from tests.topos.test_days_network import check_trace, observe_path
 
 
 @pytest.mark.parametrize(
@@ -65,29 +63,12 @@ def test_days_nvlink(tmp_path: Path, name: str, messages: list[Message]) -> None
     for edge in net.ports:
         _ = net.wires[edge]
 
-    def observe(fid: int, path: list[int], feedback: bool) -> list[int]:
-        ports = [net.ports[e].origin.number for e in pairwise(path)]
-        targets = ports[1:] + [net.hosts[path[-1]].origin.number]
-        for edge, src, dst in zip(pairwise(path), ports, targets, strict=True):
-            tx, wire = net.ports[edge], net.wires[edge]
-            end = "feedback" if feedback else "delivered"
-            before = rec.departure(tx.out, link=links[src], source=src, target=dst)
-            after = rec.arrival(
-                wire.out,
-                link=links[src],
-                node=dst,
-                disposition=end if edge[1] == path[-1] else None,
-            )
-            tx.out = FIBDemux(ends={fid: before}, default=tx.out)
-            wire.out = FIBDemux(ends={fid: after}, default=wire.out)
-        return [links[port] for port in ports]
-
     def pair(flow: Flow, src: Host, dst: Host) -> tuple[TCPPacketGenerator, TCPSink]:
         path = cast(list[int], flow.path)
         sender = TCPPacketGenerator(env, flow, TCPReno(mss=1000, cwnd=2000), host=src)
         sink = TCPSink(env, host=dst)
-        forward = observe(flow.fid, path, False)
-        reverse = observe(flow.fid, path[::-1], True)
+        forward = observe_path(net, rec, flow.fid, path, egress_links=links)
+        reverse = observe_path(net, rec, flow.fid, path[::-1], feedback=True, egress_links=links)
         sender.out = rec.source(src.tx, route=forward, kind="tcp_data")
         sink.out = rec.source(dst.tx, route=reverse, kind="tcp_ack")
         return sender, sink
