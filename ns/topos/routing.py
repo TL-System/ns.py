@@ -25,9 +25,9 @@ numbers bit by bit, so that both simulators send a flow the same way.
 """
 
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cache, lru_cache
 from hashlib import blake2b
 from heapq import heappop, heappush
 from itertools import count
@@ -308,7 +308,7 @@ def spray_indices(path_count: int, flow_key: int, mode: str, seed: int) -> Itera
     if path_count < 1:
         raise ValueError("Give at least one path for spraying.")
     if mode not in ("random", "permute"):
-        raise ValueError("Choose 'random' or 'permute' as the spray mode.")
+        raise ValueError("Choose 'random', 'permute' or 'ecmp' as the spray mode.")
     if not isinstance(seed, int):
         raise ValueError("Give an integer seed for spraying.")
 
@@ -320,16 +320,13 @@ def entropy_paths(
     switches: Iterable[Hashable],
     flow_key: int,
     seed: int,
-    entropy_count: int | None,
-) -> list[int]:
-    """Map each entropy value to a path index, as in Days' ecmp_rank.
+) -> Callable[[int], int]:
+    """Return a function from entropy value to path index, as in Days' ecmp_rank.
 
     Ultra Ethernet 1.0.2 §§3.6.16.1 and 3.6.16.3 vary the entropy value
-    between packets. A fixed value always leads down the same path, so we
-    can do the switches' work once when installing the flow.
+    between packets. A fixed value always leads down the same path, so the
+    switches' work is done just once, when the flow first uses the value.
     """
-    if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
-        raise ValueError("Give an integer entropy_count from 1 to 65536.")
     if not isinstance(seed, int):
         raise ValueError("Give an integer seed for spraying.")
 
@@ -338,6 +335,7 @@ def entropy_paths(
     number = {switch: i for i, switch in enumerate(switches)}
     tagged_seed = seed ^ int.from_bytes(b"SPRAY_HP")
 
+    @cache
     def choose(value: int) -> int:
         candidates = list(range(len(paths)))
         for hop in range(len(paths[0]) - 2):
@@ -355,7 +353,7 @@ def entropy_paths(
                 candidates = list(outputs.values())[draw % len(outputs)]
         return candidates[0]
 
-    return [choose(value) for value in range(entropy_count)]
+    return choose
 
 
 def spray(

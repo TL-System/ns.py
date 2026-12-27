@@ -231,10 +231,12 @@ ecmp [0, 6, 0, 2]
 each path once per round. Every round draws a new starting position and
 walks forward or backward from there.
 
-`ecmp` walks through **entropy values** the same way. Each switch with
-a choice hashes the flow key and the value to pick an output. With
-`entropy_count=4`, a round uses values 0 to 3 once each. Here three values
-lead to core 1 and one to core 3. Even a full round can miss a path.
+`ecmp` walks through **entropy values** the same way. The sender needs no
+knowledge of the paths: it changes a number in the packet, and each switch
+with a choice hashes that number, together with the flow key, the seed and
+its own position, to pick an output. With `entropy_count=4`, a round uses
+values 0 to 3 once each. Here three values lead to core 1 and one to core 3.
+Even a full round can miss a path. More values spread the packets more evenly.
 
 With the same seed (default 0) and integer flow ID, the order repeats across
 runs. Supply an integer `flow_key` for a named flow or to

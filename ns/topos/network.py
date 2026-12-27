@@ -441,9 +441,9 @@ class Network:
         Give equal-length paths between the same hosts, in the order returned
         by `ns.topos.routing.all_shortest_paths`. "permute" (the default)
         visits each path once per round. "random" draws independently for
-        every send. "ecmp" visits each of `entropy_count` values (1 to 65536)
-        once per round. Each switch hashes the value to pick an output, so
-        several values can take the same path.
+        every send. "ecmp" needs an `entropy_count` (1 to 65536) and visits
+        each of that many values once per round. Each switch hashes the value
+        to pick an output, so several values can take the same path.
 
         The seed (default 0) and a numeric flow key make the choices repeatable.
         The key defaults to an integer flow ID. For a Days replay pass its
@@ -478,9 +478,11 @@ class Network:
         # In ECMP mode the same permutation walks the entropy values instead
         # of the paths. Look up which path each value takes through the switches.
         if mode == "ecmp":
-            ranks = entropy_paths(paths, self.switches, key, seed, entropy_count)
-            values = spray_indices(len(ranks), key, "permute", seed)
-            choices = (ranks[value] for value in values)
+            if not isinstance(entropy_count, int) or not 1 <= entropy_count <= 65536:
+                raise ValueError("Give an integer entropy_count from 1 to 65536.")
+            path_of = entropy_paths(paths, self.switches, key, seed)
+            values = spray_indices(entropy_count, key, "permute", seed)
+            choices = (path_of(value) for value in values)
         else:
             if entropy_count is not None:
                 raise ValueError("Only ecmp spraying uses entropy_count.")
