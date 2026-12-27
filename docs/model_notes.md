@@ -172,6 +172,62 @@ Set `reverse_delay` to the link's propagation delay. [HPCC](#hpcc) reserves
 space for one stamp per data switch. ACKs and NACKs carry those stamps
 unchanged, even when they visit more or fewer switches on the way back.
 
+## Per-packet spraying
+
+ECMP chooses a path once per flow. [`net.spray`](../ns/topos/network.py)
+chooses again for every data packet. Here the same eight packets cross a
+fat tree three times. Each of the four paths passes through a different
+core switch, numbered 0 to 3.
+
+```python
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import fattree
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+graph = fattree.build(4)
+paths = all_shortest_paths(graph, 20, 32)
+
+for policy in ("ECMP", "random", "permute"):
+    env = simpy.Environment()
+    net = Network(env, graph, rate=8e9)
+    if policy == "ECMP":
+        net.route(0, ecmp(paths, 0, seed=7))
+    else:
+        net.spray(0, paths, mode=policy, seed=7)
+
+    net.hosts[32].receivers[0] = PacketSink(env)
+    ConstantSource(net.hosts[20], packet_size=1000, interval=1e-6, size=8000)
+    env.run()
+    print(policy, [net.switches[i].demux.packets_received for i in range(4)])
+```
+
+```text
+ECMP [0, 0, 8, 0]
+random [4, 2, 1, 1]
+permute [2, 2, 2, 2]
+```
+
+`random` draws independently for every send. `permute` (the default) visits
+each path once per round, starting at a seeded position and walking forward
+or backward. With the same seed (default 0) and integer flow ID, the order
+repeats across runs. Supply an integer `flow_key` for a named flow or to
+[repeat Days' choices](exact.md#per-packet-spraying).
+
+The first switch writes the path number into `packet.spray_index` before
+the output queue can drop it. A retransmission gets a fresh choice. The
+flow ID and scheduling class stay the same on every path. ACKs, NACKs,
+ECN echoes and CNPs retrace the first path in the list unless you give
+`reply_path` separately. PAUSE frames and credits still go back one link.
+
+Different queueing delays can reorder packets. TCP responds with duplicate
+ACKs and may retransmit a segment that is still on the way. For reliable
+RoCE, use selective recovery. Go-back-N treats reordering as loss. Days
+refuses spraying with Go-back-N, HPCC or Swift.
+
 ## Scheduling choices
 
 All six schedulers [share a service loop](../ns/scheduler/base.py). Each
