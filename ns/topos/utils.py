@@ -14,7 +14,7 @@ from typing import Any
 
 import networkx as nx
 
-from ns.flow.flow import Flow
+from ns.flow.flow import ACK_ID_OFFSET, Flow
 
 
 def read_topo(fname: str) -> nx.Graph | None:
@@ -132,7 +132,7 @@ def generate_fib(
             if not isinstance(flow.fid, int):
                 raise ValueError("TCP ACK routing requires integer flow IDs.")
             flow_ids.add(flow.fid)
-        if any(fid + 10000 in flow_ids for fid in flow_ids):
+        if any(fid + ACK_ID_OFFSET in flow_ids for fid in flow_ids):
             raise ValueError("TCP ACK flow IDs collide with data flow IDs.")
 
     # Number each node's ports and start its flow tables empty.
@@ -166,7 +166,9 @@ def generate_fib(
             # the port on which the data came in.
             if tcp:
                 assert isinstance(flow.fid, int)  # Validated above for ACK IDs.
-                G.nodes[z]["flow_to_port"][flow.fid + 10000] = G.nodes[z]["nexthop_to_port"][a]
-                G.nodes[z]["flow_to_nexthop"][flow.fid + 10000] = a
+                G.nodes[z]["flow_to_port"][flow.fid + ACK_ID_OFFSET] = G.nodes[z][
+                    "nexthop_to_port"
+                ][a]
+                G.nodes[z]["flow_to_nexthop"][flow.fid + ACK_ID_OFFSET] = a
 
     return G

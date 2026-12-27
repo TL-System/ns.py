@@ -14,6 +14,10 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any
 
+# Without a `Host`, the ACKs of TCP flow `fid` travel as flow `fid + ACK_ID_OFFSET`, so that switches
+# can send them another way than the data.
+ACK_ID_OFFSET = 10000
+
 
 class AppType(Enum):
     """The kind of application. The methods of `Flow` only ask whether it is a bulk transfer."""
@@ -27,8 +31,8 @@ class AppType(Enum):
 class Flow:
     """A dataclass for keeping track of all the properties of a network flow."""
 
-    # Numeric flow ID. The ACKs of a TCP flow use fid + 10000, unless the sender is on a `Host`,
-    # where they keep fid.
+    # Numeric flow ID. The ACKs of a TCP flow use fid + ACK_ID_OFFSET, unless the sender is on a
+    # `Host`, where they keep fid.
     fid: int
 
     # The source and destination elements.

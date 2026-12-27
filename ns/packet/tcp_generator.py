@@ -30,7 +30,7 @@ import simpy
 
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
-from ns.flow.flow import Flow
+from ns.flow.flow import ACK_ID_OFFSET, Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.utils.schedule import NS_PER_SECOND, ScheduledEvent, call_at, seconds, to_ns
@@ -159,7 +159,7 @@ class TCPPacketGenerator:
 
         # The flow ID that ACKs for this connection carry. Without a host the
         # sink adds 10000, so that switches can route ACKs apart from data.
-        self._ack_id = flow.fid if host is not None else flow.fid + 10000
+        self._ack_id = flow.fid if host is not None else flow.fid + ACK_ID_OFFSET
 
         # A transmission ID reserved for the first packet, used only with a host.
         self._first_uid: int | None = None

@@ -32,7 +32,7 @@ from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
-from ns.topos.order import name_key, switch_key
+from ns.topos.order import sort_nodes
 from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
@@ -288,40 +288,18 @@ class Network:
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")
 
-        # Sort the nodes into the two kinds.
-        hosts, switches = [], []
         for node, kind in graph.nodes(data="type"):
-            if kind == "host":
-                # A host has one network card, so it needs no forwarding table.
-                if len(graph[node]) != 1:
-                    raise ValueError(f"Host {node!r} needs exactly one link.")
-                hosts.append(node)
-            elif kind == "switch":
-                switches.append(node)
-            else:
+            if kind not in ("host", "switch"):
                 raise ValueError(f"Node {node!r} needs type 'host' or 'switch'.")
+
+            # A host has one network card, so it needs no forwarding table.
+            if kind == "host" and len(graph[node]) != 1:
+                raise ValueError(f"Host {node!r} needs exactly one link.")
 
         # The order of the nodes fixes every number below, and thereby who goes
         # first among events of the same nanosecond (see the class docstring).
-        # Days numbers fat-tree and Dragonfly hosts by slot across switches.
-        # Ports follow (switch, neighbor), with host neighbors first.
-
-        # First the switches: by tier, then by name.
-        switches.sort(key=lambda s: switch_key(graph, s))
-
-        # A host's slot is its place among the hosts of its edge switch (in a fat
-        # tree) or router (in a Dragonfly).
-        slots = {}
-        for s in switches:
-            if graph.nodes[s].get("layer") in ("edge", "router"):
-                rack = [v for v in graph[s] if graph.nodes[v]["type"] == "host"]
-                slots.update({h: i for i, h in enumerate(sorted(rack, key=name_key))})
-
-        # Then the hosts: by slot, so that the first host of every switch comes
-        # before any second one, then by name.
-        hosts.sort(key=lambda h: (slots.get(h, 0), name_key(h)))
-
-        # One ranking of all nodes, hosts first.
+        # One ranking of all nodes, hosts first. Ports follow (switch, neighbor).
+        hosts, switches = sort_nodes(graph)
         order = {node: i for i, node in enumerate(hosts + switches)}
 
         # The graph itself, for its node attributes. NVLink reads `server` there.
