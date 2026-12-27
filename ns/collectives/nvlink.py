@@ -1,5 +1,8 @@
+"""Time messages inside one server without sending packets through the network."""
+
 from collections import Counter
 from collections.abc import Callable, Generator, Hashable, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import simpy
@@ -19,6 +22,47 @@ from ns.utils.schedule import (
 
 if TYPE_CHECKING:
     from ns.collectives.runner import Collective
+
+
+@dataclass
+class _Reduction:
+    """One NVLS timer shared by all recipients of a stripe."""
+
+    duration_ns: int
+    done: simpy.Event | None = None
+
+    def start(self, head: Host) -> simpy.Event:
+        """The first broadcast starts the timer after all contributions arrive."""
+        if self.done is None:
+            head.next_packet_id()
+            end_ns = to_ns(head.env.now) + self.duration_ns
+            self.done = ScheduledEvent(head.env, end_ns, TIMER, head.origin.draw())
+        return self.done
+
+
+@dataclass
+class LocalTransfer:
+    """A sender timer followed by a fixed trip from sender to receiver."""
+
+    delay_ns: int  # Total time from release to receipt.
+    lane_ns: int  # Time in flight, common to this directed pair of ranks.
+    reduction: _Reduction | None = None  # Only for an NVLS broadcast.
+
+    def notify(self, src: Host, acked: simpy.Event) -> Generator[simpy.Event]:
+        """Wake the sender after its timer and return when the bytes arrive."""
+        env = src.env
+
+        # Days assigns a packet ID even to a timer. Skipping it would change
+        # the IDs of later packets that this host sends over the network.
+        src.next_packet_id()
+        arrival_ns = to_ns(env.now) + self.delay_ns
+        send_ns = arrival_ns - self.lane_ns
+        yield ScheduledEvent(env, send_ns, TIMER, src.origin.draw())
+        acked.succeed(env.now)
+
+        # Reserve the arrival's place in the order only when the sender fires.
+        # Arrivals precede timers at the same instant.
+        yield ScheduledEvent(env, arrival_ns, ARRIVAL, src.origin.draw())
 
 
 class NVLink:
@@ -47,10 +91,80 @@ class NVLink:
         self.mtu = mtu  # Bytes.
         self.model = model
 
-    def _delay(self, size: int, shared: int) -> int:
-        # Round up separately as each hop converts bytes to bits.
-        tail = serialization_ns(min(size, self.mtu), self.rate)
-        return 2 * self.delay_ns + serialization_ns(shared, self.rate) + tail
+    def _delay(self, size: int, port_bytes: int) -> int:
+        # The sender serializes its share of the traffic. The switch still
+        # has one packet to forward. Round each byte-to-bit transmission up.
+        sender_ns = serialization_ns(port_bytes, self.rate)
+        switch_ns = serialization_ns(min(size, self.mtu), self.rate)
+        return 2 * self.delay_ns + sender_ns + switch_ns
+
+    def _port_bytes(self, local: list[Message], all_to_all: bool) -> dict[int, int]:
+        """How many bytes share the port with each local message, including its own."""
+        if not all_to_all:
+            return {m.id: m.size for m in local}
+
+        # In an all-to-all the local sends start together. The port model
+        # treats every send from this rank as if it had this message's size.
+        if self.model == "port":
+            sends = Counter(m.src for m in local)
+            return {m.id: m.size * sends[m.src] for m in local}
+
+        # For uneven traffic, the load model counts actual bytes and charges
+        # the busier of the sender's output and the receiver's input.
+        outgoing: Counter[int] = Counter()
+        incoming: Counter[int] = Counter()
+        for m in local:
+            outgoing[m.src] += m.size
+            incoming[m.dst] += m.size
+
+        return {m.id: max(outgoing[m.src], incoming[m.dst]) for m in local}
+
+    def _reductions(self, local: list[Message], reduction: float) -> dict[int, _Reduction]:
+        """Each stripe needs one reduction at its head, regardless of fan-out."""
+        # All recipients get the same bytes from the same head. Keep one
+        # copy per stripe so each counts just once against the head's port.
+        broadcasts = {}
+        for m in local:
+            if not m.reduce:
+                broadcasts[m.channel] = m
+
+        stripes = Counter(m.src for m in broadcasts.values())
+        reduce_ns = to_ns(reduction)
+        reductions = {}
+        for channel, m in broadcasts.items():
+            port_bytes = stripes[m.src] * m.size
+            send_ns = serialization_ns(port_bytes, self.rate)
+            reductions[channel] = _Reduction(reduce_ns + send_ns)
+        return reductions
+
+    def _transfers(self, local: list[Message], spec: Schedule) -> dict[int, LocalTransfer]:
+        """Split each delay into a sender timer and a shared lane delay."""
+        port_bytes = self._port_bytes(local, spec.all_to_all)
+        delays = {}
+        lanes = {}
+        for m in local:
+            delay_ns = self._delay(m.size, port_bytes[m.id])
+            delays[m.id] = delay_ns
+
+            # Days uses one lane per direction. Leave a positive timer even
+            # for the shortest send (1 ns). Longer sends wait the rest at source.
+            pair = (m.src, m.dst)
+            lane_ns = delay_ns - 1
+            if pair not in lanes or lane_ns < lanes[pair]:
+                lanes[pair] = lane_ns
+
+        reductions = {}
+        if spec.reduction is not None:
+            reductions = self._reductions(local, spec.reduction)
+
+        # Only now do we know the shortest send on every lane.
+        transfers = {}
+        for m in local:
+            transfer = LocalTransfer(delays[m.id], lanes[m.src, m.dst])
+            if not m.reduce:
+                transfer.reduction = reductions.get(m.channel)
+            transfers[m.id] = transfer
+        return transfers
 
     def plan(
         self,
@@ -88,45 +202,26 @@ class NVLink:
             return None
 
         local = [m for m in messages if server[m.src] == server[m.dst]]
-        sent, received = Counter(), Counter()
-        if spec.all_to_all:
-            for m in local:
-                sent[m.src] += m.size if self.model == "load" else 1
-                received[m.dst] += m.size
-        delays, lanes, reduced = {}, {}, {}
-        for m in local:
-            port = (
-                max(m.size, sent[m.src], received[m.dst])
-                if self.model == "load"
-                else m.size * sent.get(m.src, 1)
-            )
-            d = delays[m.id] = self._delay(m.size, port)
-            lanes[m.src, m.dst] = min(lanes.get((m.src, m.dst), d - 1), d - 1)
         if spec.reduction is not None and len(local) != len(messages):
             raise ValueError("NVLS needs all ranks on one server.")
-        stripes = Counter({m.channel: m.dst for m in spec if m.reduce}.values())
+        transfers = self._transfers(local, spec)
 
         def notify(m: Message) -> Generator[simpy.Event]:
-            """The shortest send on each directed lane spends 1 ns at the sender."""
-            src, stripe = net.hosts[hosts[m.src]], m.channel
-            if (ready := wait(m)) is not None:
+            """Release the local send after its prerequisites and any reduction."""
+            src = net.hosts[hosts[m.src]]
+            transfer = transfers[m.id]
+            ready = wait(m)
+            if ready is not None:
                 yield ready
-            if spec.reduction is not None and not m.reduce:
-                if stripe not in reduced:
-                    src.next_packet_id()
-                    work = serialization_ns(stripes[m.src] * m.size, self.rate)
-                    when = to_ns(env.now) + to_ns(spec.reduction) + work
-                    reduced[stripe] = ScheduledEvent(env, when, TIMER, src.origin.draw())
-                yield reduced[stripe]
+            if transfer.reduction is not None:
+                yield transfer.reduction.start(src)
+
             run.started[m.id] = env.now
             if turns and ready is not None and len(local) < len(messages):
                 with turns[m.src].request() as turn:
                     yield turn
-            src.next_packet_id()  # Days assigns an ID even to a notify timer.
-            end = to_ns(env.now) + delays[m.id]
-            yield ScheduledEvent(env, end - lanes[m.src, m.dst], TIMER, src.origin.draw())
-            run.acked[m.id].succeed(env.now)
-            yield ScheduledEvent(env, end, ARRIVAL, src.origin.draw())
+
+            yield from transfer.notify(src, run.acked[m.id])
             run._last_ack = env.now
             run.received[m.id].succeed(env.now)
 

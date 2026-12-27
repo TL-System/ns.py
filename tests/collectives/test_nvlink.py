@@ -219,6 +219,21 @@ def test_nvls_reuses_heads_and_clips_the_last_stripe() -> None:
     assert run.completion_time == seconds(83)
 
 
+def test_two_nvls_runs_have_separate_reduction_timers() -> None:
+    env = simpy.Environment()
+    net = Network(env, rail.build(2, 2, 1, 1), 8e9)
+    nvlink = NVLink(8e9, 10e-9)
+    messages = nvls_all_reduce(2, 5, reduce=7e-9)
+
+    first = Collective(net, messages, [0, 1], nvlink=nvlink)
+    second = Collective(net, messages, [0, 1], nvlink=nvlink, compute=3e-9)
+    env.run()
+
+    # Each run needs two 30 ns transfers and its own 7 + 5 ns head timer.
+    assert first.completion_time == seconds(72)
+    assert second.completion_time == seconds(75)
+
+
 def test_shared_lane_and_dependencies() -> None:
     graph = rail.build(3, 3, 1, 1)
     env = simpy.Environment()
@@ -292,6 +307,18 @@ def test_one_server_ring(messages: list[Message], end: int) -> None:
     env.run(until=run.done)
     assert env.now == run.completion_time == seconds(end)
     assert all(e.value == env.now for e in run.acked + run.received)
+
+
+def test_empty_local_ring_waits_only_for_compute() -> None:
+    env = simpy.Environment()
+    net = Network(env, rail.build(2, 2, 1, 1), 8e9)
+    messages = ring_all_reduce(2, 0)
+
+    run = Collective(net, messages, [0, 1], compute=7e-9, nvlink=NVLink(32e9, 25e-9))
+    env.run(until=run.done)
+
+    assert run.completion_time == env.now == seconds(7)
+    assert not run.started
 
 
 @pytest.mark.parametrize("bad", [0, -1, nan, inf, -inf])
