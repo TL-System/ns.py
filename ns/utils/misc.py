@@ -26,8 +26,12 @@ class TrTCM:
     """
 
     def __init__(
-        self, env: simpy.Environment, pir: float, pbs: float,
-        cir: float, cbs: float,
+        self,
+        env: simpy.Environment,
+        pir: float,
+        pbs: float,
+        cir: float,
+        cbs: float,
     ) -> None:
         if (
             not all(math.isfinite(value) for value in (pir, pbs, cir, cbs))

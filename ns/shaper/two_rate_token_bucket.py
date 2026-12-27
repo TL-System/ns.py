@@ -64,12 +64,18 @@ class TwoRateTokenBucketShaper:
         debug: bool = False,
     ) -> None:
         if (
-            not math.isfinite(cir) or cir <= 0
-            or not math.isfinite(cbs) or cbs <= 0
+            not math.isfinite(cir)
+            or cir <= 0
+            or not math.isfinite(cbs)
+            or cbs <= 0
             or (pir is None) != (pbs is None)
-            or pir is not None and pbs is not None and (
-                not math.isfinite(pir) or pir < cir
-                or not math.isfinite(pbs) or pbs <= 0
+            or pir is not None
+            and pbs is not None
+            and (
+                not math.isfinite(pir)
+                or pir < cir
+                or not math.isfinite(pbs)
+                or pbs <= 0
             )
         ):
             raise ValueError(
@@ -192,7 +198,8 @@ class TwoRateTokenBucketShaper:
                 )
 
     def put(
-        self, packet: Packet,
+        self,
+        packet: Packet,
         upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: Any = None,
     ) -> simpy.Event:

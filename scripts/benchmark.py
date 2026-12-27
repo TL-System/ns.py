@@ -36,7 +36,8 @@ def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]
     sink = PacketSink(env)
     source.out, port.out = port, sink
     return lambda: (
-        sink.packets_received[0], port.packets_received - port.packets_dropped,
+        sink.packets_received[0],
+        port.packets_received - port.packets_dropped,
     )
 
 
@@ -47,8 +48,12 @@ def fattree(
     hosts = {n for n in tree if tree.nodes[n]["type"] == "host"}
     tcp = kind == "tcp"
     flows = generate_flows(
-        tree, hosts, 10, finish_time=finish,
-        arrival_dist=lambda: 0.0008, size_dist=lambda: 1024,
+        tree,
+        hosts,
+        10,
+        finish_time=finish,
+        arrival_dist=lambda: 0.0008,
+        size_dist=lambda: 1024,
     )
     for fid, flow in flows.items():
         if tcp:
@@ -56,8 +61,12 @@ def fattree(
             flow.pkt_sink = TCPSink(env)
         else:
             flow.pkt_gen = DistPacketGenerator(
-                env, f"F{fid}", lambda: 0.0008, lambda: 1024,
-                finish=finish, flow_id=fid,
+                env,
+                f"F{fid}",
+                lambda: 0.0008,
+                lambda: 1024,
+                finish=finish,
+                flow_id=fid,
             )
             flow.pkt_sink = PacketSink(env)
 
@@ -89,7 +98,9 @@ def fattree(
     def counts() -> tuple[int, int]:
         packets = sum(f.pkt_sink.packets_received[i] for i, f in flows.items())
         hops = sum(
-            port.packets_received for n in tree for port in tree.nodes[n]["device"].ports
+            port.packets_received
+            for n in tree
+            for port in tree.nodes[n]["device"].ports
         )
         return packets, hops
 

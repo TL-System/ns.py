@@ -46,8 +46,14 @@ def test_fattree_counts_degrees_and_symmetric_host_distances(
 
 @pytest.mark.parametrize(
     "k,exception",
-    [(0, ValueError), (1, ValueError), (-2, ValueError), (3, ValueError),
-     (2.0, TypeError), ("4", TypeError)],
+    [
+        (0, ValueError),
+        (1, ValueError),
+        (-2, ValueError),
+        (3, ValueError),
+        (2.0, TypeError),
+        ("4", TypeError),
+    ],
 )
 def test_fattree_rejects_nonpositive_odd_or_noninteger_k(k, exception):
     with pytest.raises(exception):
@@ -69,9 +75,7 @@ def test_fib_forward_and_ack_paths_deliver_with_hand_calculated_link_times(k):
         )
         data["device"] = device
         device.demux.fib = data["flow_to_port"]
-        reverse = {
-            port: neighbor for neighbor, port in data["nexthop_to_port"].items()
-        }
+        reverse = {port: neighbor for neighbor, port in data["nexthop_to_port"].items()}
         assert reverse == data["port_to_nexthop"]
     for node, data in graph.nodes(data=True):
         for port, neighbor in data["port_to_nexthop"].items():
@@ -94,8 +98,7 @@ def test_fib_forward_and_ack_paths_deliver_with_hand_calculated_link_times(k):
         assert graph.nodes[before]["flow_to_nexthop"][17] == after
         assert graph.nodes[after]["flow_to_nexthop"][10017] == before
     assert all(
-        data["device"].demux.packets_dropped == 0
-        for _, data in graph.nodes(data=True)
+        data["device"].demux.packets_dropped == 0 for _, data in graph.nodes(data=True)
     )
 
 
@@ -109,7 +112,10 @@ def test_generated_flows_choose_explicit_endpoint_pair_and_shortest_path(monkeyp
     monkeypatch.setattr("ns.topos.utils.sample", select)
     flow = generate_flows(graph, hosts, 1, size=140, start_time=2)[0]
     assert (flow.src, flow.dst, flow.size, flow.start_time) == (
-        min(hosts), max(hosts), 140, 2
+        min(hosts),
+        max(hosts),
+        140,
+        2,
     )
     assert flow.path is not None
     assert (flow.path[0], flow.path[-1]) == (flow.src, flow.dst)

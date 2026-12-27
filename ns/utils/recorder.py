@@ -73,7 +73,11 @@ class Recorder:
         return record
 
     def source(
-        self, out: Any = None, *, route: Sequence[int], kind: str | None = None,
+        self,
+        out: Any = None,
+        *,
+        route: Sequence[int],
+        kind: str | None = None,
     ) -> Tap:
         """Record a route at creation. Omit out for a card-built frame."""
         assign_uid = getattr(out, "assign_uid", None)
@@ -148,18 +152,25 @@ class Recorder:
 
         # A single sender cannot finish two transmissions in one nanosecond.
         write_csv(
-            "departures.csv", "payload time_ns link source target",
+            "departures.csv",
+            "payload time_ns link source target",
             sorted(self.departures, key=itemgetter(1, 3)),
         )
         write_csv(
             "arrivals.csv", "payload time_ns disposition node link", self.arrivals
         )
         write_csv(
-            "packets.csv", "payload flow kind size_bytes route hop ecn_marked",
+            "packets.csv",
+            "payload flow kind size_bytes route hop ecn_marked",
             (
                 (
-                    payload, p.flow, p.kind, p.size,
-                    ";".join(map(str, p.route)), p.hop, int(p.marked),
+                    payload,
+                    p.flow,
+                    p.kind,
+                    p.size,
+                    ";".join(map(str, p.route)),
+                    p.hop,
+                    int(p.marked),
                 )
                 for payload, p in sorted(self.packets.items())
             ),

@@ -35,9 +35,14 @@ class Collective:
     """
 
     def __init__(
-        self, net: Network, messages: Sequence[Message], hosts: Sequence[Hashable],
+        self,
+        net: Network,
+        messages: Sequence[Message],
+        hosts: Sequence[Hashable],
         tcp: _Pair[TCPPacketGenerator, TCPSink] = _tcp,
-        *, first_flow: int = 0, compute: float = 0,
+        *,
+        first_flow: int = 0,
+        compute: float = 0,
         roce: _Pair[RoCEPacketGenerator, RoCESink] | None = None,
     ) -> None:
         if not hosts or any(h not in net.hosts for h in hosts):
@@ -66,8 +71,10 @@ class Collective:
         def transfer(m: Message, flow: Flow) -> Generator[simpy.Event, None, None]:
             """Release a message at the instant its last prerequisite completes."""
             src, dst = net.hosts[flow.src], net.hosts[flow.dst]
-            waits = [self.acked[p] if messages[p].src == m.src else self.received[p]
-                     for p in m.after]
+            waits = [
+                self.acked[p] if messages[p].src == m.src else self.received[p]
+                for p in m.after
+            ]
             ready = env.all_of(waits) if waits else starts.get(src)
             if roce is not None:
                 # Reserve the card position and pacing ID in flow order.
@@ -85,7 +92,9 @@ class Collective:
                 with turns[m.src].request() as turn:
                     yield turn
                     sender, sink = tcp(flow, src, dst)
-                    yield ScheduledEvent(env, to_ns(env.now), ARRIVAL, src.origin.draw())
+                    yield ScheduledEvent(
+                        env, to_ns(env.now), ARRIVAL, src.origin.draw()
+                    )
             else:
                 sender, sink = tcp(flow, src, dst)
             received, acked = self.received[m.id], self.acked[m.id]

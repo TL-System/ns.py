@@ -343,7 +343,14 @@ def test_days_expert_matrix_and_combine(skew: str, rows: list[list[int]]) -> Non
     # Days executor/tests/seeded_experts.rs, two bytes per copy. Restore
     # local counts from the 12-byte row totals to check wire conservation.
     dispatch = partial(
-        expert_all_to_all, 4, 12, seed=11, matrix=3, group=1, tokens=2, topk=3,
+        expert_all_to_all,
+        4,
+        12,
+        seed=11,
+        matrix=3,
+        group=1,
+        tokens=2,
+        topk=3,
         skew=skew,
     )
     check_dispatch(dispatch(), rows)
@@ -357,9 +364,7 @@ def test_expert_copies_coalesce_by_destination() -> None:
     assert expert_all_to_all(1, 5, seed=7) == []
     assert expert_all_to_all(4, 0, seed=7) == []
     tiny = expert_all_to_all(4, 1, seed=7, tokens=2, experts_per_rank=1)
-    assert {(m.src, m.dst, m.size) for m in tiny} == {
-        (0, 3, 1), (1, 0, 1), (2, 3, 1)
-    }
+    assert {(m.src, m.dst, m.size) for m in tiny} == {(0, 3, 1), (1, 0, 1), (2, 3, 1)}
 
 
 def test_invalid_expert_routing() -> None:

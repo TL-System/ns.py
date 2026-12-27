@@ -29,8 +29,13 @@ class _Exchanges:
         start = len(self.messages)
         for src, dst, data in transfers:
             send(
-                self.messages, src, dst, data, self.after[src],
-                reduce=reduce, channel=self.channel,
+                self.messages,
+                src,
+                dst,
+                data,
+                self.after[src],
+                reduce=reduce,
+                channel=self.channel,
             )
 
         # A send covers all its own prerequisites. If it was empty, retain them.

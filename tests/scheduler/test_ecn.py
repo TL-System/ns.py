@@ -110,8 +110,14 @@ def test_marks_repeat_in_a_second_run_and_differ_between_flows(hosts: bool) -> N
 
 @pytest.mark.parametrize(
     "low,high,pmax,capacity",
-    [(0, 2, 1, 3), (2, 1, 1, 3), (1, 4, 1, 3), (1, 2, 0, 3),
-     (1, 2, 1.1, 3), (2, 2, 0.5, 3)],
+    [
+        (0, 2, 1, 3),
+        (2, 1, 1, 3),
+        (1, 4, 1, 3),
+        (1, 2, 0, 3),
+        (1, 2, 1.1, 3),
+        (2, 2, 0.5, 3),
+    ],
 )
 def test_invalid_ramp(low: int, high: int, pmax: float, capacity: int) -> None:
     with pytest.raises(ValueError, match="kmin|pmax"):

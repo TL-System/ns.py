@@ -21,13 +21,21 @@ class RoCESink(PacketSink):
     """
 
     def __init__(
-        self, env: simpy.Environment, *, host: Host, size: int,
-        ack_every_packets: int = 1, nack_interval: float = 500e-6,
-        duplicate_ack: bool = True, ack_size: int = 64,
-        rec_arrivals: bool = True, rec_waits: bool = True,
+        self,
+        env: simpy.Environment,
+        *,
+        host: Host,
+        size: int,
+        ack_every_packets: int = 1,
+        nack_interval: float = 500e-6,
+        duplicate_ack: bool = True,
+        ack_size: int = 64,
+        rec_arrivals: bool = True,
+        rec_waits: bool = True,
     ) -> None:
         for name, value in (
-            ("size", size), ("ack_every_packets", ack_every_packets),
+            ("size", size),
+            ("ack_every_packets", ack_every_packets),
             ("ack_size", ack_size),
         ):
             if type(value) is not int or value <= 0:
@@ -57,8 +65,10 @@ class RoCESink(PacketSink):
             self.bytes_delivered += int(packet.size)
             self._last_nack_ns = None  # A new gap may be reported immediately.
             self._since_ack += 1
-            if (self._since_ack < self.ack_every_packets
-                    and self.bytes_delivered < self.size):
+            if (
+                self._since_ack < self.ack_every_packets
+                and self.bytes_delivered < self.size
+            ):
                 return self._accepted
         elif psn < self.bytes_delivered:
             if not self.duplicate_ack:
@@ -73,8 +83,12 @@ class RoCESink(PacketSink):
 
         self._since_ack = 0
         reply = Packet(
-            self.env.now, self.ack_size, psn,
-            src=packet.dst, dst=packet.src, flow_id=packet.flow_id,
+            self.env.now,
+            self.ack_size,
+            psn,
+            src=packet.dst,
+            dst=packet.src,
+            flow_id=packet.flow_id,
         )
         reply.kind = kind
         reply.ack = self.bytes_delivered
@@ -95,9 +109,16 @@ class SelectiveRoCESink(PacketSink):
     """Remember out-of-order packets and ACK every arrival within the window."""
 
     def __init__(
-        self, env: simpy.Environment, *, host: Host, size: int, mtu: int,
-        reorder_packets: int = 64, ack_size: int = 64,
-        rec_arrivals: bool = True, rec_waits: bool = True,
+        self,
+        env: simpy.Environment,
+        *,
+        host: Host,
+        size: int,
+        mtu: int,
+        reorder_packets: int = 64,
+        ack_size: int = 64,
+        rec_arrivals: bool = True,
+        rec_waits: bool = True,
     ) -> None:
         for name, value in (("size", size), ("mtu", mtu)):
             if type(value) is not int or value <= 0:
@@ -119,8 +140,11 @@ class SelectiveRoCESink(PacketSink):
     def put(self, packet: Packet) -> simpy.Event:
         """Advance over contiguous frames, then report up to 64 SACK positions."""
         psn, mtu = packet.packet_id, self.mtu
-        if (not 0 <= psn < self.size or psn % mtu
-                or packet.size != min(mtu, self.size - psn)):
+        if (
+            not 0 <= psn < self.size
+            or psn % mtu
+            or packet.size != min(mtu, self.size - psn)
+        ):
             raise ValueError("Expected an MTU-aligned RoCE frame or the short tail.")
         super().put(packet)
         span = self.reorder_packets * mtu
@@ -133,8 +157,12 @@ class SelectiveRoCESink(PacketSink):
                 self.bytes_delivered = min(self.size, self.bytes_delivered + mtu)
 
         reply = SelectiveAck(
-            self.env.now, self.ack_size, psn,
-            src=packet.dst, dst=packet.src, flow_id=packet.flow_id,
+            self.env.now,
+            self.ack_size,
+            psn,
+            src=packet.dst,
+            dst=packet.src,
+            flow_id=packet.flow_id,
         )
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce

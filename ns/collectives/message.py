@@ -48,8 +48,14 @@ def split(data: range, count: int) -> list[range]:
 
 
 def send(
-    messages: list[Message], src: int, dst: int, data: range,
-    after: tuple[int, ...] = (), *, reduce: bool = False, channel: int = 0,
+    messages: list[Message],
+    src: int,
+    dst: int,
+    data: range,
+    after: tuple[int, ...] = (),
+    *,
+    reduce: bool = False,
+    channel: int = 0,
 ) -> tuple[int, ...]:
     """Append a nonempty transfer and return the ids a successor must wait for."""
     if not data:

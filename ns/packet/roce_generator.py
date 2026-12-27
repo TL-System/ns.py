@@ -32,10 +32,19 @@ class RoCEPacketGenerator:
     """
 
     def __init__(
-        self, env: simpy.Environment, flow: Flow, *, host: Host, mtu: int,
-        rto: float, rate: float | None = None, window: int = 0,
-        priority: Hashable | None = None, sink: RoCESink | None = None,
-        cc: DCQCN | None = None, variable_window: bool = False,
+        self,
+        env: simpy.Environment,
+        flow: Flow,
+        *,
+        host: Host,
+        mtu: int,
+        rto: float,
+        rate: float | None = None,
+        window: int = 0,
+        priority: Hashable | None = None,
+        sink: RoCESink | None = None,
+        cc: DCQCN | None = None,
+        variable_window: bool = False,
     ) -> None:
         if type(flow.size) is not int or flow.size <= 0:
             raise ValueError("RoCE needs a positive integer flow size in bytes.")
@@ -80,8 +89,8 @@ class RoCEPacketGenerator:
         self.priority = flow.fid if priority is None else priority
         self.action = env.event()
         self.on_frame: Callable[[Packet], None] | None = None
-        self.snd_una = 0        # First unacknowledged byte.
-        self.next_psn = 0       # Next byte to send, possibly a retry.
+        self.snd_una = 0  # First unacknowledged byte.
+        self.next_psn = 0  # Next byte to send, possibly a retry.
         self.bytes_emitted = 0  # First byte never sent.
         self.retransmissions = self.timeouts = 0
         self.timer: Timer | None = None
@@ -120,7 +129,11 @@ class RoCEPacketGenerator:
                 raise ValueError("The window must reach an ACK at the rate floor.")
 
     def _decide(
-        self, now: int, *, end_ns: int | None = None, feedback: Packet | None = None,
+        self,
+        now: int,
+        *,
+        end_ns: int | None = None,
+        feedback: Packet | None = None,
     ) -> None:
         """Apply DCQCN on demand, then wait at the card or keep one tick."""
         cc = self.congestion_control
@@ -172,8 +185,12 @@ class RoCEPacketGenerator:
         """Build one frame now. The card is busy until end_ns."""
         psn, size = self.next_psn, self.frame_bytes
         packet = Packet(
-            self.env.now, size, psn,
-            src=self.flow.src, dst=self.flow.dst, flow_id=self.flow.fid,
+            self.env.now,
+            size,
+            psn,
+            src=self.flow.src,
+            dst=self.flow.dst,
+            flow_id=self.flow.fid,
         )
         packet.kind = "roce_data"
         packet.uid = self.host.next_packet_id()
@@ -206,7 +223,10 @@ class RoCEPacketGenerator:
                 self.timer.stop()
         elif self.timer is None:
             self.timer = Timer(
-                self.env, self.flow.fid, self._timeout, seconds(self.rto_ns),
+                self.env,
+                self.flow.fid,
+                self._timeout,
+                seconds(self.rto_ns),
                 origin=self.host.origin,
             )
         else:
@@ -255,10 +275,19 @@ class SelectiveRoCE(RoCEPacketGenerator):
     """
 
     def __init__(
-        self, env: simpy.Environment, flow: Flow, *, host: Host,
-        sink: SelectiveRoCESink, rto: float, retry_limit: int = 3,
-        rate: float | None = None, window: int = 0, priority: Hashable | None = None,
-        cc: DCQCN | None = None, variable_window: bool = False,
+        self,
+        env: simpy.Environment,
+        flow: Flow,
+        *,
+        host: Host,
+        sink: SelectiveRoCESink,
+        rto: float,
+        retry_limit: int = 3,
+        rate: float | None = None,
+        window: int = 0,
+        priority: Hashable | None = None,
+        cc: DCQCN | None = None,
+        variable_window: bool = False,
     ) -> None:
         if not isinstance(sink, SelectiveRoCESink):
             raise ValueError("Selective RoCE needs a SelectiveRoCESink.")
@@ -279,8 +308,16 @@ class SelectiveRoCE(RoCEPacketGenerator):
         if sink._bound:
             raise ValueError("Use a fresh selective sink for each flow.")
         super().__init__(
-            env, flow, host=host, mtu=sink.mtu, rto=rto, rate=rate, window=window,
-            priority=priority, cc=cc, variable_window=variable_window,
+            env,
+            flow,
+            host=host,
+            mtu=sink.mtu,
+            rto=rto,
+            rate=rate,
+            window=window,
+            priority=priority,
+            cc=cc,
+            variable_window=variable_window,
         )
         sink.host.receivers[flow.fid] = sink
         sink._bound = True
@@ -365,8 +402,11 @@ class SelectiveRoCE(RoCEPacketGenerator):
         if self.action.triggered:
             return
         ack = packet.ack
-        if (ack is None or not 0 <= ack <= self.bytes_emitted
-                or (ack != self.size and ack % self.mtu)):
+        if (
+            ack is None
+            or not 0 <= ack <= self.bytes_emitted
+            or (ack != self.size and ack % self.mtu)
+        ):
             raise ValueError("Selective feedback must refer to sent whole frames.")
         if not isinstance(packet, SelectiveAck):
             raise ValueError("Expected a selective RoCE ACK.")

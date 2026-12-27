@@ -77,14 +77,26 @@ class Network:
     """
 
     def __init__(
-        self, env: simpy.Environment, graph: nx.Graph, rate: float,
-        delay: float = 0, buffer_size: int | None = None, *,
-        server: str = "FIFO", weights: list | dict | None = None,
-        flow_classes: Classifier = by_flow, waiting_limit: int = 0,
-        ecn: ECNRamp | None = None, pfc: PFC | None = None,
+        self,
+        env: simpy.Environment,
+        graph: nx.Graph,
+        rate: float,
+        delay: float = 0,
+        buffer_size: int | None = None,
+        *,
+        server: str = "FIFO",
+        weights: list | dict | None = None,
+        flow_classes: Classifier = by_flow,
+        waiting_limit: int = 0,
+        ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
         credit: Credit | None = None,
     ) -> None:
-        if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
+        if (
+            graph.is_directed()
+            or graph.is_multigraph()
+            or any(nx.selfloop_edges(graph))
+        ):
             raise ValueError("Use a simple undirected graph without self-loops.")
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")
@@ -124,8 +136,11 @@ class Network:
         for u in hosts:
             (v,) = graph[u]
             host = Host(
-                env, graph[u][v].get("rate", rate), origin=Origin(order[u]),
-                process_count=process_count, pfc=pfc,
+                env,
+                graph[u][v].get("rate", rate),
+                origin=Origin(order[u]),
+                process_count=process_count,
+                pfc=pfc,
                 credit=credit if graph.nodes[v]["type"] == "switch" else None,
             )
             self.hosts[u] = self.ports[u, v] = host
@@ -138,13 +153,29 @@ class Network:
                 pools = [None if v in self.hosts else credit for v in neighbors]
             if server == "FIFO":
                 switch = SimplePacketSwitch(
-                    env, len(neighbors), rate, buffer_size, element_id=str(u),
-                    flow_classes=flow_classes, ecn=ecn, pfc=pfc, credit=pools,
+                    env,
+                    len(neighbors),
+                    rate,
+                    buffer_size,
+                    element_id=str(u),
+                    flow_classes=flow_classes,
+                    ecn=ecn,
+                    pfc=pfc,
+                    credit=pools,
                 )
             else:
                 switch = FairPacketSwitch(
-                    env, len(neighbors), rate, buffer_size, weights or [], server,
-                    flow_classes, element_id=str(u), ecn=ecn, pfc=pfc, credit=pools,
+                    env,
+                    len(neighbors),
+                    rate,
+                    buffer_size,
+                    weights or [],
+                    server,
+                    flow_classes,
+                    element_id=str(u),
+                    ecn=ecn,
+                    pfc=pfc,
+                    credit=pools,
                 )
             switch.demux.default = _NoRoute()
             self.switches[u] = switch

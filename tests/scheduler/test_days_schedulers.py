@@ -125,8 +125,9 @@ def test_scheduler_fixture_provenance_and_conservation():
         ("days_schedulers.rs", "helper_source_sha256"),
         ("days_schedulers.Cargo.lock", "helper_lock_sha256"),
     ):
-        assert hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest() == (
-            reference[key]
+        assert (
+            hashlib.sha256((REFERENCE / filename).read_bytes()).hexdigest()
+            == (reference[key])
         )
     for case in CASES.values():
         inputs, output = case["input"], case["output"]
@@ -147,7 +148,8 @@ def test_scheduler_fixture_provenance_and_conservation():
             p["packet_id"] for p in inputs["packets"]
         )
         admitted = [
-            record for record in output["arrivals"]
+            record
+            for record in output["arrivals"]
             if record["disposition"] == "admitted"
         ]
         assert [(r["packet_id"], r["time_ns"]) for r in admitted] == [
@@ -161,14 +163,23 @@ def test_scheduler_fixture_provenance_and_conservation():
         (
             "sp_boundaries_ties_idle",
             [
-                (3, 250), (9, 375), (12, 500), (0, 1500), (15, 1625),
-                (6, 2125), (18, 5125),
+                (3, 250),
+                (9, 375),
+                (12, 500),
+                (0, 1500),
+                (15, 1625),
+                (6, 2125),
+                (18, 5125),
             ],
         ),
         (
             "drr_credit_carry_idle",
             [
-                (3, 1000), (6, 3500), (12, 4000), (0, 8000), (9, 9000),
+                (3, 1000),
+                (6, 3500),
+                (12, 4000),
+                (0, 8000),
+                (9, 9000),
                 (15, 17000),
             ],
         ),
@@ -188,7 +199,8 @@ def test_days_cpu_observations_have_independent_expected_departures(name, expect
         {"packet_id": packet_id, "time_ns": time} for packet_id, time in expected
     ]
     delivered = [
-        record for record in case["output"]["arrivals"]
+        record
+        for record in case["output"]["arrivals"]
         if record["disposition"] == "delivered"
     ]
     assert [(record["packet_id"], record["time_ns"]) for record in delivered] == [

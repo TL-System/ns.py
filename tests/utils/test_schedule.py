@@ -11,8 +11,15 @@ from simpy.events import NORMAL
 
 from ns.packet.packet import Packet
 from ns.utils.schedule import (
-    ARRIVAL, SERVICE, TIMER, Origin, call_at, processed, seconds,
-    serialization_ns, to_ns,
+    ARRIVAL,
+    SERVICE,
+    TIMER,
+    Origin,
+    call_at,
+    processed,
+    seconds,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -182,7 +189,12 @@ def test_same_time_phases_include_user_processes_and_preserve_order() -> None:
     env.process(user())
     env.run()
     assert order == [
-        "delivery", "resumed", "next delivery", "arrival", "timer", "service"
+        "delivery",
+        "resumed",
+        "next delivery",
+        "arrival",
+        "timer",
+        "service",
     ]
 
 

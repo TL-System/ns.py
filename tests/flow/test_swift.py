@@ -110,7 +110,11 @@ def test_default_ack_stops_at_short_last_packet_and_preserves_the_gap() -> None:
 )
 def test_hop_and_inverse_square_root_flow_scaling(window: float, target: int) -> None:
     cc = Swift(
-        hops=3, flow_scale_ns=12000, min_cwnd=0.25, max_cwnd=4, initial_cwnd=window,
+        hops=3,
+        flow_scale_ns=12000,
+        min_cwnd=0.25,
+        max_cwnd=4,
+        initial_cwnd=window,
     )
     # Windows from 1 to just under 1.25 use the same bin. Its adder
     # is 12000 * (1 - 1/2) / (2 - 1/2) = 4000 ns.
@@ -139,8 +143,11 @@ def test_clear_path_recovers_to_the_maximum() -> None:
 def test_days_trace_includes_stale_duplicate_and_completing_acks() -> None:
     # Days fa99eb3, swift::on_feedback and on_timeout. Stamp times are ns.
     cc = Swift(
-        initial_cwnd=4, total_bytes=13500, min_rto_ns=60000,
-        hops=3, flow_scale_ns=12000,
+        initial_cwnd=4,
+        total_bytes=13500,
+        min_rto_ns=60000,
+        hops=3,
+        flow_scale_ns=12000,
     )
     cc.on_ack(60000, 28000, ack=4000, rtt_ns=34000, rx_level=5)
     assert (cc.fcwnd_q16, cc.ncwnd_q16, cc.target_delay) == (327680, 327680, 28158)
@@ -170,8 +177,11 @@ def test_days_scalar_swift_feedback() -> None:
     observed = json.loads(path.read_text())["observed"]
     packets = {p["payload"]: p for p in observed["packets"]}
     cc = Swift(
-        total_bytes=5000, base_target_ns=1500, hop_ns=0,
-        initial_cwnd=2, min_rto_ns=30000,
+        total_bytes=5000,
+        base_target_ns=1500,
+        hop_ns=0,
+        initial_cwnd=2,
+        min_rto_ns=30000,
     )
     # ACKs depart immediately and the NIC stays below target in this fixture.
     for row in observed["feedback"]:

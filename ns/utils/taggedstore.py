@@ -75,7 +75,9 @@ class TaggedStore(base.BaseResource[TaggedStorePut, TaggedStoreGet]):
 
     # SimPy binds these descriptors to the store instance. State their bound
     # signatures so callers see normal event-producing methods.
-    put = cast(Callable[[tuple[float, object]], TaggedStorePut], BoundClass(TaggedStorePut))
+    put = cast(
+        Callable[[tuple[float, object]], TaggedStorePut], BoundClass(TaggedStorePut)
+    )
     """Create a new `StorePut` event."""
 
     get = cast(_BoundGet, BoundClass(TaggedStoreGet))

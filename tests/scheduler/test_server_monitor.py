@@ -73,8 +73,12 @@ def test_class_mapping_and_downstream_retention_are_counted_once(kind):
     env = simpy.Environment()
     port = Port(env, 0, qlimit=2, zero_downstream_buffer=True)
     scheduler = kind(
-        env, 80000, {"shared": 1}, flow_classes=lambda p: "shared",
-        zero_buffer=True, zero_downstream_buffer=True,
+        env,
+        80000,
+        {"shared": 1},
+        flow_classes=lambda p: "shared",
+        zero_buffer=True,
+        zero_downstream_buffer=True,
     )
     downstream = SPServer(
         env, 800, {"other": 1}, flow_classes=lambda p: "other", zero_buffer=True

@@ -23,8 +23,11 @@ def fifo_ports() -> Iterator[tuple[str, int]]:
         switch = scenario["switch"]
         link = scenario.get("link", {})
         if (
-            switch["discipline"] == "FIFO" and switch["drop"] == "TailDrop"
-            and "ecn" not in switch and "pfc" not in link and "credit" not in link
+            switch["discipline"] == "FIFO"
+            and switch["drop"] == "TailDrop"
+            and "ecn" not in switch
+            and "pfc" not in link
+            and "credit" not in link
         ):
             for process in fixture["logical_processes"]:
                 if "switch" in process:
@@ -46,7 +49,9 @@ def test_fifo_replay(name: str, source: int) -> None:
     packets = {int(p["payload"]): p for p in rows(directory / "packets.csv")}
     env = simpy.Environment()
     port = Port(
-        env, link["rate_bps"], origin=Origin(source),
+        env,
+        link["rate_bps"],
+        origin=Origin(source),
         waiting_limit=fixture["scenario"]["switch"]["capacity"],
     )
     departures: list[tuple[int, ...]] = []
@@ -57,7 +62,9 @@ def test_fifo_replay(name: str, source: int) -> None:
             route = list(map(int, packets[packet.packet_id]["route"].split(";")))
             hop = route.index(link_id) + 1
             target = (
-                links[route[hop]]["source_lp"] if hop < len(route) else link["target_lp"]
+                links[route[hop]]["source_lp"]
+                if hop < len(route)
+                else link["target_lp"]
             )
             departures.append(
                 (packet.packet_id, to_ns(env.now), link_id, source, target)

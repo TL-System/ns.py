@@ -37,12 +37,21 @@ def test_card_does_not_poll_finished_or_future_senders() -> None:
     for fid in range(64):
         flow = Flow(fid, 0, 1, size=100, start_time=0 if fid < 32 else 1)
         CountedSender(
-            env, flow, host=a, mtu=100, rto=0, sink=RoCESink(env, host=b, size=100),
+            env,
+            flow,
+            host=a,
+            mtu=100,
+            rto=0,
+            sink=RoCESink(env, host=b, size=100),
         )
     env.run(until=seconds(4000))  # All 32 early senders have their final ACK.
     reads = 0
     active = RoCEPacketGenerator(
-        env, Flow(64, 0, 1, size=1000), host=a, mtu=100, rto=0,
+        env,
+        Flow(64, 0, 1, size=1000),
+        host=a,
+        mtu=100,
+        rto=0,
         sink=RoCESink(env, host=b, size=1000),
     )
     env.run(until=active.action)
@@ -72,8 +81,12 @@ def test_feedback_goes_first_in_time_flow_and_transmission_order() -> None:
         call_at(env, when, host.tx.put, reply, TIMER)
     env.run()
     assert link.rows == [
-        (100, 0, 0), (110, 2, 2), (120, 2, 0), (130, 3, 1),
-        (140, 1, 3), (180, 0, 1),
+        (100, 0, 0),
+        (110, 2, 2),
+        (120, 2, 0),
+        (130, 3, 1),
+        (140, 1, 3),
+        (180, 0, 1),
     ]
 
 
@@ -123,8 +136,13 @@ def test_queue_takes_one_turn_and_control_does_not_reset_the_round() -> None:
     call_at(env, 30, host.tx.put, reply)
     env.run()
     assert link.rows == [
-        (100, 7, 0), (110, 3, 0), (210, 2, 0), (220, 0, 0),
-        (320, 7, 100), (420, 2, 100), (430, 0, 1),
+        (100, 7, 0),
+        (110, 3, 0),
+        (210, 2, 0),
+        (220, 0, 0),
+        (320, 7, 100),
+        (420, 2, 100),
+        (430, 0, 1),
     ]
 
 
@@ -139,8 +157,12 @@ def test_tied_start_beats_wrap_and_paused_senders_keep_their_places() -> None:
     call_at(env, 300, host.resume, 2)
     env.run()
     assert link.rows == [
-        (100, 0, 0), (200, 1, 0), (300, 1, 100),
-        (400, 2, 0), (500, 0, 100), (600, 2, 100),
+        (100, 0, 0),
+        (200, 1, 0),
+        (300, 1, 100),
+        (400, 2, 0),
+        (500, 0, 100),
+        (600, 2, 100),
     ]
 
 

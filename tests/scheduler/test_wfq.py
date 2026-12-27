@@ -126,7 +126,8 @@ def test_positive_lightweight_class_receives_service_amid_heavy_backlog():
 @pytest.mark.parametrize("zero_downstream_buffer", [False, True])
 def test_queue_accessors_exclude_packet_in_service(zero_downstream_buffer):
     env, server, sink = make_server(
-        {"one": 1}, flow_classes=lambda p: "one",
+        {"one": 1},
+        flow_classes=lambda p: "one",
         zero_downstream_buffer=zero_downstream_buffer,
     )
     first = packet(0, 7, 2)

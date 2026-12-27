@@ -70,12 +70,11 @@ def test_days_cpu_fixture_matches_hand_calculated_fifo():
         {"packet_id": 12, "time_ns": 5125},
     ]
     delivered = [
-        arrival for arrival in fixture["output"]["arrivals"]
+        arrival
+        for arrival in fixture["output"]["arrivals"]
         if arrival["disposition"] == "delivered"
     ]
-    assert [record["time_ns"] for record in delivered] == [
-        1100, 1600, 1850, 2600, 5225
-    ]
+    assert [record["time_ns"] for record in delivered] == [1100, 1600, 1850, 2600, 5225]
     assert fixture["input"]["stop_time_ns"] == delivered[-1]["time_ns"]
     assert fixture["output"]["pending_events"] == 0
     assert fixture["output"]["resident_packets"] == 0
@@ -123,7 +122,8 @@ def test_fifo_port_and_wire_match_days_cpu_observations():
 
     assert_observations(recorder.records, expected["departures"])
     deliveries = [
-        arrival for arrival in expected["arrivals"]
+        arrival
+        for arrival in expected["arrivals"]
         if arrival["disposition"] == "delivered"
     ]
     assert_observations(sink.records, deliveries)

@@ -113,7 +113,11 @@ def test_initial_packet_precedes_compute_timer_ids(order: tuple[int, int]) -> No
     ids = data_ids(net, "a")
     for fid in order:
         Collective(
-            net, send_recv(2, 100), ["a", "b"], first_flow=fid, compute=seconds(fid),
+            net,
+            send_recv(2, 100),
+            ["a", "b"],
+            first_flow=fid,
+            compute=seconds(fid),
         )
     env.run()
     # Only the first flow is ready. The second host-local ID (6) is a timer.
@@ -127,7 +131,13 @@ def test_roce_broadcast_starts_when_data_arrives(priority: int | None) -> None:
     def pair(flow: Flow, src: Host, dst: Host) -> tuple[RoCEPacketGenerator, RoCESink]:
         sink = RoCESink(env, host=dst, size=100, ack_every_packets=2)
         sender = RoCEPacketGenerator(
-            env, flow, host=src, mtu=60, rto=1e-6, sink=sink, priority=priority,
+            env,
+            flow,
+            host=src,
+            mtu=60,
+            rto=1e-6,
+            sink=sink,
+            priority=priority,
         )
         return sender, sink
 

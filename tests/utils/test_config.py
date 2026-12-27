@@ -67,9 +67,7 @@ def test_conversion_retains_non_attribute_keys_and_nested_values():
 
 
 @pytest.mark.parametrize("yaml_key", [".inf", ".nan"])
-def test_yaml_numeric_keys_remain_numeric_mappings(
-    yaml_key, tmp_path, monkeypatch
-):
+def test_yaml_numeric_keys_remain_numeric_mappings(yaml_key, tmp_path, monkeypatch):
     path = tmp_path / "config.yml"
     path.write_text(f"params: {{{yaml_key}: {{rate: 800}}}}")
     monkeypatch.setattr(sys, "argv", ["scenario", "-c", str(path)])
@@ -77,7 +75,7 @@ def test_yaml_numeric_keys_remain_numeric_mappings(
     assert isinstance(params, dict)
     key = next(iter(params))
     assert isinstance(key, float)
-    assert (math.isinf(key) if yaml_key == ".inf" else math.isnan(key))
+    assert math.isinf(key) if yaml_key == ".inf" else math.isnan(key)
     # NaN is unequal to itself. Look up the retained key object, and verify that
     # nested values still convert to attributes inside the preserved mapping.
     assert params[key].rate == 800

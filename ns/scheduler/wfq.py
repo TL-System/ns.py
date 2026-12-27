@@ -43,8 +43,17 @@ class WFQServer(Scheduler):
         credit: Credit | None = None,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
         )
         # Through str, 0.1 means 1/10 and a numpy integer cannot overflow.
         self.weights = {

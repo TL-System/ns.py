@@ -74,7 +74,7 @@ class Config:
                 fields = sorted(values)
                 namedtuple_type = namedtuple("Config", fields)
                 return namedtuple_type(*(values[field] for field in fields))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 return values
         elif isinstance(obj, (list, set, tuple, frozenset)):
             return [Config.namedtuple_from_dict(item) for item in obj]

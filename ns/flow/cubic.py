@@ -135,7 +135,9 @@ class TCPCubic(LossBasedCongestionControl):
         self.srtt_ns = to_ns(value)
 
     def ack_received(
-        self, rtt: float | None = 0, current_time: float = 0,
+        self,
+        rtt: float | None = 0,
+        current_time: float = 0,
         acknowledged_bytes: int | None = None,
     ) -> None:
         """Update SRTT even on recovery ACKs, with growth only outside recovery."""
@@ -155,7 +157,10 @@ class TCPCubic(LossBasedCongestionControl):
             self._congestion_avoidance_ack(rtt, current_time, acked)
 
     def _congestion_avoidance_ack(
-        self, rtt: float | None, current_time: float, acknowledged_bytes: int,
+        self,
+        rtt: float | None,
+        current_time: float,
+        acknowledged_bytes: int,
     ) -> None:
         self.cubic_update(current_time, acknowledged_bytes)
 
@@ -175,7 +180,9 @@ class TCPCubic(LossBasedCongestionControl):
         return min(self._limit, max(self.scale, target))
 
     def cubic_update(
-        self, current_time: float, acknowledged_bytes: int | None = None,
+        self,
+        current_time: float,
+        acknowledged_bytes: int | None = None,
     ) -> None:
         """Choose the friendly estimate or one bounded cubic step (RFC 9438 §4)."""
         now = to_ns(current_time)
@@ -184,7 +191,9 @@ class TCPCubic(LossBasedCongestionControl):
         assert self.epoch_start_ns is not None
         elapsed = max(0, now - self.epoch_start_ns)
         cwnd = self.cwnd_scaled
-        acked = self._scaled(self.mss if acknowledged_bytes is None else acknowledged_bytes)
+        acked = self._scaled(
+            self.mss if acknowledged_bytes is None else acknowledged_bytes
+        )
         # Alpha is 9/17 for beta=0.7 until W_est reaches the pre-loss window.
         if self.w_est_scaled < self.w_last_max_scaled:
             num, den = self._beta
@@ -228,7 +237,9 @@ class TCPCubic(LossBasedCongestionControl):
             self.cwnd_scaled = min(self._limit, self.cwnd_scaled + self.scale)
         self.flight_size = None
 
-    def partial_ack_received(self, acknowledged_bytes: int, current_time: float) -> None:
+    def partial_ack_received(
+        self, acknowledged_bytes: int, current_time: float
+    ) -> None:
         debit = self._scaled(acknowledged_bytes)
         if debit >= self.scale:
             debit -= self.scale

@@ -39,22 +39,36 @@ class REDPort(Port):
         waiting_limit: int | None = None,
     ) -> None:
         if (
-            not all(math.isfinite(value) for value in (
-                rate, min_threshold, max_threshold, max_probability, weight_factor
-            ))
+            not all(
+                math.isfinite(value)
+                for value in (
+                    rate,
+                    min_threshold,
+                    max_threshold,
+                    max_probability,
+                    weight_factor,
+                )
+            )
             or rate < 0
             or not 0 <= min_threshold < max_threshold
             or not 0 <= max_probability <= 1
             or weight_factor < 0
-            or qlimit is not None and (not math.isfinite(qlimit) or qlimit < 0)
+            or qlimit is not None
+            and (not math.isfinite(qlimit) or qlimit < 0)
         ):
             raise ValueError(
                 "Invalid RED rate, thresholds, probability, weight or capacity"
             )
         super().__init__(
-            env, rate, element_id=element_id, qlimit=qlimit,
-            limit_bytes=limit_bytes, zero_downstream_buffer=zero_downstream_buffer,
-            debug=debug, origin=origin, waiting_limit=waiting_limit,
+            env,
+            rate,
+            element_id=element_id,
+            qlimit=qlimit,
+            limit_bytes=limit_bytes,
+            zero_downstream_buffer=zero_downstream_buffer,
+            debug=debug,
+            origin=origin,
+            waiting_limit=waiting_limit,
         )
         self.max_probability = max_probability
         self.max_threshold = max_threshold

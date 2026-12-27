@@ -60,9 +60,12 @@ class TokenBucketShaper:
         debug: bool = False,
     ) -> None:
         if (
-            not math.isfinite(rate) or rate <= 0
-            or not math.isfinite(bucket_size) or bucket_size <= 0
-            or peak is not None and (not math.isfinite(peak) or peak <= 0)
+            not math.isfinite(rate)
+            or rate <= 0
+            or not math.isfinite(bucket_size)
+            or bucket_size <= 0
+            or peak is not None
+            and (not math.isfinite(peak) or peak <= 0)
         ):
             raise ValueError(
                 "Require positive finite rate, bucket size and optional peak"
@@ -153,7 +156,8 @@ class TokenBucketShaper:
                 print(f"Sent packet {packet.packet_id} from flow {packet.flow_id}.")
 
     def put(
-        self, packet: Packet,
+        self,
+        packet: Packet,
         upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: Any = None,
     ) -> simpy.Event:

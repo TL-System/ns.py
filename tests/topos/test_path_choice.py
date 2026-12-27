@@ -110,9 +110,7 @@ def test_ecmp_spreads_flows_across_all_paths(
 ) -> None:
     paths = all_shortest_paths(graph, src, dst)
     expected = 4096
-    loads = Counter(
-        tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count)
-    )
+    loads = Counter(tuple(ecmp(paths, fid, seed=11)) for fid in range(expected * count))
     assert len(loads) == count
     for path in paths:
         assert loads[tuple(path)] == pytest.approx(expected, rel=0.06)

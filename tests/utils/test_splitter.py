@@ -37,7 +37,9 @@ def test_splitter_snapshots_all_branches_before_synchronous_forwarding(kind):
     assert len({id(item) for item, _, _ in seen}) == len(branches)
     for item, hops, priorities in seen:
         assert (item.packet_id, item.flow_id, item.payload) == (
-            42, "logical", b"opaque"
+            42,
+            "logical",
+            b"opaque",
         )
         assert hops == {"before": 0}
         assert priorities == ["before"]

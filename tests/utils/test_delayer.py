@@ -53,8 +53,7 @@ def test_delayer_can_wait_idle_between_bursts_and_zero_delay_preserves_identity(
 
     assert sink.observed == [(0, first), (2, second)]
     assert all(
-        observed is sent
-        for (_, observed), sent in zip(sink.observed, [first, second])
+        observed is sent for (_, observed), sent in zip(sink.observed, [first, second])
     )
 
 

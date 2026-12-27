@@ -74,7 +74,9 @@ def test_controller_mss_and_short_tail_are_respected():
     sender, output = sender_for(env, 257, cc=TransportCC(mss=100))
     env.run(until=0.01)
     assert [(p.packet_id, p.size) for _, p in output.records] == [
-        (0, 100), (100, 100), (200, 57)
+        (0, 100),
+        (100, 100),
+        (200, 57),
     ]
     assert sender.next_seq == 257
 
@@ -97,9 +99,7 @@ def test_application_burst_cannot_exceed_flow_size():
 
 def test_application_arrival_at_finish_generates_no_new_data():
     env = simpy.Environment()
-    sender, output = sender_for(
-        env, 512, finish_time=0.25, arrival_dist=lambda: 0.25
-    )
+    sender, output = sender_for(env, 512, finish_time=0.25, arrival_dist=lambda: 0.25)
     env.run(until=0.3)
     assert output.records == []
     assert sender.action.triggered
@@ -107,9 +107,7 @@ def test_application_arrival_at_finish_generates_no_new_data():
 
 def test_window_blocked_generator_finishes_but_emitted_bytes_still_retransmit():
     env = simpy.Environment()
-    sender, output = sender_for(
-        env, 1024, cc=TransportCC(cwnd=512), finish_time=0.25
-    )
+    sender, output = sender_for(env, 1024, cc=TransportCC(cwnd=512), finish_time=0.25)
     env.run(until=1.1)
     assert sender.action.triggered
     assert [(t, p.packet_id) for t, p in output.records] == [(0, 0), (1, 0)]
@@ -119,17 +117,30 @@ def test_window_blocked_generator_finishes_but_emitted_bytes_still_retransmit():
     assert len(output.records) == 2
 
 
-@pytest.mark.parametrize("sequence, flow_id", [(1025, 10001), (-1, 10001),
-                                               (512, 10002), (512, 1),
-                                               (100.5, 10001), (None, 10001),
-                                               (True, 10001)])
+@pytest.mark.parametrize(
+    "sequence, flow_id",
+    [
+        (1025, 10001),
+        (-1, 10001),
+        (512, 10002),
+        (512, 1),
+        (100.5, 10001),
+        (None, 10001),
+        (True, 10001),
+    ],
+)
 def test_invalid_ack_does_not_change_transport_or_controller(sequence, flow_id):
     env = simpy.Environment()
     sender, output = sender_for(env, 1024)
     env.run(until=0.01)
     before = (sender.last_ack, sender.dupack, set(sender.segment_state), sender.rto)
     sender.put(ack(sequence, flow_id))
-    assert (sender.last_ack, sender.dupack, set(sender.segment_state), sender.rto) == before
+    assert (
+        sender.last_ack,
+        sender.dupack,
+        set(sender.segment_state),
+        sender.rto,
+    ) == before
     assert sender.congestion_control.events == []
     assert len(output.records) == 2
 
@@ -154,8 +165,15 @@ def test_fast_retransmit_once_then_duplicate_ack_clocks_new_data():
     for _ in range(5):
         sender.put(ack(0))
         env.run(until=env.now + 0.01)
-    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536,
-                                                      0, 2048, 2560]
+    assert [p.packet_id for _, p in output.records] == [
+        0,
+        512,
+        1024,
+        1536,
+        0,
+        2048,
+        2560,
+    ]
     assert sender.congestion_control.events == [("fast",), ("extra",), ("extra",)]
 
 
@@ -169,11 +187,27 @@ def test_partial_recovery_ack_retransmits_next_hole_without_exiting():
     env.run(until=0.011)
     sender.put(ack(1024))
     env.run(until=0.012)
-    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536,
-                                                      0, 512, 1024]
-    assert [e[0] for e in sender.congestion_control.events] == ["fast", "partial", "partial"]
+    assert [p.packet_id for _, p in output.records] == [
+        0,
+        512,
+        1024,
+        1536,
+        0,
+        512,
+        1024,
+    ]
+    assert [e[0] for e in sender.congestion_control.events] == [
+        "fast",
+        "partial",
+        "partial",
+    ]
     sender.put(ack(2048))
-    assert [e[0] for e in sender.congestion_control.events] == ["fast", "partial", "partial", "exit"]
+    assert [e[0] for e in sender.congestion_control.events] == [
+        "fast",
+        "partial",
+        "partial",
+        "exit",
+    ]
     assert sender.segment_state == {}
 
 
@@ -195,7 +229,11 @@ def test_only_oldest_segment_times_out_and_rto_backs_off_globally():
     sender, output = sender_for(env, 1536)
     env.run(until=3.01)
     assert [(t, p.packet_id) for t, p in output.records] == [
-        (0, 0), (0, 512), (0, 1024), (1, 0), (3, 0)
+        (0, 0),
+        (0, 512),
+        (0, 1024),
+        (1, 0),
+        (3, 0),
     ]
     assert sender.rto == 4
     assert sender.congestion_control.events == [("timeout",), ("timeout",)]
@@ -294,11 +332,22 @@ def test_duplicate_ack_after_partial_recovery_grants_credit_without_reloss():
         sender.put(ack(0))
     sender.put(ack(512))
     sender.put(ack(512))
-    assert sender.congestion_control.events == [("fast",), ("partial", 512, 0.01),
-                                               ("extra",)]
+    assert sender.congestion_control.events == [
+        ("fast",),
+        ("partial", 512, 0.01),
+        ("extra",),
+    ]
     env.run(until=0.02)
-    assert [p.packet_id for _, p in output.records] == [0, 512, 1024, 1536,
-                                                      0, 512, 2048, 2560]
+    assert [p.packet_id for _, p in output.records] == [
+        0,
+        512,
+        1024,
+        1536,
+        0,
+        512,
+        2048,
+        2560,
+    ]
 
 
 def test_only_actual_recovery_exit_deflates_controller():
@@ -425,8 +474,7 @@ def test_synchronous_ack_chain_recovers_large_loss_burst_without_recursion():
     sender.out = BurstLoss()
     env.run(until=2)
     assert sender.last_ack == sender.next_seq == receiver.bytes_delivered == 65536
-    assert attempts == {seq: (2 if seq < 65152 else 1)
-                        for seq in range(0, 65536, 128)}
+    assert attempts == {seq: (2 if seq < 65152 else 1) for seq in range(0, 65536, 128)}
     assert sender.segment_state == sender.sent_packets == sender.timers == {}
     assert sender.timer.stopped
     assert not sender.timer.action.is_alive
@@ -452,7 +500,10 @@ def test_pending_partial_recovery_retransmits_only_latest_trimmed_suffix():
     retry_with_feedback(sender, 128, 256)
     env.run(until=0.02)
     assert [(p.packet_id, p.size) for _, p in output.records] == [
-        (0, 512), (512, 512), (0, 512), (256, 256)
+        (0, 512),
+        (512, 512),
+        (0, 512),
+        (256, 256),
     ]
     assert output.records[-1][1].time == 0
     sender.put(ack(1024))

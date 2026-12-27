@@ -33,26 +33,31 @@ class Capture:
 
 def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
     env = simpy.Environment()
-    buffer = Port(
-        env, 0, qlimit=400, limit_bytes=True, zero_downstream_buffer=True
-    )
+    buffer = Port(env, 0, qlimit=400, limit_bytes=True, zero_downstream_buffer=True)
     aggregate = DRRServer(
-        env, 800000, {"group": 1}, flow_classes=lambda p: "group",
-        zero_buffer=True, zero_downstream_buffer=True,
+        env,
+        800000,
+        {"group": 1},
+        flow_classes=lambda p: "group",
+        zero_buffer=True,
+        zero_downstream_buffer=True,
     )
     priority = SPServer(
-        env, 800, {0: 1, 1: 1, 2: 2},
-        zero_buffer=True, zero_downstream_buffer=True,
+        env,
+        800,
+        {0: 1, 1: 1, 2: 2},
+        zero_buffer=True,
+        zero_downstream_buffer=True,
     )
     shaper = TokenBucketShaper(env, 400, 200, zero_buffer=True)
-    wire = Wire(env, lambda: .1)
+    wire = Wire(env, lambda: 0.1)
     sink = Capture(env)
     departures = Capture(env, wire)
     buffer.out, aggregate.out, priority.out = aggregate, priority, shaper
     shaper.out, wire.out = departures, sink
-    resident = PortMonitor(env, buffer, lambda: .25, True)
-    upstream = ServerMonitor(env, aggregate, lambda: .25, True)
-    downstream = ServerMonitor(env, priority, lambda: .25, True)
+    resident = PortMonitor(env, buffer, lambda: 0.25, True)
+    upstream = ServerMonitor(env, aggregate, lambda: 0.25, True)
+    downstream = ServerMonitor(env, priority, lambda: 0.25, True)
 
     first, low, high, last_high = [
         Packet(0, size, i, flow_id=flow)
@@ -69,7 +74,7 @@ def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
     setattr(buffer, "update", release)
     for packet in admitted:
         buffer.put(packet)
-    env.run(until=.3)
+    env.run(until=0.3)
 
     # DRR's one aggregate FIFO takes .004 s in total. Its local monitor is
     # already empty, but all 400 bytes still consume shared admission capacity.
@@ -109,7 +114,10 @@ def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
         [1.001, 1.401, 2.001, 5.001]
     )
     assert [remaining for _, _, remaining, _ in releases] == [
-        [low, high, last_high], [low, last_high], [low], []
+        [low, high, last_high],
+        [low, last_high],
+        [low],
+        [],
     ]
     assert [size for *_, size in releases] == [300, 260, 200, 0]
     assert sum(packet.size for _, packet in sink.items) == 400
@@ -132,24 +140,27 @@ def test_retained_hierarchy_and_shaper_release_only_the_selected_object():
 
 def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail():
     env = simpy.Environment()
-    flow = Flow(7, "source", "receiver", size=1001, finish_time=.5)
+    flow = Flow(7, "source", "receiver", size=1001, finish_time=0.5)
     sender = TCPPacketGenerator(env, flow, TCPReno(mss=300, cwnd=1200))
     receiver = TCPSink(env)
     shaper = TokenBucketShaper(env, 1200, 1001)
     bottleneck = Port(env, 24000, qlimit=600, limit_bytes=True)
-    data_wire, ack_wire = Wire(env, lambda: .01), Wire(env, lambda: .01)
+    data_wire, ack_wire = Wire(env, lambda: 0.01), Wire(env, lambda: 0.01)
     attempts, shaped = Capture(env, shaper), Capture(env, bottleneck)
     arrivals, acks = Capture(env, receiver), Capture(env, sender)
     sender.out, shaper.out, bottleneck.out = attempts, shaped, data_wire
     data_wire.out, receiver.out, ack_wire.out = arrivals, ack_wire, acks
-    monitor = PortMonitor(env, bottleneck, lambda: .05, True)
+    monitor = PortMonitor(env, bottleneck, lambda: 0.05, True)
 
-    env.run(until=.3)
+    env.run(until=0.3)
     # The full bucket passes 1001 bytes immediately. Resident capacity is only
     # 600 bytes, including service, so the third MSS and 101-byte tail drop.
     originals = [packet for _, packet in attempts.items]
     assert [(p.packet_id, p.size) for p in originals] == [
-        (0, 300), (300, 300), (600, 300), (900, 101)
+        (0, 300),
+        (300, 300),
+        (600, 300),
+        (900, 101),
     ]
     assert [packet for _, packet in shaped.items] == originals
     assert [packet for _, packet in arrivals.items] == originals[:2]
@@ -165,7 +176,12 @@ def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail()
     # 101 bytes at 1200 bits/s before the link can serialize the tail.
     tail_release = 2 + 101 * 8 / 1200
     assert [(p.packet_id, p.size) for _, p in attempts.items] == [
-        (0, 300), (300, 300), (600, 300), (900, 101), (600, 300), (900, 101)
+        (0, 300),
+        (300, 300),
+        (600, 300),
+        (900, 101),
+        (600, 300),
+        (900, 101),
     ]
     assert [time for time, _ in attempts.items] == pytest.approx(
         [0, 0, 0, 0, 1.22, 2.12]
@@ -174,14 +190,17 @@ def test_reno_recovers_bottleneck_drops_after_token_wait_and_drains_short_tail()
         [0, 0, 0, 0, 2, tail_release]
     )
     assert [time for time, _ in arrivals.items] == pytest.approx(
-        [.11, .21, 2.11, tail_release + 101 * 8 / 24000 + .01]
+        [0.11, 0.21, 2.11, tail_release + 101 * 8 / 24000 + 0.01]
     )
     assert [packet.ack for _, packet in acks.items] == [300, 600, 900, 1001]
     for original, (_, retry) in zip(originals[2:], attempts.items[4:]):
         assert retry is not original
         assert retry.time == original.time == 0
     assert [packet for _, packet in arrivals.items] == [
-        originals[0], originals[1], attempts.items[4][1], attempts.items[5][1]
+        originals[0],
+        originals[1],
+        attempts.items[4][1],
+        attempts.items[5][1],
     ]
 
     sent_bytes = sum(packet.size for _, packet in attempts.items)

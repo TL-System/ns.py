@@ -114,13 +114,20 @@ def constant(dist: Table) -> float:
 
 
 def dcqcn_key(
-    options: Table, priority: int, mtu: int, pair: RoCE | None,
+    options: Table,
+    priority: int,
+    mtu: int,
+    pair: RoCE | None,
 ) -> DCQCNKey:
     """Convert Days' decimal Gbit/s to whole bit/s before sorting flows."""
     if "max_rate_gbps" not in options:
         raise ValueError("DCQCN needs max_rate_gbps in [flow.traffic.dcqcn].")
     rates = {
-        "max_rate_gbps", "min_rate_gbps", "rate_gbps", "ai_rate_gbps", "hai_rate_gbps",
+        "max_rate_gbps",
+        "min_rate_gbps",
+        "rate_gbps",
+        "ai_rate_gbps",
+        "hai_rate_gbps",
     }
     timers = {"alpha_resume_interval_ns", "rate_decrease_interval_ns", "rp_timer_ns"}
     plain = {"cnp_priority", "cnp_interval_ns", "pacing_interval_ns"}
@@ -153,9 +160,17 @@ def dcqcn_key(
         feedback = pair.feedback_priority
         pacing = serialization_ns(mtu, cc.max_rate)
     key = (
-        cc.rate, cc.min_rate, cc.max_rate, cc.ai_rate, cc.hai_rate, cc.g_q63,
-        cc.alpha_resume_interval_ns, cc.rate_decrease_interval_ns, cc.rp_timer_ns,
-        cc.fast_recovery_times, cc.clamp_target_rate,
+        cc.rate,
+        cc.min_rate,
+        cc.max_rate,
+        cc.ai_rate,
+        cc.hai_rate,
+        cc.g_q63,
+        cc.alpha_resume_interval_ns,
+        cc.rate_decrease_interval_ns,
+        cc.rp_timer_ns,
+        cc.fast_recovery_times,
+        cc.clamp_target_rate,
     )
     return DCQCNKey(key, cnp, pacing, feedback, cc)
 
@@ -239,8 +254,16 @@ def flow_key(flow: Table) -> Flow:
     else:
         raise ValueError(f"Unsupported flow type {kind!r}.")
     return Flow(
-        src, dst, priority, to_ns(traffic.get("initial_delay", 0)),
-        interval, packet_size, bound, transport, dcqcn, roce,
+        src,
+        dst,
+        priority,
+        to_ns(traffic.get("initial_delay", 0)),
+        interval,
+        packet_size,
+        bound,
+        transport,
+        dcqcn,
+        roce,
     )
 
 
@@ -254,7 +277,8 @@ def links(scenario: Table) -> dict[Cable, tuple[int, int]]:
     for i, (a, b) in enumerate(scenario["edges"]):
         row = overrides[i] if overrides else {}
         cables[("switch", a), ("switch", b)] = (
-            row.get("rate_bps", rate), row.get("propagation_ns", delay)
+            row.get("rate_bps", rate),
+            row.get("propagation_ns", delay),
         )
     cables.update({(b, a): settings for (a, b), settings in cables.items()})
     return dict(sorted(cables.items()))
@@ -268,13 +292,17 @@ def marking(switch: Table, seed: int, rate: int) -> ECNRamp | None:
     if ramp is None:
         return None
     return ECNRamp(
-        ramp["kmin_bytes"], ramp["kmax_bytes"], ramp["pmax"],
-        switch["ecn_capacity_bytes"], seed,
+        ramp["kmin_bytes"],
+        ramp["kmax_bytes"],
+        ramp["pmax"],
+        switch["ecn_capacity_bytes"],
+        seed,
     )
 
 
 def pause_policy(policy: Table, flows: list[Flow], delays: list[float]) -> PFC:
     """The priority comes from the flow, independently of its scheduling class."""
+
     def priority(packet: Packet) -> int:
         assert isinstance(packet.flow_id, int)
         flow = flows[packet.flow_id]
@@ -288,16 +316,25 @@ def pause_policy(policy: Table, flows: list[Flow], delays: list[float]) -> PFC:
         if quanta == 0:
             xoff[i] = 0
     return PFC(
-        xoff, policy["xon"], policy["buffer_capacity"],
+        xoff,
+        policy["xon"],
+        policy["buffer_capacity"],
         reverse_delay=lambda upstream: delays[upstream.origin.number],
-        priority=priority, host_links=policy.get("host_links", False),
+        priority=priority,
+        host_links=policy.get("host_links", False),
     )
 
 
 def switch_port(
-    env: simpy.Environment, switch: Table, rate: int, origin: Origin,
-    *, ecn: ECNRamp | None = None, pfc: PFC | None = None,
-    credit: Credit | None = None, credited_inputs: bool = False,
+    env: simpy.Environment,
+    switch: Table,
+    rate: int,
+    origin: Origin,
+    *,
+    ecn: ECNRamp | None = None,
+    pfc: PFC | None = None,
+    credit: Credit | None = None,
+    credited_inputs: bool = False,
 ) -> Port | Scheduler:
     """Build one egress using the scenario's waiting capacity and class table."""
     kind = switch["discipline"]
@@ -306,8 +343,13 @@ def switch_port(
         if ecn is None and pfc is None and credit is None and not credited_inputs:
             return Port(env, rate, origin=origin, waiting_limit=capacity)
         return FIFOServer(
-            env, rate, origin=origin, waiting_limit=capacity,
-            ecn=ecn, pfc=pfc, credit=credit,
+            env,
+            rate,
+            origin=origin,
+            waiting_limit=capacity,
+            ecn=ecn,
+            pfc=pfc,
+            credit=credit,
         )
     if kind == "SP":
         # Days defaults to one priority when the list is absent or empty.
@@ -325,8 +367,15 @@ def switch_port(
         return packet.flow_id % len(values)
 
     return SERVERS[kind](
-        env, rate, values, flow_classes=classify, origin=origin, waiting_limit=capacity,
-        ecn=ecn, pfc=pfc, credit=credit,
+        env,
+        rate,
+        values,
+        flow_classes=classify,
+        origin=origin,
+        waiting_limit=capacity,
+        ecn=ecn,
+        pfc=pfc,
+        credit=credit,
     )
 
 
@@ -375,15 +424,24 @@ def simulate(scenario: Table, output: Path) -> Counts:
         kind, number = source
         if kind == "host":
             device = Host(
-                env, rate, origin=origin, process_count=len(cables),
-                pfc=pfc, credit=credit,
+                env,
+                rate,
+                origin=origin,
+                process_count=len(cables),
+                pfc=pfc,
+                credit=credit,
             )
             hosts[number] = device
         else:
             device = switch_port(
-                env, switch, rate, origin,
+                env,
+                switch,
+                rate,
+                origin,
                 ecn=marking(switch, scenario.get("seed", 0), rate),
-                pfc=pfc, credit=credit, credited_inputs=mode == "Credit",
+                pfc=pfc,
+                credit=credit,
+                credited_inputs=mode == "Credit",
             )
         wire = Wire(env, lambda ns=delay: seconds(ns), wire_id=i, origin=origin)
         device.out = FIBDemux(ends=departures[i])
@@ -404,7 +462,9 @@ def simulate(scenario: Table, output: Path) -> Counts:
             )
             receiver = devices[target]
             arrivals[link][fid] = rec.arrival(
-                receiver, link=link, node=target,
+                receiver,
+                link=link,
+                node=target,
                 disposition=disposition if receiver is destination else None,
             )
         return route
@@ -432,8 +492,11 @@ def simulate(scenario: Table, output: Path) -> Counts:
         if flow.transport != Transport.CONSTANT:
             reverse = connect(fid, path[::-1], feedback=True)
             stream = Stream(
-                fid, flow.source, flow.target,
-                size=limit, start_time=seconds(flow.start_ns),
+                fid,
+                flow.source,
+                flow.target,
+                size=limit,
+                start_time=seconds(flow.start_ns),
             )
             control = flow.dcqcn
             if flow.roce is not None:
@@ -441,28 +504,48 @@ def simulate(scenario: Table, output: Path) -> Counts:
                 rto = seconds(pair.retransmit_timeout_ns)
                 if pair.reorder_packets:
                     receiver = SelectiveRoCESink(
-                        env, host=destination, size=limit, mtu=flow.packet_size,
+                        env,
+                        host=destination,
+                        size=limit,
+                        mtu=flow.packet_size,
                         reorder_packets=pair.reorder_packets,
                         ack_size=pair.ack_size_bytes,
-                        rec_arrivals=False, rec_waits=False,
+                        rec_arrivals=False,
+                        rec_waits=False,
                     )
                     roce = SelectiveRoCE(
-                        env, stream, host=sender, sink=receiver, rto=rto,
-                        retry_limit=pair.retry_limit, window=pair.window_bytes,
-                        priority=flow.priority, variable_window=pair.variable_window,
+                        env,
+                        stream,
+                        host=sender,
+                        sink=receiver,
+                        rto=rto,
+                        retry_limit=pair.retry_limit,
+                        window=pair.window_bytes,
+                        priority=flow.priority,
+                        variable_window=pair.variable_window,
                         cc=control.cc if control else None,
                     )
                 else:
                     receiver = RoCESink(
-                        env, host=destination, size=limit,
+                        env,
+                        host=destination,
+                        size=limit,
                         ack_every_packets=pair.ack_every_packets,
                         nack_interval=seconds(pair.nack_interval_ns),
-                        duplicate_ack=pair.duplicate_ack, ack_size=pair.ack_size_bytes,
-                        rec_arrivals=False, rec_waits=False,
+                        duplicate_ack=pair.duplicate_ack,
+                        ack_size=pair.ack_size_bytes,
+                        rec_arrivals=False,
+                        rec_waits=False,
                     )
                     roce = RoCEPacketGenerator(
-                        env, stream, host=sender, mtu=flow.packet_size, sink=receiver,
-                        rto=rto, window=pair.window_bytes, priority=flow.priority,
+                        env,
+                        stream,
+                        host=sender,
+                        mtu=flow.packet_size,
+                        sink=receiver,
+                        rto=rto,
+                        window=pair.window_bytes,
+                        priority=flow.priority,
                         variable_window=pair.variable_window,
                         cc=control.cc if control else None,
                     )
@@ -472,13 +555,20 @@ def simulate(scenario: Table, output: Path) -> Counts:
             if control is not None:
                 stream.finish_time = seconds(horizon)
                 notification = DCQCNSink(
-                    env, host=destination,
+                    env,
+                    host=destination,
                     cnp_interval=seconds(control.cnp_interval_ns),
-                    rec_arrivals=False, rec_waits=False,
+                    rec_arrivals=False,
+                    rec_waits=False,
                 )
                 paced = DCQCNSource(
-                    env, stream, control.cc, host=sender, mtu=flow.packet_size,
-                    pacing_interval=seconds(flow.interval_ns), sink=notification,
+                    env,
+                    stream,
+                    control.cc,
+                    host=sender,
+                    mtu=flow.packet_size,
+                    pacing_interval=seconds(flow.interval_ns),
+                    sink=notification,
                 )
                 paced.out = rec.source(sender.tx, route=route)
                 notification.out = rec.source(destination.tx, route=reverse)
@@ -505,9 +595,14 @@ def simulate(scenario: Table, output: Path) -> Counts:
         if kind == "duration":
             finish = min(finish, flow.start_ns + limit)
         source = ConstantSource(
-            sender, flow.packet_size, seconds(flow.interval_ns),
-            initial_delay=seconds(flow.start_ns), finish=seconds(finish),
-            size=limit if kind == "bytes" else None, flow_id=fid, dst=flow.target,
+            sender,
+            flow.packet_size,
+            seconds(flow.interval_ns),
+            initial_delay=seconds(flow.start_ns),
+            finish=seconds(finish),
+            size=limit if kind == "bytes" else None,
+            flow_id=fid,
+            dst=flow.target,
         )
         source.out = rec.source(sender.tx, route=route)
 
@@ -570,15 +665,24 @@ def compare(
                 raise ValueError("A TOML scenario requires --days BINARY.")
             # The Q63 gain uses more significant digits than a binary float.
             scenario = tomllib.loads(
-                source.read_text(encoding="utf-8"), parse_float=Decimal,
+                source.read_text(encoding="utf-8"),
+                parse_float=Decimal,
             )
             reference = Path(tmp) / "days"
             subprocess.run(
                 [
-                    str(days), str(source), "--engine", "scalar", "--observe", "full",
-                    "--output", str(reference), "--quiet",
+                    str(days),
+                    str(source),
+                    "--engine",
+                    "scalar",
+                    "--observe",
+                    "full",
+                    "--output",
+                    str(reference),
+                    "--quiet",
                 ],
-                check=True, stdout=subprocess.DEVNULL,
+                check=True,
+                stdout=subprocess.DEVNULL,
             )
         counts = simulate(scenario, output)
         return counts, first_difference(reference, output)

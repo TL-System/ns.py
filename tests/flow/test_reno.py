@@ -70,7 +70,9 @@ def test_legacy_base_adapter_preserves_two_argument_controller_callback():
 
 
 @pytest.mark.parametrize("loss", ["timer_expired", "consecutive_dupacks_received"])
-@pytest.mark.parametrize("flight, threshold", [(10000, 5000), (10001, 5000), (1000, 2000), (0, 2000)])
+@pytest.mark.parametrize(
+    "flight, threshold", [(10000, 5000), (10001, 5000), (1000, 2000), (0, 2000)]
+)
 def test_loss_uses_actual_flight_even_when_window_is_larger(loss, flight, threshold):
     reno = TCPReno(mss=1000, cwnd=30000, ssthresh=30000)
     reno.set_before_control(0.1, flight)

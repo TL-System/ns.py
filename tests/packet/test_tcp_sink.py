@@ -120,7 +120,9 @@ def test_ack_echoes_attempt_times_without_mutating_data():
     sink.put(data)
     acknowledgment = sink.out.packets[0]
     assert (acknowledgment.ack, acknowledgment.size, acknowledgment.flow_id) == (
-        123, 40, 10009
+        123,
+        40,
+        10009,
     )
     assert (acknowledgment.time, acknowledgment.sent_time) == (0.25, 1.5)
     assert vars(data) == before

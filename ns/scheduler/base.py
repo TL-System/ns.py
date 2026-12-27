@@ -17,7 +17,13 @@ from ns.scheduler.pfc import PFC, PFCMonitor
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import RetainedStore, remove_packet
 from ns.utils.schedule import (
-    SERVICE, Origin, ScheduledEvent, call_at, processed, serialization_ns, to_ns,
+    SERVICE,
+    Origin,
+    ScheduledEvent,
+    call_at,
+    processed,
+    serialization_ns,
+    to_ns,
 )
 
 
@@ -31,7 +37,10 @@ def by_flow(packet: Packet) -> Hashable:
 
 
 def class_values(
-    values: list | dict, name: str, *, positive: bool = True,
+    values: list | dict,
+    name: str,
+    *,
+    positive: bool = True,
 ) -> dict[Hashable, float]:
     """Index a list by class number or keep the caller's class names."""
     if not isinstance(values, (list, dict)) or not values:
@@ -76,16 +85,36 @@ class Scheduler:
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
-        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_default_origin",
-        "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
-        "_returns", "resident", "__dict__", "__weakref__",
+        "_waiting",
+        "_choice",
+        "_admitted",
+        "_has_policy",
+        "ecn",
+        "_default_origin",
+        "pfc",
+        "_paused",
+        "_priorities",
+        "_monitors",
+        "credit",
+        "available_credits",
+        "_returns",
+        "resident",
+        "__dict__",
+        "__weakref__",
     )
 
     def __init__(
-        self, env: simpy.Environment, rate: float, flow_classes: Classifier,
-        zero_buffer: bool, zero_downstream_buffer: bool, debug: bool,
-        origin: Origin | None, waiting_limit: int | None,
-        ecn: ECNRamp | None = None, pfc: PFC | None = None,
+        self,
+        env: simpy.Environment,
+        rate: float,
+        flow_classes: Classifier,
+        zero_buffer: bool,
+        zero_downstream_buffer: bool,
+        debug: bool,
+        origin: Origin | None,
+        waiting_limit: int | None,
+        ecn: ECNRamp | None = None,
+        pfc: PFC | None = None,
         credit: Credit | None = None,
     ) -> None:
         if pfc is not None and credit is not None:
@@ -204,7 +233,9 @@ class Scheduler:
         return class_id not in self._paused
 
     def _from_fifo(
-        self, queue: deque[QueuedPacket], peek: bool,
+        self,
+        queue: deque[QueuedPacket],
+        peek: bool,
     ) -> QueuedPacket | None:
         if not self._paused:
             return queue[0] if peek else queue.popleft()
@@ -216,7 +247,9 @@ class Scheduler:
         return None
 
     def _from_heap[T: (float, Fraction)](
-        self, queue: list[tuple[T, int, QueuedPacket]], peek: bool,
+        self,
+        queue: list[tuple[T, int, QueuedPacket]],
+        peek: bool,
     ) -> QueuedPacket | None:
         if not self._paused or self._open(*queue[0][2]):
             return queue[0][2] if peek else heappop(queue)[2]
@@ -237,7 +270,11 @@ class Scheduler:
         return None
 
     def _admit(
-        self, packet: Packet, class_id: Hashable, now: int, upstream: Any,
+        self,
+        packet: Packet,
+        class_id: Hashable,
+        now: int,
+        upstream: Any,
     ) -> bool:
         """Check the waiting limit and link before enqueueing or marking."""
         limit = self.waiting_limit
@@ -281,7 +318,8 @@ class Scheduler:
         return True
 
     def put(
-        self, packet: Packet,
+        self,
+        packet: Packet,
         upstream_update: Callable[[Packet], None] | None = None,
         upstream_store: Any = None,
     ) -> simpy.Event | None:
@@ -398,7 +436,8 @@ class Scheduler:
             # The later stage frees the packet's place, here or further upstream.
             here = self.resident is not None and packet not in self.upstream_stores
             self.out.put(
-                packet, upstream_update=self.resident.update if here else self.update,
+                packet,
+                upstream_update=self.resident.update if here else self.update,
                 upstream_store=self.stores[class_id],
             )
         else:
@@ -413,7 +452,10 @@ class Scheduler:
             self._schedule_choice(now)
 
     def retain(
-        self, packet: Packet, update: Callable[[Packet], None], store: Any,
+        self,
+        packet: Packet,
+        update: Callable[[Packet], None],
+        store: Any,
     ) -> None:
         """Remember where to release an accepted packet after service."""
         self.upstream_updates[packet] = update

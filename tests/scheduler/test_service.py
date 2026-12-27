@@ -19,7 +19,9 @@ from ns.utils.schedule import SERVICE, TIMER, Origin, call_at, seconds, to_ns
 
 
 SERVERS = [SPServer, DRRServer, WRRServer, VirtualClockServer, WFQServer]
-type ServerType = type[SPServer | DRRServer | WRRServer | VirtualClockServer | WFQServer]
+type ServerType = type[
+    SPServer | DRRServer | WRRServer | VirtualClockServer | WFQServer
+]
 
 
 class Recorder:
@@ -106,14 +108,19 @@ def test_remapping_a_flow_affects_only_later_arrivals(kind: ServerType) -> None:
     env = simpy.Environment()
     mapping = {7: "first"}
     server = kind(
-        env, 800, {"first": 1, "next": 1},
-        flow_classes=lambda p: mapping[p.flow_id], zero_downstream_buffer=True,
+        env,
+        800,
+        {"first": 1, "next": 1},
+        flow_classes=lambda p: mapping[p.flow_id],
+        zero_downstream_buffer=True,
     )
     sent: list[int] = []
 
     class Consumer:
         def put(
-            self, packet: Packet, upstream_store: RetainedStore,
+            self,
+            packet: Packet,
+            upstream_store: RetainedStore,
             upstream_update: Callable[[Packet], None],
         ) -> None:
             assert remove_packet(upstream_store, packet) is packet
@@ -172,8 +179,7 @@ def test_choices_at_the_same_instant_follow_origin_order() -> None:
     env = simpy.Environment()
     sink = Recorder(env)
     servers = {
-        node: SPServer(env, 8_000_000_000, [1], origin=Origin(node))
-        for node in (2, 1)
+        node: SPServer(env, 8_000_000_000, [1], origin=Origin(node)) for node in (2, 1)
     }
     for node, server in servers.items():
         server.out = sink
@@ -214,8 +220,7 @@ def test_fractional_bytes_round_each_transmission_up(kind: ServerType) -> None:
 def test_drr_switch_uses_two_events_per_hop_including_its_buffer() -> None:
     env = simpy.Environment()
     switches = [
-        FairPacketSwitch(env, 2, 8_000_000_000, 8, [1, 2], "DRR")
-        for _ in range(3)
+        FairPacketSwitch(env, 2, 8_000_000_000, 8, [1, 2], "DRR") for _ in range(3)
     ]
     sink = Recorder(env)
     for switch in switches:

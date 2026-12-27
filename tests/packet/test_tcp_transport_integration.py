@@ -69,7 +69,9 @@ def connection(*, size, mss=300, cwnd=4096, finish=0.05):
     env = simpy.Environment()
     cc = PassiveControl(mss, cwnd)
     sender = TCPPacketGenerator(
-        env, Flow(7, "src", "dst", size=size, finish_time=finish), cc,
+        env,
+        Flow(7, "src", "dst", size=size, finish_time=finish),
+        cc,
         debug=False,
     )
     receiver = TCPSink(env)
@@ -100,15 +102,18 @@ def test_reorder_duplicate_and_custom_mss_short_tail():
     env.run(until=0.1)
 
     assert [(p.packet_id, p.size) for _, p in data.attempts] == [
-        (0, 300), (300, 300), (600, 101)
+        (0, 300),
+        (300, 300),
+        (600, 101),
     ]
     assert [p.packet_id for _, p in data.arrivals] == [300, 300, 0, 600]
     assert [p.ack for _, p in feedback.attempts] == [0, 0, 600, 701]
     assert receiver.packets_received[7] == 4
     assert receiver.bytes_received[7] == 1001
     assert receiver.waits[7] == pytest.approx([0.01, 0.012, 0.02, 0.03])
-    assert not any(event in sender.congestion_control.events
-                   for event in ("timeout", "fast"))
+    assert not any(
+        event in sender.congestion_control.events for event in ("timeout", "fast")
+    )
     assert_drained(env, sender, receiver, data, 701)
 
 
@@ -124,7 +129,10 @@ def test_data_loss_retransmits_gap_after_new_data_deadline():
     env.run(until=1.1)
 
     assert [(p.packet_id, p.size) for _, p in data.attempts] == [
-        (0, 300), (300, 300), (600, 1), (300, 300)
+        (0, 300),
+        (300, 300),
+        (600, 1),
+        (300, 300),
     ]
     assert [time for time, _ in data.attempts] == pytest.approx([0, 0, 0, 1.02])
     assert [p.ack for _, p in feedback.attempts] == [300, 300, 601]
@@ -141,9 +149,9 @@ def test_data_loss_retransmits_gap_after_new_data_deadline():
 def test_ack_loss_repeats_physical_delivery_but_not_application_bytes():
     env, sender, receiver = connection(size=123)
     data = ExplicitPath(env, receiver, lambda *_: (0.01,))
-    feedback = ExplicitPath(env, sender, lambda packet, index: (
-        () if index == 0 else (0.01,)
-    ))
+    feedback = ExplicitPath(
+        env, sender, lambda packet, index: () if index == 0 else (0.01,)
+    )
     sender.out = data
     receiver.out = feedback
     env.run(until=1.1)
@@ -172,7 +180,9 @@ def test_synchronous_receiver_ack_cancels_registered_new_send_timer():
     receiver.out = sender
     env.run(until=0.1)
     assert [(p.packet_id, p.size) for _, p in data.attempts] == [
-        (0, 300), (300, 300), (600, 101)
+        (0, 300),
+        (300, 300),
+        (600, 101),
     ]
     assert receiver.bytes_received[7] == 701
     assert sender.congestion_control.events == ["ack", "ack", "ack"]
@@ -180,9 +190,7 @@ def test_synchronous_receiver_ack_cancels_registered_new_send_timer():
 
 
 @pytest.mark.parametrize("ack_first", [True, False], ids=["ack-first", "timer-first"])
-def test_receiver_ack_at_deadline_cancels_timeout_in_either_scheduling_order(
-    ack_first
-):
+def test_receiver_ack_at_deadline_cancels_timeout_in_either_scheduling_order(ack_first):
     env, sender, receiver = connection(size=123)
     # Hold physical data so the real receiver emits its ACK exactly at t=1.
     data = ExplicitPath(env, receiver, lambda *_: ())
@@ -210,9 +218,9 @@ def test_receiver_ack_at_deadline_cancels_timeout_in_either_scheduling_order(
 
 def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data():
     env, sender, receiver = connection(size=601, cwnd=300, finish=0.5)
-    data = ExplicitPath(env, receiver, lambda packet, index: (
-        () if index == 0 else (0.01,)
-    ))
+    data = ExplicitPath(
+        env, receiver, lambda packet, index: () if index == 0 else (0.01,)
+    )
     feedback = ExplicitPath(env, sender, lambda *_: (0.01,))
     sender.out = data
     receiver.out = feedback
@@ -222,7 +230,8 @@ def test_exclusive_finish_blocks_new_bytes_but_recovers_outstanding_data():
     assert receiver.bytes_delivered == 0
     env.run(until=1.1)
     assert [(time, p.packet_id, p.size) for time, p in data.attempts] == [
-        (0, 0, 300), (1, 0, 300)
+        (0, 0, 300),
+        (1, 0, 300),
     ]
     assert_drained(env, sender, receiver, data, 300)
 
@@ -243,8 +252,14 @@ def test_ack_at_exclusive_finish_cannot_release_new_application_bytes():
 def test_application_arrival_at_exclusive_finish_sends_no_data():
     env = simpy.Environment()
     flow = Flow(
-        7, "src", "dst", size=123, finish_time=0.5, typ=AppType.VIDEO,
-        arrival_dist=lambda: 0.5, size_dist=lambda: 123,
+        7,
+        "src",
+        "dst",
+        size=123,
+        finish_time=0.5,
+        typ=AppType.VIDEO,
+        arrival_dist=lambda: 0.5,
+        size_dist=lambda: 123,
     )
     sender = TCPPacketGenerator(env, flow, PassiveControl(300, 300), debug=False)
     receiver = TCPSink(env)
@@ -266,7 +281,12 @@ def test_one_timeout_repairs_three_losses_in_a_window() -> None:
     # At t=1 retry byte 0. Each subsequent ACK below 900 exposes another
     # hole one RTT later, even though the new-data deadline has passed.
     assert [(t, p.packet_id) for t, p in data.attempts] == [
-        (0, 0), (0, 300), (0, 600), (1, 0), (1.02, 300), (1.04, 600)
+        (0, 0),
+        (0, 300),
+        (0, 600),
+        (1, 0),
+        (1.02, 300),
+        (1.04, 600),
     ]
     assert sender.congestion_control.events.count("timeout") == 1
     assert_drained(env, sender, receiver, data, 900)

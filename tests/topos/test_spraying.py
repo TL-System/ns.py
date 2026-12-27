@@ -56,8 +56,7 @@ def test_permutation_uses_every_path_once_each_round(paths: list[list[int]]) -> 
     rounds = []
     for start in range(0, 8 * size, size):
         order = [
-            spray(paths, 3, n, "permute", seed=12)
-            for n in range(start, start + size)
+            spray(paths, 3, n, "permute", seed=12) for n in range(start, start + size)
         ]
         assert sorted(order) == paths
         rounds.append(order)

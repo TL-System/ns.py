@@ -66,7 +66,12 @@ class HPCC:
         return min(self.max_rate, max(self.min_rate, rate))
 
     def on_ack(
-        self, ack: int, next_seq: int, hops: Sequence[Hop], *, nack: bool = False,
+        self,
+        ack: int,
+        next_seq: int,
+        hops: Sequence[Hop],
+        *,
+        nack: bool = False,
     ) -> None:
         """Read a cumulative ACK or NACK. Sequences are bytes.
 

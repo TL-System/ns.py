@@ -5,12 +5,13 @@ The `ns/` package contains the simulator core, grouped by concern (`flow`, `pack
 
 ## Build, Test, and Development Commands
 Develop on Python 3.15 (see `.python-version`). Keep Python 3.14 support,
-excluding 3.14.1 to match NetworkX's requirements. CI runs the four checks
-below in parallel on both versions.
+excluding 3.14.1 to match NetworkX's requirements. CI runs the checks
+below on both versions.
 Use `uv sync --locked` to create or update `.venv` and install the project in
-editable mode, including pytest and ty. To refresh dependencies, run
+editable mode, including pytest, ruff and ty. To refresh dependencies, run
 `uv lock --upgrade` followed by `uv sync --locked` and review the lockfile diff.
 
+- `uv run --locked ruff format` formats the code. CI fails if a file is not formatted.
 - `uv run --locked ty check` checks the package, scripts, examples and tests.
 - `uv run --locked pytest -q` runs regressions. Add new suites under
   `tests/<module>/test_<feature>.py`.

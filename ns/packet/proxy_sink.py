@@ -18,13 +18,22 @@ class ProxySink(_ProxyIO, PacketSink):
     for wall-clock timing, UDP receive limits, and TCP EOF constraints.
     """
 
-    def __init__(self, env: simpy.Environment, element_id: str,
-                 destination: tuple[str, int], packet_size: int = 40960,
-                 protocol: str = "tcp", rec_arrivals: bool = False,
-                 absolute_arrivals: bool = False, rec_waits: bool = False,
-                 rec_flow_ids: bool = False, debug: bool = False) -> None:
-        PacketSink.__init__(self, env, rec_arrivals, absolute_arrivals, rec_waits,
-                            rec_flow_ids, debug)
+    def __init__(
+        self,
+        env: simpy.Environment,
+        element_id: str,
+        destination: tuple[str, int],
+        packet_size: int = 40960,
+        protocol: str = "tcp",
+        rec_arrivals: bool = False,
+        absolute_arrivals: bool = False,
+        rec_waits: bool = False,
+        rec_flow_ids: bool = False,
+        debug: bool = False,
+    ) -> None:
+        PacketSink.__init__(
+            self, env, rec_arrivals, absolute_arrivals, rec_waits, rec_flow_ids, debug
+        )
         self._init_io(env, element_id, packet_size, protocol, debug)
         self.destination = destination
         self._packet_id = 0
@@ -56,7 +65,9 @@ class ProxySink(_ProxyIO, PacketSink):
 
     def _receive(self, sock: socket.socket) -> None:
         try:
-            limit = self.packet_size if self.protocol == "tcp" else self.udp_receive_size
+            limit = (
+                self.packet_size if self.protocol == "tcp" else self.udp_receive_size
+            )
             data = sock.recv(limit)
         except OSError:
             self._disconnect(sock)

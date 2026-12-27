@@ -18,7 +18,9 @@ class _ProxyIO:
     _packet_id: int
     poll_interval = 0.01  # Seconds: bounds socket polling and delayed-send resolution.
     udp_receive_size = 65535  # Bytes: receive a whole IPv4 datagram, never truncate.
-    socket_timeout = 1.0  # Seconds: bounds socket connect/send after address resolution.
+    socket_timeout = (
+        1.0  # Seconds: bounds socket connect/send after address resolution.
+    )
 
     def _inputs(self) -> list[socket.socket]:
         raise NotImplementedError
@@ -30,8 +32,12 @@ class _ProxyIO:
         raise NotImplementedError
 
     def _init_io(
-        self, env: simpy.Environment, element_id: Hashable,
-        packet_size: int, protocol: str, debug: bool,
+        self,
+        env: simpy.Environment,
+        element_id: Hashable,
+        packet_size: int,
+        protocol: str,
+        debug: bool,
     ) -> None:
         if protocol not in ("tcp", "udp"):
             raise ValueError("Protocol should be either 'tcp' or 'udp'.")
@@ -59,13 +65,19 @@ class _ProxyIO:
         # None denotes TCP EOF; b"" remains a valid, empty UDP datagram.
         self._packet_id += 1
         packet = Packet(
-            self.env.now, len(payload) if payload is not None else 0,
-            self._packet_id, realtime=time.monotonic(), src=self.element_id,
-            flow_id=flow_id, payload=payload,
+            self.env.now,
+            len(payload) if payload is not None else 0,
+            self._packet_id,
+            realtime=time.monotonic(),
+            src=self.element_id,
+            flow_id=flow_id,
+            payload=payload,
         )
         if self.debug:
-            print(f"{self.element_id}: flow {flow_id}, {packet.size} bytes "
-                  f"at simulation time {self.env.now}.")
+            print(
+                f"{self.element_id}: flow {flow_id}, {packet.size} bytes "
+                f"at simulation time {self.env.now}."
+            )
         self.out.put(packet)
 
     def _close_flow(self, flow_id: Hashable) -> None:
@@ -78,8 +90,9 @@ class _ProxyIO:
             self.flow_ids.pop(sock, None)
             sock.close()
         # Cancel queued sends belonging to the disconnected flow.
-        self._pending = [entry for entry in self._pending
-                         if entry[2].flow_id != flow_id]
+        self._pending = [
+            entry for entry in self._pending if entry[2].flow_id != flow_id
+        ]
         heapq.heapify(self._pending)
         self._last_deadline.pop(flow_id, None)
 
@@ -140,9 +153,9 @@ class _ProxyIO:
                     self._receive(sock)
             self._flush()
             elapsed = time.monotonic() - self.init_realtime
-            yield self.env.timeout(max(
-                self.poll_interval, self._init_simtime + elapsed - self.env.now
-            ))
+            yield self.env.timeout(
+                max(self.poll_interval, self._init_simtime + elapsed - self.env.now)
+            )
 
     def close(self) -> None:
         """Cancel queued sends and close every owned socket; safe to call twice.
@@ -169,9 +182,15 @@ class ProxyPacketGenerator(_ProxyIO):
     TCP EOF means full flow closure; TCP half-close is not emulated.
     """
 
-    def __init__(self, env: simpy.Environment, element_id: str, listen_port: int = 3000,
-                 packet_size: int = 40960, protocol: str = "tcp",
-                 debug: bool = False) -> None:
+    def __init__(
+        self,
+        env: simpy.Environment,
+        element_id: str,
+        listen_port: int = 3000,
+        packet_size: int = 40960,
+        protocol: str = "tcp",
+        debug: bool = False,
+    ) -> None:
         self._init_io(env, element_id, packet_size, protocol, debug)
         self.flow_id = 0
         self._packet_id = 0

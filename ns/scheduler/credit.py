@@ -18,7 +18,10 @@ class Credit:
     """
 
     def __init__(
-        self, initial_credits: int, unit_bytes: int, coalesce_units: int = 1,
+        self,
+        initial_credits: int,
+        unit_bytes: int,
+        coalesce_units: int = 1,
         reverse_delay: float = 0,
     ) -> None:
         for value in (initial_credits, unit_bytes, coalesce_units):
@@ -77,7 +80,10 @@ class CreditReturn:
                 64, self.upstream.rate
             )
             call_at(
-                self.upstream.env, now + delay, self.upstream.refund, self.pending,
+                self.upstream.env,
+                now + delay,
+                self.upstream.refund,
+                self.pending,
                 key=origin.draw(),
             )
             self.pending = 0

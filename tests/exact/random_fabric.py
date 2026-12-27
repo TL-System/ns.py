@@ -92,8 +92,12 @@ coalesce_units = {rng.randint(1, initial)}
 """
 
     topology = network(
-        f"edges = {edges}\nhosts = {hosts}", switch=switch, link=link,
-        discipline=discipline, port_rate=rate, seed=seed,
+        f"edges = {edges}\nhosts = {hosts}",
+        switch=switch,
+        link=link,
+        discipline=discipline,
+        port_rate=rate,
+        seed=seed,
         capacity=rng.randint(1, 5) if mechanism == "ecn" else 0,
     ).replace("duration = 0.0001", "duration = 0.01")
 

@@ -45,7 +45,9 @@ def generate_flows(
 
 
 def generate_fib(
-    G: nx.Graph, all_flows: Mapping[int, Flow], tcp: bool = False,
+    G: nx.Graph,
+    all_flows: Mapping[int, Flow],
+    tcp: bool = False,
 ) -> nx.Graph:
     """Map each path's next hop to a local port, optionally adding reverse ACKs."""
     if tcp:

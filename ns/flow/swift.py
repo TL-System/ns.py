@@ -124,8 +124,13 @@ class Swift:
         return max(1, self.cwnd_q16 // Q16)
 
     def on_ack(
-        self, now_ns: int, delay_ns: int, *,
-        ack: int | None = None, rtt_ns: int | None = None, rx_level: int = 0,
+        self,
+        now_ns: int,
+        delay_ns: int,
+        *,
+        ack: int | None = None,
+        rtt_ns: int | None = None,
+        rx_level: int = 0,
         kind: Literal["ack", "nack", "resource_nack"] = "ack",
     ) -> None:
         """Consume fabric delay (RTT minus turnaround) and NIC level 0–31.

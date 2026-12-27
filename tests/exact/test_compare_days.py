@@ -14,8 +14,20 @@ from scripts.days_reference import FIXTURES, PACKET_FILES, flow, network, tcp, t
 @pytest.mark.parametrize(
     "name",
     [
-        "fifo", "sp", "drr", "wrr", "wfq", "reno", "cubic", "dctcp",
-        "ecn_step", "ecn_ramp", "pfc", "link_credits", "roce_go_back_n", "dcqcn",
+        "fifo",
+        "sp",
+        "drr",
+        "wrr",
+        "wfq",
+        "reno",
+        "cubic",
+        "dctcp",
+        "ecn_step",
+        "ecn_ramp",
+        "pfc",
+        "link_credits",
+        "roce_go_back_n",
+        "dcqcn",
         "roce_selective",
     ],
 )
@@ -54,15 +66,19 @@ def test_tcp_flow_ids_use_zero_interval_then_reno_before_cubic(tmp_path: Path) -
     simulate(scenario, tmp_path)
     # Three reservations on host 0 of 6. Only Reno opens with a second MSS.
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,tcp_data,100,0;3;4,0,0", "6,1,tcp_data,100,0;3;4,0,0",
-        "12,2,data,100,0;3;4,0,0", "18,0,tcp_data,100,0;3;4,0,0",
+        "0,0,tcp_data,100,0;3;4,0,0",
+        "6,1,tcp_data,100,0;3;4,0,0",
+        "12,2,data,100,0;3;4,0,0",
+        "18,0,tcp_data,100,0;3;4,0,0",
     ]
 
 
 @pytest.mark.parametrize("cc", ["TCPReno", "TCPCubic"])
 @pytest.mark.parametrize("extra_ns", [-1, 0, 1])
 def test_feedback_at_timeout_through_two_hosts_and_switches(
-    tmp_path: Path, cc: str, extra_ns: int,
+    tmp_path: Path,
+    cc: str,
+    extra_ns: int,
 ) -> None:
     # Three links per direction at 1 ns/byte and four host propagations
     # leave the two middle-link delays to complete the initial 1 s RTO.
@@ -102,12 +118,18 @@ def test_checked_files_cannot_be_the_output(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("discipline", "classes"),
     [
-        ("FIFO", ""), ("SP", ""), ("SP", "priorities = []"),
-        ("DRR", "weights = [7]"), ("WRR", "weights = [2]"), ("WFQ", "weights = [5]"),
+        ("FIFO", ""),
+        ("SP", ""),
+        ("SP", "priorities = []"),
+        ("DRR", "weights = [7]"),
+        ("WRR", "weights = [2]"),
+        ("WFQ", "weights = [5]"),
     ],
 )
 def test_origin_breaks_a_tie_even_when_the_loser_departed_first(
-    tmp_path: Path, discipline: str, classes: str,
+    tmp_path: Path,
+    discipline: str,
+    classes: str,
 ) -> None:
     # Link 6 departs at 5 ns, link 4 at 7 ns. Both arrive at port 7 at 8 ns.
     # Two flows share one class, including SP's default priority.
@@ -129,17 +151,22 @@ edge_attributes = [
     )
     simulate(tomllib.loads(topology + sources), tmp_path)
     assert (tmp_path / "arrivals.csv").read_text().splitlines()[1:] == [
-        "0,3,admitted,4,0", "1,3,admitted,6,1", "0,8,admitted,7,4",
-        "1,8,dropped,7,6", "0,11,delivered,2,7",
+        "0,3,admitted,4,0",
+        "1,3,admitted,6,1",
+        "0,8,admitted,7,4",
+        "1,8,dropped,7,6",
+        "0,11,delivered,2,7",
     ]
     assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == [
-        "0,0,data,1,0;4;7,3,0", "1,1,data,1,1;6;7,2,0",
+        "0,0,data,1,0;4;7,3,0",
+        "1,1,data,1,1;6;7,2,0",
     ]
 
 
 @pytest.mark.parametrize("discipline", ["DRR", "WRR", "WFQ"])
 def test_weighted_discipline_needs_a_class_table(
-    tmp_path: Path, discipline: str,
+    tmp_path: Path,
+    discipline: str,
 ) -> None:
     scenario = network("edges = [[0, 1]]\nhosts = [0, 1]", discipline=discipline)
     with pytest.raises(ValueError, match="weights"):
@@ -149,7 +176,8 @@ def test_weighted_discipline_needs_a_class_table(
 def test_duration_includes_its_last_ns_but_no_future_arrival(tmp_path: Path) -> None:
     topology = network(
         "edges = [[2, 1], [0, 2]]\nhosts = [2, 0, 1]",
-        port_rate=3_000_000_000, link="[link]\npropagation_ns = 1",
+        port_rate=3_000_000_000,
+        link="[link]\npropagation_ns = 1",
     )
     source = flow("PacketDistribution", traffic(12, 1, 0, 1), 0, 2)
     scenario = tomllib.loads(topology + source)

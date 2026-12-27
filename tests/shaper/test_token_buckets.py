@@ -36,7 +36,7 @@ def test_mixed_sizes_exact_fit_idle_cap_and_oversized_borrowing(two):
     for item in packets:
         shaper.put(item)
     env.run()
-    assert [time for time, *_ in sink.items] == pytest.approx([0, 0, .2, 2.2, 2.3])
+    assert [time for time, *_ in sink.items] == pytest.approx([0, 0, 0.2, 2.2, 2.3])
     assert [item for _, item, _ in sink.items] == packets
     env.run(until=100)
     shaper.put(Packet(env.now, 100, 5))
@@ -57,7 +57,7 @@ def test_all_interdeparture_windows_obey_rate_burst_envelope(two):
     env.run()
     for start in range(len(sink.items)):
         for stop in range(start, len(sink.items)):
-            window = sink.items[start:stop + 1]
+            window = sink.items[start : stop + 1]
             assert sum(item.size for _, item, _ in window) <= (
                 100 + 100 * (window[-1][0] - window[0][0]) + 1e-10
             )
@@ -89,10 +89,10 @@ def test_peak_completion_windows_include_packetization_allowance():
     # Ten byte tokens accrue during service, so the second starts at .1 and
     # finishes .01 seconds later. The tokens gate starts, not completions.
     departures = [time for time, *_ in sink.items]
-    assert departures == pytest.approx([.1, .11])
+    assert departures == pytest.approx([0.1, 0.11])
     assert [item for _, item, _ in sink.items] == packets
     eligibility = [time - item.size * 8 / 8000 for time, item, _ in sink.items]
-    assert eligibility == pytest.approx([0, .1])
+    assert eligibility == pytest.approx([0, 0.1])
     total_bytes = 110
     assert total_bytes <= 100 + 100 * (eligibility[-1] - eligibility[0]) + 1e-10
     completion_bound = 100 + 100 * (departures[-1] - departures[0])
@@ -152,17 +152,20 @@ def test_retained_shaper_releases_selected_identity_after_priority_reordering(tw
 
     setattr(buffer, "update", release)
     buffer.put(packets[0])
-    env.run(until=.01)  # First is already in downstream nonpreemptive service.
+    env.run(until=0.01)  # First is already in downstream nonpreemptive service.
     for item in packets[1:]:
         buffer.put(item)
-    env.run(until=.1)
+    env.run(until=0.1)
     assert buffer.byte_size == 300
     assert buffer.put(Packet(env.now, 1, 3)) is None
     env.run()
     first, low, high = packets
     assert [item for _, item, _ in sink.items] == [first, high, low]
-    assert releases == [(first, [low, high], [low, high]),
-                        (high, [low], [low]), (low, [], [])]
+    assert releases == [
+        (first, [low, high], [low, high]),
+        (high, [low], [low]),
+        (low, [], []),
+    ]
     assert buffer.byte_size == 0
     assert not shaper.upstream_stores
     assert not shaper.upstream_updates
@@ -197,21 +200,26 @@ def test_two_rate_peak_and_green_envelopes_with_yellow_preserving_credit():
 
     def arrivals():
         previous = 0
-        for i, (time, size) in enumerate([(0, 5), (0, 90), (.5, 5),
-                                         (.5, 40), (1.5, 10)]):
+        for i, (time, size) in enumerate(
+            [(0, 5), (0, 90), (0.5, 5), (0.5, 40), (1.5, 10)]
+        ):
             yield env.timeout(time - previous)
             previous = time
             shaper.put(Packet(time, size, i))
 
     env.process(arrivals())
     env.run()
-    assert [time for time, *_ in sink.items] == [0, 0, .5, .5, 1.5]
+    assert [time for time, *_ in sink.items] == [0, 0, 0.5, 0.5, 1.5]
     assert [color for *_, color in sink.items] == [
-        "green", "yellow", "green", "yellow", "green"
+        "green",
+        "yellow",
+        "green",
+        "yellow",
+        "green",
     ]
     for start in range(len(sink.items)):
         for stop in range(start, len(sink.items)):
-            window = sink.items[start:stop + 1]
+            window = sink.items[start : stop + 1]
             elapsed = window[-1][0] - window[0][0]
             assert sum(p.size for _, p, _ in window) <= 100 + 100 * elapsed
             assert sum(p.size for _, p, color in window if color == "green") <= (
@@ -231,10 +239,17 @@ def test_oversized_peak_packet_waits_and_empty_peak_defers_next_packet():
     assert shaper.current_bucket_commit == 10
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"rate": 0}, {"rate": -1}, {"rate": float("nan")},
-    {"bucket_size": 0}, {"bucket_size": float("inf")}, {"peak": 0},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"rate": 0},
+        {"rate": -1},
+        {"rate": float("nan")},
+        {"bucket_size": 0},
+        {"bucket_size": float("inf")},
+        {"peak": 0},
+    ],
+)
 def test_invalid_single_rate_settings(kwargs):
     settings: dict[str, Any] = dict(rate=800, bucket_size=100)
     settings.update(kwargs)
@@ -242,11 +257,19 @@ def test_invalid_single_rate_settings(kwargs):
         TokenBucketShaper(simpy.Environment(), **settings)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"cir": 0}, {"cbs": -1}, {"pir": 0, "pbs": 100},
-    {"pir": 400, "pbs": 100}, {"pir": 800}, {"pbs": 100},
-    {"pir": 800, "pbs": 0}, {"cir": float("inf")},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"cir": 0},
+        {"cbs": -1},
+        {"pir": 0, "pbs": 100},
+        {"pir": 400, "pbs": 100},
+        {"pir": 800},
+        {"pbs": 100},
+        {"pir": 800, "pbs": 0},
+        {"cir": float("inf")},
+    ],
+)
 def test_invalid_two_rate_settings(kwargs):
     settings: dict[str, Any] = dict(cir=800, cbs=100)
     settings.update(kwargs)

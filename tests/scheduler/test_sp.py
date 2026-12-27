@@ -44,7 +44,9 @@ def test_larger_priority_wins_and_equal_priorities_keep_arrival_order(priorities
 
     # Equal-priority flows share a FIFO; priority numbers need not be class IDs.
     assert [item for _, item in server.out.received] == [
-        packets[1], packets[2], packets[0]
+        packets[1],
+        packets[2],
+        packets[0],
     ]
     assert [time for time, _ in server.out.received] == pytest.approx([0.2, 0.5, 0.9])
 
@@ -65,9 +67,7 @@ def test_priority_is_reconsidered_after_each_nonpreemptive_packet():
     env.process(arrival())
     env.run()
 
-    assert server.out.received == [
-        (1, first), (1.1, later_high), (1.5, waiting_low)
-    ]
+    assert server.out.received == [(1, first), (1.1, later_high), (1.5, waiting_low)]
     assert first.prio[server.element_id] == 1
     assert later_high.prio[server.element_id] == 9
 

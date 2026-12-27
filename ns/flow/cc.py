@@ -52,9 +52,7 @@ class CongestionControl:
         return f"cwnd: {self.cwnd}, ssthresh: {self.ssthresh}"
 
     @abstractmethod
-    def ack_received(
-        self, rtt: float | None = 0, current_time: float = 0
-    ) -> None:
+    def ack_received(self, rtt: float | None = 0, current_time: float = 0) -> None:
         """Actions to be taken when a new ack has been received."""
 
     def ack_received_bytes(
@@ -126,15 +124,20 @@ class LossBasedCongestionControl(CongestionControl):
     beta_timeout: Final[float] = 0.5
 
     def __init__(
-        self, mss: int = 512, cwnd: int = 512,
-        ssthresh: int = 65535, debug: bool = False,
+        self,
+        mss: int = 512,
+        cwnd: int = 512,
+        ssthresh: int = 65535,
+        debug: bool = False,
     ) -> None:
         super().__init__(mss, cwnd, ssthresh, debug)
         # Context is supplied before each transport feedback event. None means
         # a direct controller call without flight information; zero is real.
         self.flight_size: float | None = None
         self.current_time: float = 0
-        self.ca_credit: float = 0  # acknowledged bytes toward Reno's next window increase
+        self.ca_credit: float = (
+            0  # acknowledged bytes toward Reno's next window increase
+        )
 
     def set_before_control(
         self, current_time: float, packet_in_flight: float = 0
@@ -150,7 +153,9 @@ class LossBasedCongestionControl(CongestionControl):
         self.ack_received(rtt, current_time, acknowledged_bytes)
 
     def ack_received(
-        self, rtt: float | None = 0, current_time: float = 0,
+        self,
+        rtt: float | None = 0,
+        current_time: float = 0,
         acknowledged_bytes: int | None = None,
     ) -> None:
         """Grow on new ACKs; direct calls without a byte count acknowledge one MSS."""
@@ -212,7 +217,10 @@ class LossBasedCongestionControl(CongestionControl):
 
     @abstractmethod
     def _congestion_avoidance_ack(
-        self, rtt: float | None, current_time: float, acknowledged_bytes: int,
+        self,
+        rtt: float | None,
+        current_time: float,
+        acknowledged_bytes: int,
     ) -> None:
         """Algorithm-specific congestion avoidance (one cwnd increase per RTT)."""
 
@@ -221,9 +229,7 @@ class LossBasedCongestionControl(CongestionControl):
         target = flight_size * (1 - factor)
         return max(self.min_ssthresh(), target)
 
-    def _after_fast_loss(
-        self, prev_cwnd: float, packet: object | None = None
-    ) -> None:
+    def _after_fast_loss(self, prev_cwnd: float, packet: object | None = None) -> None:
         """Hook for algorithms that maintain extra state on fast loss."""
         _ = (prev_cwnd, packet)
 
@@ -234,9 +240,7 @@ class LossBasedCongestionControl(CongestionControl):
     def _after_fast_recovery_exit(self) -> None:
         """Hook invoked when fast recovery completes."""
 
-    def _after_timeout(
-        self, prev_cwnd: float, packet: object | None = None
-    ) -> None:
+    def _after_timeout(self, prev_cwnd: float, packet: object | None = None) -> None:
         """Hook invoked after the timeout logic resets cwnd."""
         _ = (prev_cwnd, packet)
 
@@ -245,7 +249,9 @@ class TCPReno(LossBasedCongestionControl):
     """Reno with byte-counted avoidance and transport-managed NewReno recovery."""
 
     def partial_ack_received(
-        self, acknowledged_bytes: int, current_time: float,
+        self,
+        acknowledged_bytes: int,
+        current_time: float,
     ) -> None:
         """Deflate by the advance, restoring one MSS for a full segment."""
         self.flight_size = None
