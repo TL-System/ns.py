@@ -1,13 +1,12 @@
 """Time messages inside one server without sending packets through the network."""
 
 from collections import Counter
-from collections.abc import Callable, Generator, Hashable, Sequence
+from collections.abc import Generator, Hashable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import simpy
 
-from ns.collectives.message import Message, Schedule
+from ns.collectives.message import Message, Ring, Schedule
 from ns.host.host import Host
 from ns.topos.network import Network
 from ns.utils.schedule import (
@@ -20,8 +19,27 @@ from ns.utils.schedule import (
     to_ns,
 )
 
-if TYPE_CHECKING:
-    from ns.collectives.runner import Collective
+
+@dataclass
+class FoldedRing:
+    """On one server the whole ring takes the same time at every rank."""
+
+    duration_ns: int
+
+    def schedule(self, hosts: Sequence[Host], start_ns: int) -> list[simpy.Event]:
+        """After compute, run one timer per rank for all the ring's steps."""
+        end_ns = start_ns + self.duration_ns
+        end_time = seconds(end_ns)
+        finish = []
+        for host in hosts:
+            # The single timer takes one packet ID at the start of the ring.
+            env = host.env
+            call_at(env, start_ns, Host.next_packet_id, host)
+
+            event = env.event()
+            call_at(env, end_ns, event.succeed, end_time, TIMER, host.origin.draw())
+            finish.append(event)
+        return finish
 
 
 @dataclass
@@ -91,9 +109,43 @@ class NVLink:
         self.mtu = mtu  # Bytes.
         self.model = model
 
+    def plan(
+        self,
+        net: Network,
+        hosts: Sequence[Hashable],
+        messages: Sequence[Message],
+    ) -> FoldedRing | dict[int, LocalTransfer]:
+        """Plan one ring or give each local message its own transfer by ID."""
+        # Look up server labels in rank order on the fabric used for this run.
+        server = [net.graph.nodes[h].get("server") for h in hosts]
+        if None in server:
+            raise ValueError("Each NVLink host needs a server attribute.")
+
+        # A hand-written list carries no collective-specific timing rules.
+        spec = messages if isinstance(messages, Schedule) else Schedule()
+        if spec.ring is not None and messages and len(set(server)) == 1:
+            return self._fold_ring(spec.ring)
+
+        local = [m for m in messages if server[m.src] == server[m.dst]]
+        if spec.reduction is not None and len(local) != len(messages):
+            raise ValueError("NVLS needs all ranks on one server.")
+
+        return self._transfers(local, spec)
+
+    def _fold_ring(self, ring: Ring) -> FoldedRing:
+        # Each step sends on every channel at once. Timing individual
+        # messages would miss the sharing of one port across channels.
+        if not ring.bytes_per_channel:
+            raise ValueError("A local ring needs a byte per rank per channel.")
+
+        port_bytes = ring.channels * ring.bytes_per_channel
+        step_ns = self._delay(ring.bytes_per_channel, port_bytes)
+        return FoldedRing(ring.steps * step_ns)
+
     def _delay(self, size: int, port_bytes: int) -> int:
-        # The sender serializes its share of the traffic. The switch still
-        # has one packet to forward. Round each byte-to-bit transmission up.
+        # Once the sender serializes all the bytes sharing its port, the
+        # switch still has one packet to forward. Convert bytes to bits and
+        # round up to whole nanoseconds separately for the two hops.
         sender_ns = serialization_ns(port_bytes, self.rate)
         switch_ns = serialization_ns(min(size, self.mtu), self.rate)
         return 2 * self.delay_ns + sender_ns + switch_ns
@@ -146,8 +198,9 @@ class NVLink:
             delay_ns = self._delay(m.size, port_bytes[m.id])
             delays[m.id] = delay_ns
 
-            # Days uses one lane per direction. Leave a positive timer even
-            # for the shortest send (1 ns). Longer sends wait the rest at source.
+            # The lane is the same for every send from src to dst. Subtract
+            # 1 ns from the shortest delay so even that send has a positive
+            # sender timer. Longer sends spend the extra time at the sender.
             pair = (m.src, m.dst)
             lane_ns = delay_ns - 1
             if pair not in lanes or lane_ns < lanes[pair]:
@@ -165,64 +218,3 @@ class NVLink:
                 transfer.reduction = reductions.get(m.channel)
             transfers[m.id] = transfer
         return transfers
-
-    def plan(
-        self,
-        run: Collective,
-        net: Network,
-        hosts: Sequence[Hashable],
-        messages: Sequence[Message],
-        wait: Callable[[Message], simpy.Event | None],
-        turns: list[simpy.Resource],
-    ) -> dict[int, Generator[simpy.Event]] | None:
-        """One timer process per local message, or one finish per rank for a ring."""
-        server = [net.graph.nodes[h].get("server") for h in hosts]
-        if None in server:
-            raise ValueError("Each NVLink host needs a server attribute.")
-        spec = messages if isinstance(messages, Schedule) else Schedule()
-        env = net.hosts[hosts[0]].env
-        ring = spec.ring
-        if ring is not None and messages and len(set(server)) == 1:
-            if not ring.bytes_per_channel:
-                raise ValueError("A local ring needs a byte per rank per channel.")
-
-            shared_bytes = ring.bytes_per_channel * ring.channels
-            step_ns = self._delay(ring.bytes_per_channel, shared_bytes)
-            start = to_ns(run._last_ack)
-            end = start + ring.steps * step_ns
-            run._last_ack = seconds(end)
-            finish = [env.event() for _ in hosts]
-            for label, event in zip(hosts, finish):
-                h = net.hosts[label]
-                call_at(env, start, Host.next_packet_id, h)
-                call_at(env, end, event.succeed, run._last_ack, TIMER, h.origin.draw())
-            run.acked = [finish[m.src] for m in messages]
-            run.received = [finish[m.dst] for m in messages]
-            run.done = env.all_of(finish)
-            return None
-
-        local = [m for m in messages if server[m.src] == server[m.dst]]
-        if spec.reduction is not None and len(local) != len(messages):
-            raise ValueError("NVLS needs all ranks on one server.")
-        transfers = self._transfers(local, spec)
-
-        def notify(m: Message) -> Generator[simpy.Event]:
-            """Release the local send after its prerequisites and any reduction."""
-            src = net.hosts[hosts[m.src]]
-            transfer = transfers[m.id]
-            ready = wait(m)
-            if ready is not None:
-                yield ready
-            if transfer.reduction is not None:
-                yield transfer.reduction.start(src)
-
-            run.started[m.id] = env.now
-            if turns and ready is not None and len(local) < len(messages):
-                with turns[m.src].request() as turn:
-                    yield turn
-
-            yield from transfer.notify(src, run.acked[m.id])
-            run._last_ack = env.now
-            run.received[m.id].succeed(env.now)
-
-        return {m.id: notify(m) for m in local}
