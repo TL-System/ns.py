@@ -334,6 +334,9 @@ class Network:
         # One ranking of all nodes, hosts first.
         order = {node: i for i, node in enumerate(hosts + switches)}
 
+        # The graph itself, for its node attributes. NVLink reads `server` there.
+        self.graph = graph
+
         # The devices, by node name.
         self.hosts: dict[Hashable, Host] = {}
         self.switches: dict[Hashable, SimplePacketSwitch | FairPacketSwitch] = {}

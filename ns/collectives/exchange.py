@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 
-from .message import Message, check, rank_order, send, split
+from .message import Message, Ring, Schedule, check, rank_order, send, split
 
 type Transfer = tuple[int, int, range]  # sender, receiver, byte range
 type Channels = Sequence[Sequence[int]]
@@ -60,17 +60,34 @@ class _Exchanges:
 
 def _rings(
     ranks: int, size: int, channels: Channels | None, *, scatter: bool, gather: bool
-) -> list[Message]:
+) -> Schedule:
     check(ranks, size)
     orders = _orders(ranks, channels)
     count = len(orders)
+
     # Explicit channels use Days' UniformFloor, interleaved within each rank.
     if channels is not None:
         if 0 < size < ranks * count:
             raise ValueError("each channel needs at least one byte per rank")
         size -= size % (ranks * count)
     parts = split(range(size), ranks * count)
-    messages: list[Message] = []
+
+    # Each phase takes one step per peer. AllReduce runs both phases.
+    steps = ranks - 1
+    if scatter and gather:
+        steps *= 2
+
+    # For a ring on one server, Days assumes one channel per rank unless
+    # the caller gave explicit channels. Keep this separate from the orders
+    # used to generate individual messages for a ring spanning servers.
+    local_channels = ranks if channels is None else count
+    ring = Ring(
+        steps=steps,
+        channels=local_channels,
+        bytes_per_channel=size // ranks // local_channels,
+    )
+    messages = Schedule(ring=ring)
+
     for channel, order in enumerate(orders):
         plan = _Exchanges(messages, ranks, channel)
         blocks = [parts[r * count + channel] for r in order]
@@ -81,19 +98,17 @@ def _rings(
     return rank_order(messages)
 
 
-def ring_reduce_scatter(
-    ranks: int, size: int, *, channels: Channels | None = None
-) -> list[Message]:
+def ring_reduce_scatter(ranks: int, size: int, *, channels: Channels | None = None) -> Schedule:
     """As in Days, reduce each block onto its origin's predecessor in the ring."""
     return _rings(ranks, size, channels, scatter=True, gather=False)
 
 
-def ring_all_gather(ranks: int, size: int, *, channels: Channels | None = None) -> list[Message]:
+def ring_all_gather(ranks: int, size: int, *, channels: Channels | None = None) -> Schedule:
     """Gather the full vector starting with block i on rank i (Thakur et al.)."""
     return _rings(ranks, size, channels, scatter=False, gather=True)
 
 
-def ring_all_reduce(ranks: int, size: int, *, channels: Channels | None = None) -> list[Message]:
+def ring_all_reduce(ranks: int, size: int, *, channels: Channels | None = None) -> Schedule:
     """Patarasuk and Yuan's ring with Days' remainder in the last block.
 
     Explicit channels are independent rank permutations. As in Days, each

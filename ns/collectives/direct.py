@@ -6,7 +6,7 @@ from itertools import accumulate, repeat
 
 from ns.utils.splitmix import mix, stream
 
-from .message import Message, check, send
+from .message import Message, Schedule, check, send
 
 
 def send_recv(ranks: int, size: int) -> list[Message]:
@@ -19,9 +19,9 @@ def send_recv(ranks: int, size: int) -> list[Message]:
     return messages
 
 
-def _dispatch(rows: Iterable[Sequence[int]]) -> list[Message]:
+def _dispatch(rows: Iterable[Sequence[int]]) -> Schedule:
     """Each ordered pair has its own buffer. Start with the next rank."""
-    messages: list[Message] = []
+    messages = Schedule(all_to_all=True)
     for src, row in enumerate(rows):
         for step in range(1, len(row)):
             dst = (src + step) % len(row)
@@ -29,7 +29,7 @@ def _dispatch(rows: Iterable[Sequence[int]]) -> list[Message]:
     return messages
 
 
-def all_to_all(ranks: int, size: int) -> list[Message]:
+def all_to_all(ranks: int, size: int) -> Schedule:
     """Exchange equal blocks as in MPI_Alltoall, keeping the local block.
 
     Days drops the remainder after dividing size bytes among ranks. For
@@ -68,7 +68,7 @@ def expert_all_to_all(
     group: int = 0,
     skew: str = "zipf1",
     transpose: bool = False,
-) -> list[Message]:
+) -> Schedule:
     """Model GShard dispatch with Days' uniform or Zipf(1) expert draws.
 
     Each source routes size bytes including local copies. Days uses equal

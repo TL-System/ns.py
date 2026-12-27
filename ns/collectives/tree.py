@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from .message import Message, check, rank_order, send, split
+from .message import Message, Schedule, check, rank_order, send, split
 
 
 def _reduce_broadcast(
@@ -72,15 +72,18 @@ def nvls_all_reduce(
     size: int,
     head: int = 0,
     *,
+    reduce: float = 0,
     heads: Sequence[int] | None = None,
     chunk_bytes: int | None = None,
-) -> list[Message]:
+) -> Schedule:
     """Model NCCL NVLink SHARP with one head or a repeating list of heads.
 
     With heads given, use them in order in place of head. Days splits each
     full round into one chunk per head and aligns a partial round to 16 KiB.
     Each multicast waits for its stripe's contributions.
     The head represents the switch and needs a link as fast as the switch.
+    On NVLink the head takes reduce seconds to combine one stripe. A run
+    without NVLink ignores reduce.
     """
     check(ranks, size)
     heads = [head] if heads is None else heads
@@ -91,12 +94,14 @@ def nvls_all_reduce(
         chunk_bytes = max(1, size)
     if chunk_bytes < 1:
         raise ValueError("chunk_bytes must be positive")
+    if not 0 <= reduce < float("inf"):
+        raise ValueError("reduce must be finite and nonnegative")
 
     count = len(heads)
     rest = size % (count * chunk_bytes)
     alignment = count * 16384
     tail = (rest + alignment - 1) // alignment * 16384
-    messages: list[Message] = []
+    messages = Schedule(reduction=reduce)
     offset = i = 0
     while offset < size:
         width = chunk_bytes if offset < size - rest else tail

@@ -612,6 +612,59 @@ the source and destination `Host` objects and returns a sender and sink.
 RoCE reserves card positions in flow order. TCP opens each connection
 when its message is ready.
 
+## NVLink on a rail fabric
+
+Pass the rail graph to `Network` once. With `nvlink=NVLink(rate, delay)`,
+`Collective` reads each participating host's `server` attribute from
+`net.graph` when it starts. Give the NVLink rate in bits per second and the
+delay of one hop in seconds. Omit `nvlink` to route every message through
+the network.
+
+Here the GPUs reduce and scatter locally, exchange blocks over TCP between
+servers, then gather locally.
+
+```python
+import simpy
+from ns.collectives import hierarchical_all_reduce
+from ns.collectives.nvlink import NVLink
+from ns.collectives.runner import Collective
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(4, gpus_per_server=2, nics_per_asw=2, psws=1)
+net = Network(env, graph, rate=8e9, delay=100e-9)
+messages = hierarchical_all_reduce(4, 2000, gpus_per_server=2)
+run = Collective(net, messages, range(4), nvlink=NVLink(32e9, 25e-9))
+env.run(until=run.done)
+print(run.completion_time)  # 4.06e-06 seconds
+```
+
+Pass the original schedule object to `Collective` because copying its messages
+into a plain list loses the collective's NVLink timing rules.
+
+NVLink adds two propagation delays, serialization at the sender and
+serialization of one packet of up to `mtu` bytes at the switch (default
+1,000). For all-to-all, `model="port"` (the default) assumes equal sizes and
+multiplies each message size by the sender's local send count. For unequal
+sizes, `model="load"` uses the larger of the sender's outgoing and receiver's
+incoming byte totals on that server.
+
+For a local message, `run.started[i]` gives the release time. The sender's
+`acked[i]` fires before `received[i]` by the shortest delay for that directed
+pair of GPUs minus 1 ns. As in Days, this counts all collectives of the run.
+Pass them the same `NVLink` object and create them before the run starts.
+Arrivals precede tied sender timers.
+`done` waits for both ends. As in Days, a ring entirely on one server uses
+one timer per rank. Its messages share the rank's finish time and have no
+individual releases.
+
+For NVLS on one server, use `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)`
+with hosts `[0, 1]`. The head models the NVSwitch. After all contributions
+arrive, it spends `reduce` seconds and serializes the stripe once for all
+recipients. Stripes at the same head share its port. The default is zero
+seconds in ns.py. For a Days replay, pass its positive `reduce_ns` in seconds.
+
 ## RED, shaping, sources, and real traffic
 
 On every arrival, `REDPort` updates its exponentially weighted average of
