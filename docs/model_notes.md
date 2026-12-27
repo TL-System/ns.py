@@ -373,7 +373,8 @@ import simpy
 
 from ns.flow.flow import Flow
 from ns.host.host import Host
-from ns.packet.roce_selective import SelectiveRoCE, SelectiveRoCESink
+from ns.packet.roce_generator import SelectiveRoCE
+from ns.packet.roce_sink import SelectiveRoCESink
 from ns.port.port import Port
 
 env = simpy.Environment()
@@ -391,7 +392,8 @@ print(ok, port.packets_dropped, [p.packet_id for p in frames])
 # True 1 [0, 100, 200, 300, 200]
 ```
 
-Use one [pair](../ns/packet/roce_selective.py) per flow. The sender takes
+Use one [sender](../ns/packet/roce_generator.py) and one
+[receiver](../ns/packet/roce_sink.py) per flow. The sender takes
 the MTU and `reorder_packets` (1 to 32,640, default 64) from the sink.
 Both the packet limit and the optional byte `window` apply to new data.
 The card paces repairs like new data, even with [DCQCN](#dcqcn), but

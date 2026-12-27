@@ -25,9 +25,8 @@ from ns.host.host import Host
 from ns.packet.constant import ConstantSource
 from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
-from ns.packet.roce_generator import RoCEPacketGenerator
-from ns.packet.roce_selective import SelectiveRoCE, SelectiveRoCESink
-from ns.packet.roce_sink import RoCESink
+from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
+from ns.packet.roce_sink import RoCESink, SelectiveRoCESink
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink

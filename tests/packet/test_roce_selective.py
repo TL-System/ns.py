@@ -7,9 +7,8 @@ from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.packet.roce_generator import RoCEPacketGenerator
-from ns.packet.roce_selective import SelectiveAck, SelectiveRoCE, SelectiveRoCESink
-from ns.packet.roce_sink import RoCESink
+from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
+from ns.packet.roce_sink import RoCESink, SelectiveAck, SelectiveRoCESink
 from ns.packet.sink import PacketSink
 from ns.port.port import Port
 from ns.scheduler.fifo import FIFOServer

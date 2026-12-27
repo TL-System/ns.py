@@ -1,6 +1,9 @@
-"""Go-back-N with one pacing tick and one retransmission timer per sender."""
+"""RoCE with one pacing tick and one retransmission timer per sender."""
 
+from bisect import insort
+from collections import deque
 from collections.abc import Callable, Hashable
+from math import isfinite
 
 import simpy
 
@@ -8,7 +11,7 @@ from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.packet.roce_sink import RoCESink
+from ns.packet.roce_sink import RoCESink, SelectiveAck, SelectiveRoCESink
 from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
@@ -66,8 +69,8 @@ class RoCEPacketGenerator:
         self.rto_ns = to_ns(rto)
         self.window, self.variable_window = window, variable_window
         if sink is not None:
-            if not isinstance(sink, RoCESink):
-                raise ValueError("Go-back-N needs a RoCESink at the other end.")
+            if isinstance(sink, SelectiveRoCESink):
+                raise ValueError("Go-back-N cannot use a SelectiveRoCESink.")
             if sink.size != flow.size:
                 raise ValueError("Both ends must agree on the flow size.")
             if rto and not sink.duplicate_ack:
@@ -239,3 +242,145 @@ class RoCEPacketGenerator:
         self.host.tx.reconsider()
         if ack == self.size:
             self.action.succeed()
+
+
+class SelectiveRoCE(RoCEPacketGenerator):
+    """Pace new frames and repairs on the same card as Go-back-N.
+
+    Like Days' executor/src/roce_selective.rs, adapt Ultra Ethernet 1.0.2
+    §§3.5.11–12 to RoCE with one fixed timeout per flow and no packet trimming.
+
+    Take the MTU and reorder window from the sink. Set a positive ``rto`` in
+    seconds for the oldest missing frame. Yield ``action`` for True on the
+    final ACK or False when ``retry_limit`` retries fail to close the gap.
+    """
+
+    def __init__(
+        self, env: simpy.Environment, flow: Flow, *, host: Host,
+        sink: SelectiveRoCESink, rto: float, retry_limit: int = 3,
+        rate: float | None = None, window: int = 0, priority: Hashable | None = None,
+        cc: DCQCN | None = None, variable_window: bool = False,
+    ) -> None:
+        if not isinstance(sink, SelectiveRoCESink):
+            raise ValueError("Selective RoCE needs a SelectiveRoCESink.")
+        if sink.size != flow.size:
+            raise ValueError("Both ends must agree on the flow size.")
+        if host is sink.host or host.env is not env or sink.host.env is not env:
+            raise ValueError("Use two different hosts in the same environment.")
+        if not isfinite(rto) or rto <= 0:
+            raise ValueError("Selective RoCE needs a positive rto in seconds.")
+        if type(retry_limit) is not int or retry_limit <= 0:
+            raise ValueError("retry_limit must be a positive integer.")
+        for endpoint in (host, sink.host):
+            if flow.fid in endpoint.senders or flow.fid in endpoint.receivers:
+                raise ValueError(f"Host already has a flow with flow ID {flow.fid}.")
+        if sink._bound:
+            raise ValueError("Use a fresh selective sink for each flow.")
+        super().__init__(
+            env, flow, host=host, mtu=sink.mtu, rto=rto, rate=rate, window=window,
+            priority=priority, cc=cc, variable_window=variable_window,
+        )
+        sink.host.receivers[flow.fid] = sink
+        sink._bound = True
+        self.reorder_packets = sink.reorder_packets
+        self.retry_limit, self.retry_count = retry_limit, 0
+        self.exhausted = False
+        self._acked: set[int] = set()  # Received beyond the first gap.
+        self._repairs: deque[int] = deque()  # In increasing PSN order.
+
+    def _window_at(self, rate: int) -> int:
+        """Repairs bypass both windows. New frames must fit both."""
+        if self._repairs:
+            return 0
+        limit = self.reorder_packets * self.mtu
+        return min(limit, super()._window_at(rate) or limit)
+
+    def _next_psn(self, retry_bytes: int = 0) -> int:
+        """Remove the sent repair and skip any acknowledged while waiting."""
+        if retry_bytes:
+            self._repairs.popleft()
+        while self._repairs:
+            psn = self._repairs[0]
+            if psn >= self.snd_una and psn not in self._acked:
+                return psn
+            self._repairs.popleft()
+        return self.bytes_emitted
+
+    def _acknowledge(self, reply: SelectiveAck, ack: int) -> bool:
+        """Even old reports add evidence. A missing bit never withdraws it."""
+        trigger = reply.packet_id
+        if not 0 <= trigger < self.bytes_emitted or trigger % self.mtu:
+            raise ValueError("Selective ACK must name a sent frame.")
+        old = self.snd_una
+        for psn in (trigger, *reply.sack):
+            if old <= psn < self.bytes_emitted:
+                self._acked.add(psn)
+        while self.snd_una < ack or self.snd_una in self._acked:
+            self._acked.discard(self.snd_una)
+            self.snd_una = min(self.size, self.snd_una + self.mtu)
+        if self.snd_una > old:
+            self.retry_count = 0
+        return self.snd_una > old
+
+    def _retry(self, target: int | None) -> bool:
+        """A NACK names one frame. A timeout queues all the remaining holes."""
+        if target is not None and (
+            target < self.snd_una or target in self._acked or target in self._repairs
+        ):
+            return False
+        if target is None or target == self.snd_una:
+            if self.retry_count == self.retry_limit:
+                self.exhausted = True
+                self._repairs.clear()
+                return False
+            self.retry_count += 1
+        if target is None:
+            sent = range(self.snd_una, self.bytes_emitted, self.mtu)
+            self._repairs = deque(psn for psn in sent if psn not in self._acked)
+        else:
+            insort(self._repairs, target)
+        return True
+
+    def _settle(self, restart: bool, feedback: Packet | None = None) -> None:
+        now = to_ns(self.env.now)
+        self.next_psn = self._next_psn()
+        if self.exhausted or self.snd_una == self.size:
+            cc = self.congestion_control
+            if cc is not None:
+                cc.advance(now, inclusive=feedback is None)
+                self.rate = cc.rate
+            if self.waiting:
+                self.waiting = False
+                self.host.tx.set_waiting(self)
+            if self._pacer is not None:
+                self._pacer.cancel()
+                self._pacer = None
+            self.action.succeed(not self.exhausted)
+        else:
+            self._decide(now, feedback=feedback)
+        if self.exhausted or self.snd_una == self.bytes_emitted:
+            assert self.timer is not None
+            self.timer.cancel()
+        elif restart:
+            self._restart()
+        self.host.tx.reconsider()
+
+    def _timeout(self, _: int) -> None:
+        self.timeouts += 1
+        self._settle(self._retry(None))
+
+    def put(self, packet: Packet) -> None:
+        """Restart the timeout only for cumulative progress or a new repair."""
+        if self.action.triggered:
+            return
+        ack = packet.ack
+        if (ack is None or not 0 <= ack <= self.bytes_emitted
+                or (ack != self.size and ack % self.mtu)):
+            raise ValueError("Selective feedback must refer to sent whole frames.")
+        if isinstance(packet, SelectiveAck):
+            restart = self._acknowledge(packet, ack)
+        elif packet.kind == "roce_selective_nack" and ack < self.bytes_emitted:
+            restart = self._retry(ack)
+        else:
+            raise ValueError("Expected a selective RoCE ACK or targeted NACK.")
+        self._settle(restart, packet)
