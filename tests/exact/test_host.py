@@ -6,6 +6,7 @@ import simpy
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.utils.schedule import TIMER, Origin, call_at, seconds, to_ns
+from scripts.benchmark import CountingEnvironment
 
 
 class Capture:
@@ -92,3 +93,19 @@ def test_host_requires_a_positive_rate_and_a_valid_process_number() -> None:
         Host(env, rate=0)
     with pytest.raises(ValueError, match="process"):
         Host(env, rate=8e9, origin=Origin(3), process_count=3)
+
+
+def test_a_host_can_include_the_delay_of_its_link() -> None:
+    env = CountingEnvironment()
+    host = Host(env, rate=8e9, delay=seconds(500))
+    host.out = link = Capture(env)
+    packets = [Packet(0, 100, i, flow_id=0) for i in range(3)]
+    for packet in packets:
+        host.tx.put(packet)
+    env.run()
+
+    # A byte takes 1 ns. The delay overlaps with sending the next packet.
+    assert [time for time, *_ in link.rows] == [600, 700, 800]
+    assert [to_ns(packet.current_time) for packet in packets] == [100, 200, 300]
+    assert host.packets_sent == 3
+    assert env.steps == 7  # A decision and an arrival per packet, and the end of the run.

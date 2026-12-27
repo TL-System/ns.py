@@ -50,6 +50,7 @@ from ns.utils.schedule import (
     ScheduledEvent,
     call_at,
     processed,
+    seconds,
     serialization_ns,
     to_ns,
 )
@@ -64,8 +65,8 @@ class Host:
     Register each endpoint by flow ID in ``senders`` or ``receivers``. Connect
     their outputs, including a receiver's replies, to ``host.tx``. A RoCE
     sender registers for turns instead and builds a frame only when chosen.
-    Connect ``host.out`` to the wire. Incoming packets go to
-    ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
+    Connect ``host.out`` to the next element, with the propagation ``delay`` of
+    the link, or to a Wire. Incoming packets go to ``host.put``. Flow IDs must be sortable to break ties in the transmit queue.
 
     Each transmission gets a unique ``uid`` without changing the sender's
     ``packet_id``. IDs start at zero locally. With numbered origins, give every
@@ -91,6 +92,9 @@ class Host:
         priority flow control of the link. Defaults to None.
     credit: Credit or None
         credit flow control of the link. Defaults to None. Not with `pfc`.
+    delay: float
+        propagation delay of the link in seconds. Defaults to 0. `out` gets each
+        packet this long after its last bit has left.
     """
 
     def __init__(
@@ -102,15 +106,19 @@ class Host:
         process_count: int | None = None,
         pfc: PFC | None = None,
         credit: Credit | None = None,
+        delay: float = 0,
     ) -> None:
         if rate <= 0:
             raise ValueError("Host rate must be positive.")
+        if delay < 0:
+            raise ValueError("Host delay must be nonnegative.")
         if pfc is not None and credit is not None:
             raise ValueError("Choose either PFC or credits for flow control.")
 
-        # The clock and the link speed in bits/s.
+        # The clock, and the speed (bits/s) and propagation delay (s) of the link.
         self.env = env
         self.rate = rate
+        self.delay = delay
 
         # PFC: for each paused priority, how many receivers hold it. A priority
         # that nobody holds has no entry.
@@ -140,6 +148,7 @@ class Host:
 
         # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
+        self.packets_sent = 0
         self.out: Any = None
 
     def next_packet_id(self) -> int:
@@ -429,8 +438,16 @@ class _TransmitQueue:
         # The next switch uses `upstream` to pause this card or return credits.
         setattr(packet, "upstream", host)
 
-        # The wire gets the packet once its last bit has left, and the card
-        # plans its next decision for that same time.
-        call_at(host.env, self._free_ns, host.out.put, packet, key=host.origin.draw())
+        # The next element gets the packet once its last bit has left and has
+        # crossed the link. Nothing can stop a frame that is being sent, so its
+        # arrival is known now, and one event covers both steps.
+        host.packets_sent += 1
+        arrival = self._free_ns
+        if host.delay:
+            packet.current_time = seconds(arrival)  # When it enters the link.
+            arrival += to_ns(host.delay)
+        call_at(host.env, arrival, host.out.put, packet, key=host.origin.draw())
+
+        # The card plans its next decision for the time when the last bit has left.
         if self._waiting or self._ready:
             self.reconsider(start)
