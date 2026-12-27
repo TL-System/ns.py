@@ -499,11 +499,75 @@ Zhu et al. (SIGCOMM 2015) use 55 µs and five stages. `DCQCNSink` defaults
 to a CNP for every marked packet. Set `cnp_interval=50e-6` for the
 paper's limit of one per 50 µs per flow.
 
-A RoCE sender uses ECN echoes on ACKs and NACKs in place of CNPs, even
+A RoCE sender with DCQCN uses ECN echoes on ACKs and NACKs in place of CNPs, even
 on stale replies. The final ACK freezes the controller before any tied
 timer fires. With `variable_window=True`, the sender scales a positive
 `window` by the current rate divided by the maximum rate, rounding down
 to whole bytes with a minimum of one.
+
+### HPCC
+
+High Precision Congestion Control (HPCC) uses in-band telemetry (INT).
+Turn it on once with `telemetry=True` and give each sender its own
+[controller](../ns/flow/hpcc.py). Here four sources send to host 5 over
+one 8 Gbit/s switch output. The waiting queue falls from 22 packets at
+10 µs to one at 100 µs while all four flows are active.
+
+```python
+import networkx as nx
+import simpy
+
+from ns.flow.flow import Flow
+from ns.flow.hpcc import HPCC
+from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_sink import RoCESink
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = nx.star_graph(5)
+graph.nodes[0]["type"] = "switch"
+graph.add_nodes_from(range(1, 6), type="host")
+net = Network(env, graph, rate=8e9, delay=1e-6, telemetry=True)
+for src in range(1, 5):
+    net.route(src, [src, 0, 5])
+    flow = Flow(src, src, 5, size=128_000)
+    sink = RoCESink(env, host=net.hosts[5], size=128_000)
+    cc = HPCC(base_rtt_ns=6160, max_rate=8e9, ai_bytes=100, int_bytes_per_hop=8)
+    RoCEPacketGenerator(
+        env, flow, host=net.hosts[src], mtu=1000, rto=100e-6, cc=cc, sink=sink,
+    )
+
+queue = net.ports[0, 5]
+for us in (10, 20, 50, 100, 300, 500):
+    env.run(until=us * 1e-6)
+    print(us, "us,", queue.total_packets(), "packets waiting")
+env.run()
+```
+
+Supply the unloaded round trip in nanoseconds and the maximum rate in
+bits/s. Here a byte takes 1 ns on each link. Two links each way carry a
+1,008-byte frame and a 72-byte ACK. With four 1,000 ns propagation delays
+the round trip is 6,160 ns.
+Call `net.route` before creating the sender so it can reserve the full INT
+space on every attempt. For hand-wired links, enable `telemetry=True` on
+each switch or scheduler and give `Flow` a `path` including both hosts
+when charging INT bytes. The default charge is zero.
+
+Each switch appends to `packet.hops` when service starts. A stamp gives
+bytes still waiting, time in ns, wire bytes sent before this frame across
+all flows, link rate in bits/s and link ID. ACKs and NACKs carry the data
+stamps back. `sink.bytes_received` counts wire bytes including retries.
+Only in-order payload advances `sink.bytes_delivered`. Sequence numbers
+and the window count payload bytes.
+
+HPCC sets `sender.window` and `sender.rate` from the busiest link, following
+Li et al. (SIGCOMM 2019, Algorithm 1). ECN marks play no part in this
+calculation. Use Go-back-N and leave `window`, `variable_window` and `rate`
+unset. The additive step defaults to one MTU.
+With `rto=0`, even the minimum window must reach the next ACK. As in Days,
+a tick stays fixed up to one base RTT ahead. It checks the rate again
+when it fires. A pause consumes pacing time, so a sender can resume
+immediately without accumulating a burst.
 
 ## RED, shaping, sources, and real traffic
 
