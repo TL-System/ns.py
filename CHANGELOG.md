@@ -1,0 +1,104 @@
+# Changelog
+
+## Unreleased
+
+Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
+
+### What to change in your scripts
+
+**Removed**
+
+- BBR is gone: `ns.flow.bbr`, `ns.packet.bbr_generator`, `ns.packet.rate_sample`
+  and `examples/bbr.py`. Use `TCPCubic`, `TCPReno` or `DCTCP`, or stay on 0.5.0.
+- `Packet` no longer takes `last_ack_time`, `delivered` or `tx_in_flight`. If you
+  passed `src`, `dst`, `flow_id` or `payload` by position, pass them by keyword.
+  The fields `delivered_time`, `first_sent_time`, `lost`, `self_lost` and
+  `is_app_limited` are gone too.
+- TCP congestion controllers no longer have `pacing_rate`, `next_departure_time`,
+  `rs` or `C`.
+
+**Results can differ**
+
+- Ports, wires, schedulers, timers and TCP count time in whole nanoseconds. Old:
+  a transmission could end at `0.999987500156248`. New: it is rounded up to
+  `0.999987501`. Shapers, delayers and `DistPacketGenerator` do not round.
+- DRR and WFQ follow the rules of Days, so the order in which packets leave can
+  differ. See [scheduling choices](docs/model_notes.md#scheduling-choices).
+- TCP Reno and CUBIC follow Days' rules too, so windows, retransmissions and
+  completion times can differ. See [congestion control](docs/model_notes.md#congestion-control-and-transport).
+- If a packet leaves a full buffer in the same nanosecond as another arrives,
+  the arrival is dropped. Old: the order of the two events decided.
+- With random loss or delay on a `Wire`, the same seed can give another run:
+  the wire now draws when a packet enters it.
+- `PortMonitor` and `ServerMonitor` sample after the deliveries of the same
+  instant.
+- A new `port.rate` on a `Port` applies to packets that arrive after the change.
+  Old: also to those already waiting. For a rate that changes during a run, use
+  a `FIFOServer`, which reads the rate when each transmission starts. It limits
+  waiting packets with `waiting_limit` and has no `qlimit`.
+- `len(port.store.items)` now includes the packet being sent. Old: only the
+  packets waiting behind it. The queue length that a port prints with
+  `debug=True` changed in the same way.
+- `stores` on a scheduler no longer holds the waiting packets, so counting its
+  items gives another number. Use `size(class_id)`.
+
+**Code that reads or extends components**
+
+- `put()` returns `None` if the packet is dropped, and something else if it is
+  accepted. Old: switches, demultiplexers, splitters, delayers, sinks and
+  `TrTCM` returned `None` for every packet, and a `Wire` never did. A TCP sender
+  still returns `None` for every ACK.
+- Ports, wires and schedulers are no longer SimPy processes: `action` and `run`
+  are gone, and so is `update_stats` on schedulers. A subclass that overrode them
+  must be rewritten.
+- Some internal state is gone, such as `downstream_store` on ports, `store` on
+  `WFQServer` and `VirtualClockServer`, `vtime` and `finish_times` on
+  `WFQServer`, `active_queue` and `head_of_line` on `DRRServer`, and
+  `priorities_list` on `SPServer`. Use `size()`, `byte_size()`,
+  `total_packets()` and the packet counters.
+- On a `FairPacketSwitch`, `egress_ports[i]` still has the counters of an output,
+  but no `store` or `rate`. Set the rate on `ports[i]`.
+- `SPServer` and `VirtualClockServer` now raise `ValueError` for a rate that is
+  not positive and finite, as `DRRServer` and `WFQServer` did.
+- In your own stage behind `zero_downstream_buffer=True`,
+  `upstream_store.get()` returns the packet. Old: an event,
+  `packet = yield upstream_store.get()`. New: `packet = upstream_store.get()`.
+  `remove_packet(upstream_store, packet)` works in both versions.
+- `byte_size` of a port can be a float, such as `600.0`.
+- On `TCPPacketGenerator`, `action` is an event, not a process, so it has no
+  `is_alive`. `run` and `cwnd_available` are gone. `smoothed_rtt`, `rtt_var` and
+  `last_arrival` are read-only.
+- A subclass of `TCPCubic` that overrides `dupack_over` or `cubic_update` must
+  accept one more optional argument (the current time, or the acknowledged
+  bytes).
+- The text printed with `debug=True` changed, mostly for schedulers.
+
+### New
+
+- [`Network`](ns/topos/network.py): hosts, switches and links from a NetworkX graph.
+- [`Host`](ns/host/host.py) and `ConstantSource`.
+- `FIFOServer`, and a `waiting_limit` on the packets waiting in a port or
+  scheduler.
+- Examples [`parallel_sweep.py`](examples/parallel_sweep.py),
+  [`roce.py`](examples/roce.py) and [`allreduce.py`](examples/allreduce.py).
+- [DCTCP](docs/model_notes.md#congestion-control-and-transport).
+- RoCE with [Go-back-N](docs/model_notes.md#roce-go-back-n) or
+  [selective recovery](docs/model_notes.md#roce-selective-recovery).
+- [DCQCN](docs/model_notes.md#dcqcn), [HPCC](docs/model_notes.md#hpcc) and
+  [Swift](docs/model_notes.md#swift).
+- [WRR](docs/model_notes.md#scheduling-choices) scheduling.
+- [ECN marking](docs/model_notes.md#ecn), [PFC](docs/model_notes.md#priority-flow-control)
+  and [link credits](docs/model_notes.md#link-credits).
+- [Collectives](docs/model_notes.md#collective-transfers) and
+  [NVLink](docs/model_notes.md#nvlink-on-a-rail-fabric).
+- [Leaf-spine, rail, torus and Dragonfly](docs/protocols.md) topologies.
+- [ECMP](docs/model_notes.md#rail-ecmp) and
+  [per-packet spraying](docs/model_notes.md#per-packet-spraying).
+- [`Recorder`](docs/exact.md#record-a-link-without-days) and
+  [byte-for-byte comparison with Days](docs/exact.md).
+
+### Faster
+
+Most components now need fewer SimPy events for each packet. In a `Network`, a
+host or a FIFO switch output needs one event per packet for sending it and for
+the fixed delay of its link together.

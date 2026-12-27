@@ -87,6 +87,12 @@ class ConstantSource:
         # The next packet's wakeup event and reserved ID, or None when done.
         self._next = self._schedule(to_ns(self.env.now) + to_ns(initial_delay))
 
+        # As in Days, a flow that starts too late to send still takes the ID of
+        # its first packet. The host's other flows then keep the IDs that they
+        # would have in a longer run. Only an empty flow takes none.
+        if self._next is None and size != 0:
+            host.next_packet_id()
+
         self.action = self.env.process(self.run())
 
     def _schedule(self, when: int) -> tuple[ScheduledEvent, int] | None:
