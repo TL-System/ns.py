@@ -421,7 +421,13 @@ for src in range(1, 5):
     sink = RoCESink(env, host=net.hosts[5], size=128_000)
     cc = HPCC(base_rtt_ns=6160, max_rate=8e9, ai_bytes=100, int_bytes_per_hop=8)
     RoCEPacketGenerator(
-        env, flow, host=net.hosts[src], mtu=1000, rto=100e-6, cc=cc, sink=sink,
+        env,
+        flow,
+        host=net.hosts[src],
+        mtu=1000,
+        rto=100e-6,
+        cc=cc,
+        sink=sink,
     )
 
 queue = net.ports[0, 5]
