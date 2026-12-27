@@ -109,48 +109,48 @@ environment.
 ## Current network components
 
 A component takes packets through `put(packet)` and passes them to its `out`.
-The modules are under [`ns/`](ns/); [docs/protocols.md](docs/protocols.md) lists
-the protocols and where to read about each.
+Each entry names the file that defines it. [`docs/protocols.md`](docs/protocols.md)
+lists the protocols and where to read about each.
 
 ### Packets and sources
 
-* `Packet`: a simple representation of a network packet, carrying its creation time, size, packet id, flow id, source and destination.
-* `Flow`: describes a flow for the TCP and RoCE senders: its end points, size, start and finish times.
-* `DistPacketGenerator`: generates packets according to provided distributions of inter-arrival times and packet sizes.
-* `TracePacketGenerator`: generates packets according to a trace file, with each row in the trace file representing a packet.
-* `ConstantSource`: sends packets of one size at a fixed interval through a `Host`.
-* `BMAP_generator` and `pareto_onoff_generator`, in [`ns/utils/generators/`](ns/utils/generators/): inter-arrival times from a Markovian arrival process, and Pareto on/off traffic.
-* `ProxyPacketGenerator`: forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
+* `Packet` ([`ns/packet/packet.py`](ns/packet/packet.py)): a simple representation of a network packet, carrying its creation time, size, packet id, flow id, source and destination.
+* `Flow` ([`ns/flow/flow.py`](ns/flow/flow.py)): describes a flow for the TCP and RoCE senders: its end points, size, start and finish times.
+* `DistPacketGenerator` ([`ns/packet/dist_generator.py`](ns/packet/dist_generator.py)): generates packets according to provided distributions of inter-arrival times and packet sizes.
+* `TracePacketGenerator` ([`ns/packet/trace_generator.py`](ns/packet/trace_generator.py)): generates packets according to a trace file, with each row in the trace file representing a packet.
+* `ConstantSource` ([`ns/packet/constant.py`](ns/packet/constant.py)): sends packets of one size at a fixed interval through a `Host`.
+* `BMAP_generator` ([`ns/utils/generators/MAP_MSP_generator.py`](ns/utils/generators/MAP_MSP_generator.py)) and `pareto_onoff_generator` ([`ns/utils/generators/pareto_onoff_generator.py`](ns/utils/generators/pareto_onoff_generator.py)): inter-arrival times from a Markovian arrival process, and Pareto on/off traffic.
+* `ProxyPacketGenerator` ([`ns/packet/proxy_generator.py`](ns/packet/proxy_generator.py)): forwards real TCP receive chunks or UDP datagrams into simulation packets whose sizes equal the received payload lengths.
 
 ### Transport and congestion control
 
-* `TCPPacketGenerator`: models a cumulative-ACK TCP byte stream with configurable congestion control.
+* `TCPPacketGenerator` ([`ns/packet/tcp_generator.py`](ns/packet/tcp_generator.py)): models a cumulative-ACK TCP byte stream with configurable congestion control.
   See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
-* `TCPReno`, `TCPCubic` and `DCTCP`: congestion control for `TCPPacketGenerator`. `CongestionControl` is the base class for your own.
-* `RoCEPacketGenerator`: sends a paced Go-back-N flow through a shared host card.
-* `SelectiveRoCE`: a RoCE sender that retransmits only missing frames.
-* `DCQCN`: sets the pace of a RoCE sender from ECN echoes.
-* `DCQCNSource`: a paced source that slows down on the congestion notifications of a `DCQCNSink`.
-* `HPCC`: sets the window and pace of a RoCE sender from switch telemetry.
-* `SwiftRoCE`, with its controller `Swift`: a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
+* `TCPReno` ([`ns/flow/cc.py`](ns/flow/cc.py)), `TCPCubic` ([`ns/flow/cubic.py`](ns/flow/cubic.py)) and `DCTCP` ([`ns/flow/dctcp.py`](ns/flow/dctcp.py)): congestion control for `TCPPacketGenerator`. `CongestionControl` ([`ns/flow/cc.py`](ns/flow/cc.py)) is the base class for your own.
+* `RoCEPacketGenerator` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): sends a paced Go-back-N flow through a shared host card.
+* `SelectiveRoCE` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): a RoCE sender that retransmits only missing frames.
+* `DCQCN` ([`ns/flow/dcqcn.py`](ns/flow/dcqcn.py)): sets the pace of a RoCE sender from ECN echoes.
+* `DCQCNSource` ([`ns/packet/dcqcn_source.py`](ns/packet/dcqcn_source.py)): a paced source that slows down on the congestion notifications of a `DCQCNSink`.
+* `HPCC` ([`ns/flow/hpcc.py`](ns/flow/hpcc.py)): sets the window and pace of a RoCE sender from switch telemetry.
+* `SwiftRoCE` ([`ns/packet/swift.py`](ns/packet/swift.py)), with its controller `Swift` ([`ns/flow/swift.py`](ns/flow/swift.py)): a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
 
 ### Sinks
 
-* `PacketSink`: receives packets and records delay statistics.
-* `TCPSink`: receives packets, records delay statistics, and produces acknowledgements back to a TCP sender.
-* `RoCESink`: accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
-* `SelectiveRoCESink`: keeps out-of-order frames for a `SelectiveRoCE` sender.
-* `SwiftSink`: the receiver of a `SwiftRoCE` sender.
-* `DCQCNSink`: the receiver of a `DCQCNSource`.
-* `ProxySink`: forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [proxy timing and lifecycle](docs/proxies.md).
+* `PacketSink` ([`ns/packet/sink.py`](ns/packet/sink.py)): receives packets and records delay statistics.
+* `TCPSink` ([`ns/packet/tcp_sink.py`](ns/packet/tcp_sink.py)): receives packets, records delay statistics, and produces acknowledgements back to a TCP sender.
+* `RoCESink` ([`ns/packet/roce_sink.py`](ns/packet/roce_sink.py)): accepts in-order bytes, acknowledges progress and reports gaps with NACKs.
+* `SelectiveRoCESink` ([`ns/packet/roce_sink.py`](ns/packet/roce_sink.py)): keeps out-of-order frames for a `SelectiveRoCE` sender.
+* `SwiftSink` ([`ns/packet/roce_sink.py`](ns/packet/roce_sink.py)): the receiver of a `SwiftRoCE` sender.
+* `DCQCNSink` ([`ns/packet/dcqcn_source.py`](ns/packet/dcqcn_source.py)): the receiver of a `DCQCNSource`.
+* `ProxySink` ([`ns/packet/proxy_sink.py`](ns/packet/proxy_sink.py)): forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [`docs/proxies.md`](docs/proxies.md) for timing and lifecycle.
 
 ### Hosts, ports and links
 
-* `Host`: the network card that the flows of one host share, with one transmit queue.
-* `Port`: an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the simple tail-drop mechanism to drop packets.
-* `REDPort`: an output port that drops packets with the Random Early Detection (RED) mechanism.
-* `Wire`: a network wire (cable) that carries the propagation delay and can lose packets. Its delay is a number of seconds, `Wire(env, 5e-6)`, or a function (a distribution) that gives one delay per packet. Use a number for a fixed delay: it is faster, because a port, host or scheduler can then [book the arrival](docs/model_notes.md#booking-ahead) at the far end ahead, which saves one event per packet. There is no need to model the bandwidth of the wire, as its upstream `Port` or scheduler does that.
+* `Host` ([`ns/host/host.py`](ns/host/host.py)): the network card that the flows of one host share, with one transmit queue.
+* `Port` ([`ns/port/port.py`](ns/port/port.py)): an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the simple tail-drop mechanism to drop packets.
+* `REDPort` ([`ns/port/red_port.py`](ns/port/red_port.py)): an output port that drops packets with the Random Early Detection (RED) mechanism.
+* `Wire` ([`ns/port/wire.py`](ns/port/wire.py)): a network wire (cable) that carries the propagation delay and can lose packets. Its delay is a number of seconds, `Wire(env, 5e-6)`, or a function (a distribution) that gives one delay per packet. Use a number for a fixed delay: it is faster, because a port, host or scheduler can then book the arrival at the far end ahead, which saves one event per packet (see [`docs/model_notes.md`](docs/model_notes.md#booking-ahead)). There is no need to model the bandwidth of the wire, as its upstream `Port` or scheduler does that.
 
 `Port`, `Host` and the schedulers have no propagation delay of their own. The wire after them has it:
 
@@ -163,19 +163,19 @@ wire.out = sink  # the next component
 
 ### Link control
 
-* [`PFC`](docs/model_notes.md#priority-flow-control): priority flow control. A long queue pauses the sender before it.
-* [`Credit`](docs/model_notes.md#link-credits): hop-by-hop credits. A sender sends only what the receiver has room for.
+* `PFC` ([`ns/scheduler/pfc.py`](ns/scheduler/pfc.py)): priority flow control. A long queue pauses the sender before it.
+* `Credit` ([`ns/scheduler/credit.py`](ns/scheduler/credit.py)): hop-by-hop credits. A sender sends only what the receiver has room for.
 
 Both are settings that you give to a scheduler, a switch or a `Network`.
 
 ### Schedulers
 
-* `FIFOServer`: first in, first out, for FIFO ports that need marking or link control.
-* `SPServer`: a Static Priority (SP) scheduler.
-* `WFQServer`: a Weighted Fair Queueing (WFQ) scheduler.
-* `DRRServer`: a Deficit Round Robin (DRR) scheduler.
-* `WRRServer`: a Weighted Round Robin (WRR) scheduler.
-* `VirtualClockServer`: a Virtual Clock scheduler.
+* `FIFOServer` ([`ns/scheduler/fifo.py`](ns/scheduler/fifo.py)): first in, first out, for FIFO ports that need marking or link control.
+* `SPServer` ([`ns/scheduler/sp.py`](ns/scheduler/sp.py)): a Static Priority (SP) scheduler.
+* `WFQServer` ([`ns/scheduler/wfq.py`](ns/scheduler/wfq.py)): a Weighted Fair Queueing (WFQ) scheduler.
+* `DRRServer` ([`ns/scheduler/drr.py`](ns/scheduler/drr.py)): a Deficit Round Robin (DRR) scheduler.
+* `WRRServer` ([`ns/scheduler/wrr.py`](ns/scheduler/wrr.py)): a Weighted Round Robin (WRR) scheduler.
+* `VirtualClockServer` ([`ns/scheduler/virtual_clock.py`](ns/scheduler/virtual_clock.py)): a Virtual Clock scheduler.
 
 A `flow_classes` function maps packets to classes, for scheduling by class rather than by flow.
 
@@ -194,54 +194,54 @@ buffer.out, server.out = server, sink
 The port has rate 0 because it only holds the buffer; the scheduler does the
 sending. The buffer's limit then covers both stages. See
 [`examples/red_wfq.py`](examples/red_wfq.py) and
-[how to share a buffer](docs/model_notes.md#scheduling-choices), also around the
-schedulers of a switch.
+[`docs/model_notes.md`](docs/model_notes.md#scheduling-choices) on sharing a
+buffer, also around the schedulers of a switch.
 
 ### Switches, demultiplexers and routing
 
-* `SimplePacketSwitch`: a packet switch with a FIFO bounded buffer on each of the outgoing ports.
-* `FairPacketSwitch`: a packet switch with a bounded buffer and an SP, DRR, WRR, WFQ or Virtual Clock scheduler on each of the outgoing ports.
-* `FlowDemux`: a demultiplexing element that splits packet streams by flow ID.
-* `FIBDemux`: a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
-* `RandomDemux`: a demultiplexing element that chooses the output port at random.
-* `Splitter`: sends the original packet out of port 1 and a copy out of port 2.
-* `NWaySplitter`: sends copies of the packet to *n* downstream elements.
-* `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` (with the hash from `fat_tree_flow_hash`) in [`ns/topos/routing.py`](ns/topos/routing.py): choose paths, one per flow.
-* [`rail.ECMP`](docs/model_notes.md#rail-ecmp): the paths of a rail fabric, where data and replies can use different spines.
-* [`Network.spray`](docs/model_notes.md#per-packet-spraying): spreads the packets of one flow across paths.
+* `SimplePacketSwitch` ([`ns/switch/switch.py`](ns/switch/switch.py)): a packet switch with a FIFO bounded buffer on each of the outgoing ports.
+* `FairPacketSwitch` ([`ns/switch/fair.py`](ns/switch/fair.py)): a packet switch with a bounded buffer and an SP, DRR, WRR, WFQ or Virtual Clock scheduler on each of the outgoing ports.
+* `FlowDemux` ([`ns/demux/flow_demux.py`](ns/demux/flow_demux.py)): a demultiplexing element that splits packet streams by flow ID.
+* `FIBDemux` ([`ns/demux/fib_demux.py`](ns/demux/fib_demux.py)): a demultiplexing element that uses a Forwarding Information Base (FIB) to make packet forwarding decisions based on flow IDs.
+* `RandomDemux` ([`ns/demux/random_demux.py`](ns/demux/random_demux.py)): a demultiplexing element that chooses the output port at random.
+* `Splitter` ([`ns/utils/splitter.py`](ns/utils/splitter.py)): sends the original packet out of port 1 and a copy out of port 2.
+* `NWaySplitter` ([`ns/utils/splitter.py`](ns/utils/splitter.py)): sends copies of the packet to *n* downstream elements.
+* `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` ([`ns/topos/routing.py`](ns/topos/routing.py)): choose paths, one per flow. `fat_tree_ecmp` uses the hash from `fat_tree_flow_hash` in the same file.
+* `rail.ECMP` ([`ns/topos/rail.py`](ns/topos/rail.py)): the paths of a rail fabric, where data and replies can use different spines.
+* `Network.spray` ([`ns/topos/network.py`](ns/topos/network.py)): spreads the packets of one flow across paths.
 
 ### Topologies and `Network`
 
-* [`Network`](ns/topos/network.py): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both. Each direction of a link is an output (a host, port or scheduler), `net.ports[u, v]`, followed by a `Wire`, `net.wires[u, v]`, also at delay zero, so you can [put a stage between them](docs/model_notes.md#network).
-* `build` in [`fattree`](ns/topos/fattree.py), [`leaf_spine`](ns/topos/leaf_spine.py), [`rail`](ns/topos/rail.py), [`torus`](ns/topos/torus.py) and [`dragonfly`](ns/topos/dragonfly.py): make the graphs of these topologies.
-* [`ns/topos/utils.py`](ns/topos/utils.py): read a GraphML file, make random flows and fill forwarding tables, for scripts that wire their own switches.
+* `Network` ([`ns/topos/network.py`](ns/topos/network.py)): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both. Each direction of a link is an output (a host, port or scheduler), `net.ports[u, v]`, followed by a `Wire`, `net.wires[u, v]`, also at delay zero, so you can put a stage between them (see [`docs/model_notes.md`](docs/model_notes.md#network)).
+* `fattree.build` ([`ns/topos/fattree.py`](ns/topos/fattree.py)), `leaf_spine.build` ([`ns/topos/leaf_spine.py`](ns/topos/leaf_spine.py)), `rail.build` ([`ns/topos/rail.py`](ns/topos/rail.py)), `torus.build` ([`ns/topos/torus.py`](ns/topos/torus.py)) and `dragonfly.build` ([`ns/topos/dragonfly.py`](ns/topos/dragonfly.py)): make the graphs of these topologies.
+* `read_topo`, `generate_flows` and `generate_fib` ([`ns/topos/utils.py`](ns/topos/utils.py)): read a GraphML file, make random flows and fill forwarding tables, for scripts that wire their own switches.
 
 ### Collectives
 
-* [Collective schedules](docs/protocols.md#collectives), in [`ns/collectives/`](ns/collectives/): functions such as `ring_all_reduce` that list the messages of a collective.
-* [`Collective`](docs/model_notes.md#collective-transfers): runs a schedule over TCP or RoCE on a `Network`.
-* [`NVLink`](docs/model_notes.md#nvlink-on-a-rail-fabric): times the messages that stay inside one server.
+* `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [`docs/protocols.md`](docs/protocols.md#collectives) names them all.
+* `Collective` ([`ns/collectives/runner.py`](ns/collectives/runner.py)): runs a schedule over TCP or RoCE on a `Network`.
+* `NVLink` ([`ns/collectives/nvlink.py`](ns/collectives/nvlink.py)): times the messages that stay inside one server.
 
 ### Shapers and markers
 
-* `TokenBucketShaper`: a token bucket shaper.
-* `TwoRateTokenBucketShaper`: a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
-* `TrTCM`: a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
-* [`ECNRamp`](docs/model_notes.md#ecn): the setting with which a scheduler or switch marks packets that find a long queue.
-* `Delayer` and `StackDelayer`: hold packets for a random time, or for the time to process them one by one, without reordering them.
+* `TokenBucketShaper` ([`ns/shaper/token_bucket.py`](ns/shaper/token_bucket.py)): a token bucket shaper.
+* `TwoRateTokenBucketShaper` ([`ns/shaper/two_rate_token_bucket.py`](ns/shaper/two_rate_token_bucket.py)): a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
+* `TrTCM` ([`ns/utils/misc.py`](ns/utils/misc.py)): a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
+* `ECNRamp` ([`ns/scheduler/ecn.py`](ns/scheduler/ecn.py)): the setting with which a scheduler or switch marks packets that find a long queue.
+* `Delayer` and `StackDelayer` ([`ns/utils/delayer.py`](ns/utils/delayer.py)): hold packets for a random time, or for the time to process them one by one, without reordering them.
 
 ### Monitors and traces
 
-* `PortMonitor`: records the number of packets and bytes in a `Port`, or in a switch's `egress_ports[i]`. The monitoring interval follows a given distribution.
-* `ServerMonitor`: records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
-* [`Recorder`](docs/exact.md#record-a-link-without-days): records each packet's departures and arrivals on links, and writes them as CSV files.
+* `PortMonitor` ([`ns/port/monitor.py`](ns/port/monitor.py)): records the number of packets and bytes in a `Port`, or in a switch's `egress_ports[i]`. The monitoring interval follows a given distribution.
+* `ServerMonitor` ([`ns/scheduler/monitor.py`](ns/scheduler/monitor.py)): records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
+* `Recorder` ([`ns/utils/recorder.py`](ns/utils/recorder.py)): records each packet's departures and arrivals on links, and writes them as CSV files. See [`docs/exact.md`](docs/exact.md#record-a-link-without-days).
 
 ## Current utilities
 
-* `TaggedStore`: a sorted `simpy.Store` based on tags, for queues served in the order of a tag.
-* `Timer`: a restartable one-shot timer, as used for retransmission timeouts.
-* `to_ns` and `seconds` in [`ns/utils/schedule.py`](ns/utils/schedule.py): convert between seconds and whole nanoseconds. `serialization_ns` there gives the time to send a packet of some size at some rate.
-* `Config`: a global singleton instance that reads parameter settings from a YAML configuration file. Use `Config()` to access the instance globally.
+* `TaggedStore` ([`ns/utils/taggedstore.py`](ns/utils/taggedstore.py)): a sorted `simpy.Store` based on tags, for queues served in the order of a tag.
+* `Timer` ([`ns/utils/timer.py`](ns/utils/timer.py)): a restartable one-shot timer, as used for retransmission timeouts.
+* `to_ns` and `seconds` ([`ns/utils/schedule.py`](ns/utils/schedule.py)): convert between seconds and whole nanoseconds. `serialization_ns` in the same file gives the time to send a packet of some size at some rate.
+* `Config` ([`ns/utils/config.py`](ns/utils/config.py)): a global singleton instance that reads parameter settings from a YAML configuration file. Use `Config()` to access the instance globally.
 
 ## Current examples (in increasing levels of complexity)
 
