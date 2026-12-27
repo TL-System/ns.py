@@ -12,10 +12,33 @@ in its `demux` attribute, whose outputs are the switch's output buffers, and
 Picking an output takes no simulated time.
 """
 
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Hashable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from ns.packet.packet import Packet
+
+
+@dataclass
+class SprayPorts:
+    """One flow's outputs at this switch, indexed by the packet's path."""
+
+    # Store just the paths that pass through this switch.
+    ports: dict[int, int] = field(default_factory=dict)
+
+    # Only the first switch has a sequence of choices. Later switches read
+    # the choice from the packet, even where several paths meet and split again.
+    choices: Iterator[int] | None = None
+
+    def for_packet(self, packet: Packet) -> int:
+        """Choose before admission, so even a dropped packet uses its turn."""
+        if self.choices is not None:
+            packet.spray_index = next(self.choices)
+
+        # A missing path goes to the default output like any invalid port.
+        if packet.spray_index is None:
+            return -1
+        return self.ports.get(packet.spray_index, -1)
 
 
 class FIBDemux:
@@ -35,8 +58,9 @@ class FIBDemux:
     Parameters
     ----------
     fib: dict or None
-        forwarding information base. Key: flow id, Value: output port, an index
-        into outs starting at 0. Defaults to None, which is an empty table.
+        forwarding information base. Each flow ID maps to an output port,
+        an index into outs starting at 0. For a flow set up by `Network.spray`
+        it maps to `SprayPorts` instead. Defaults to None, an empty table.
     outs: list or None
         list of downstream elements corresponding to the output ports. Defaults
         to None, which is no outputs.
@@ -49,7 +73,7 @@ class FIBDemux:
 
     def __init__(
         self,
-        fib: Mapping[Any, int] | None = None,
+        fib: Mapping[Any, int | SprayPorts] | None = None,
         outs: Sequence[Any] | None = None,
         ends: Mapping[Any, Any] | None = None,
         default: Any = None,
@@ -89,9 +113,14 @@ class FIBDemux:
             if self.feedback and (packet.ack is not None or packet.is_roce_control):
                 port = self.feedback.get(flow_id, port)
 
+            # Ordinary flows already have a port number. For a sprayed flow
+            # the path chooses the port and the flow ID stays the same.
+            if not isinstance(port, int):
+                port = port.for_packet(packet) if isinstance(port, SprayPorts) else -1
+
             # Turn the port number into an element. The range check stops a
             # negative number from counting from the end of the list.
-            out = self.outs[port] if isinstance(port, int) and 0 <= port < len(self.outs) else None
+            out = self.outs[port] if 0 <= port < len(self.outs) else None
 
         # Fall back to the default, and drop if there is none.
         if out is None:
