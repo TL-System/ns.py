@@ -32,8 +32,17 @@ class FIFOServer(Scheduler):
         credit: Credit | None = None,
     ) -> None:
         super().__init__(
-            env, rate, flow_classes, zero_buffer, zero_downstream_buffer, debug,
-            origin, waiting_limit, ecn, pfc, credit,
+            env,
+            rate,
+            flow_classes,
+            zero_buffer,
+            zero_downstream_buffer,
+            debug,
+            origin,
+            waiting_limit,
+            ecn,
+            pfc,
+            credit,
         )
         self._queue: deque[QueuedPacket] = deque()
 

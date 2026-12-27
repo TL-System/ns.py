@@ -10,9 +10,7 @@ def test_pareto_inverse_cdf_and_scale(monkeypatch):
 
 def test_on_duration_is_seconds_and_off_wait_includes_unsent_tail(monkeypatch):
     durations = iter([2.5, 4, 0.25, 3])
-    monkeypatch.setattr(
-        pareto, "paretovariate_generator", lambda *args: next(durations)
-    )
+    monkeypatch.setattr(pareto, "paretovariate_generator", lambda *args: next(durations))
     process = pareto.pareto_onoff_generator(on_rate=8000, pktsize=1000)
     # On [4, 6.5): emit at 4, 5, 6. Next on starts at 9.5.
     assert [next(process) for _ in range(4)] == [4, 1, 1, 3.5]
@@ -39,7 +37,10 @@ def test_fractional_spacing_does_not_round_on_endpoint_into_an_extra_packet(
 ):
     monkeypatch.setattr(pareto, "random", lambda: 0)
     process = pareto.pareto_onoff_generator(
-        on_min=1, off_min=1, on_rate=392000, pktsize=1000,
+        on_min=1,
+        off_min=1,
+        on_rate=392000,
+        pktsize=1000,
     )
     # Exactly 49 packets fit: offsets 0 through 48/49, excluding offset 49/49.
     spacing = 8000 / 392000
@@ -48,10 +49,17 @@ def test_fractional_spacing_does_not_round_on_endpoint_into_an_extra_packet(
     )
 
 
-@pytest.mark.parametrize("parameters", [
-    {"on_min": 0}, {"off_alpha": -1}, {"on_rate": 0},
-    {"pktsize": -1}, {"on_alpha": float("nan")}, {"off_min": float("inf")},
-])
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"on_min": 0},
+        {"off_alpha": -1},
+        {"on_rate": 0},
+        {"pktsize": -1},
+        {"on_alpha": float("nan")},
+        {"off_min": float("inf")},
+    ],
+)
 def test_invalid_onoff_parameters_fail_without_yielding(parameters):
     with pytest.raises(ValueError):
         next(pareto.pareto_onoff_generator(**parameters))

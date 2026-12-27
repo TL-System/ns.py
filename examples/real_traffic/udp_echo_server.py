@@ -22,12 +22,8 @@ class MyUDPHandler(socketserver.BaseRequestHandler):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "listen_port", help="The port this process will listen on.", type=int
-    )
+    parser.add_argument("listen_port", help="The port this process will listen on.", type=int)
 
     args = parser.parse_args()
-    with socketserver.UDPServer(
-        ("localhost", int(args.listen_port)), MyUDPHandler
-    ) as server:
+    with socketserver.UDPServer(("localhost", int(args.listen_port)), MyUDPHandler) as server:
         server.serve_forever()

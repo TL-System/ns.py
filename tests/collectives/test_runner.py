@@ -113,7 +113,11 @@ def test_initial_packet_precedes_compute_timer_ids(order: tuple[int, int]) -> No
     ids = data_ids(net, "a")
     for fid in order:
         Collective(
-            net, send_recv(2, 100), ["a", "b"], first_flow=fid, compute=seconds(fid),
+            net,
+            send_recv(2, 100),
+            ["a", "b"],
+            first_flow=fid,
+            compute=seconds(fid),
         )
     env.run()
     # Only the first flow is ready. The second host-local ID (6) is a timer.
@@ -127,7 +131,13 @@ def test_roce_broadcast_starts_when_data_arrives(priority: int | None) -> None:
     def pair(flow: Flow, src: Host, dst: Host) -> tuple[RoCEPacketGenerator, RoCESink]:
         sink = RoCESink(env, host=dst, size=100, ack_every_packets=2)
         sender = RoCEPacketGenerator(
-            env, flow, host=src, mtu=60, rto=1e-6, sink=sink, priority=priority,
+            env,
+            flow,
+            host=src,
+            mtu=60,
+            rto=1e-6,
+            sink=sink,
+            priority=priority,
         )
         return sender, sink
 
@@ -204,9 +214,7 @@ def test_unknown_host() -> None:
         Collective(network(simpy.Environment()), send_recv(2, 10), ["a", "missing"])
 
 
-@pytest.mark.parametrize(
-    "message", [Message(1, 0, 1, 10, ()), Message(0, 0, 1, 10, (-1,))]
-)
+@pytest.mark.parametrize("message", [Message(1, 0, 1, 10, ()), Message(0, 0, 1, 10, (-1,))])
 def test_message_ids_index_the_schedule(message: Message) -> None:
     with pytest.raises(ValueError, match="IDs"):
         Collective(network(simpy.Environment()), [message], ["a", "b"])

@@ -52,10 +52,7 @@ def test_delayer_can_wait_idle_between_bursts_and_zero_delay_preserves_identity(
     env.run()
 
     assert sink.observed == [(0, first), (2, second)]
-    assert all(
-        observed is sent
-        for (_, observed), sent in zip(sink.observed, [first, second])
-    )
+    assert all(observed is sent for (_, observed), sent in zip(sink.observed, [first, second]))
 
 
 def test_stack_delayer_serializes_bytes_at_bytes_per_second_and_waits_when_idle():
@@ -76,8 +73,7 @@ def test_stack_delayer_serializes_bytes_at_bytes_per_second_and_waits_when_idle(
 
     assert sink.observed == [(1, first), (1.5, second), (2.25, third)]
     assert all(
-        observed is sent
-        for (_, observed), sent in zip(sink.observed, [first, second, third])
+        observed is sent for (_, observed), sent in zip(sink.observed, [first, second, third])
     )
 
 

@@ -76,9 +76,7 @@ def build(k: int) -> nx.Graph:
     # Create hosts and connect them to edge switches
     for u in [v for v in topo.nodes() if topo.nodes[v]["layer"] == "edge"]:
         leaf_nodes = range(topo.number_of_nodes(), topo.number_of_nodes() + k // 2)
-        topo.add_nodes_from(
-            leaf_nodes, layer="leaf", type="host", pod=topo.nodes[u]["pod"]
-        )
+        topo.add_nodes_from(leaf_nodes, layer="leaf", type="host", pod=topo.nodes[u]["pod"])
         topo.add_edges_from([(u, v) for v in leaf_nodes], type="edge_leaf")
 
     return topo

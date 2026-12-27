@@ -177,7 +177,10 @@ def test_reno_short_final_ack_grows_only_by_delivered_bytes():
 def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler() -> None:
     class RecordingReno(TCPReno):
         def ack_received_bytes(
-            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+            self,
+            acknowledged_bytes: int,
+            rtt: float | None,
+            current_time: float,
         ) -> None:
             observations.append((acknowledged_bytes, rtt, self.flight_size))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
@@ -206,7 +209,10 @@ def test_reno_cumulative_ack_has_the_attempt_rtt_of_the_gap_filler() -> None:
 def test_reno_ack_bridge_floors_zero_rtt_at_one_nanosecond() -> None:
     class RecordingReno(TCPReno):
         def ack_received_bytes(
-            self, acknowledged_bytes: int, rtt: float | None, current_time: float,
+            self,
+            acknowledged_bytes: int,
+            rtt: float | None,
+            current_time: float,
         ) -> None:
             observations.append((acknowledged_bytes, rtt))
             super().ack_received_bytes(acknowledged_bytes, rtt, current_time)
@@ -283,7 +289,8 @@ def test_first_two_duplicate_acks_do_not_leave_unused_controller_context():
     "size, first_window", [(2500, [1000]), (1750, [1000]), (1250, [1000, 250])]
 )
 def test_cubic_saves_credit_for_a_whole_segment_or_tail(
-    size: int, first_window: list[int],
+    size: int,
+    first_window: list[int],
 ) -> None:
     env = simpy.Environment()
     cc = TCPCubic(mss=1000, cwnd=1500)
@@ -299,8 +306,7 @@ def test_cubic_saves_credit_for_a_whole_segment_or_tail(
 
 def test_cubic_sends_small_writes_at_once_when_the_window_is_open() -> None:
     env = simpy.Environment()
-    flow = Flow(1, "a", "b", finish_time=0.35, arrival_dist=lambda: 0.1,
-                size_dist=lambda: 400)
+    flow = Flow(1, "a", "b", finish_time=0.35, arrival_dist=lambda: 0.1, size_dist=lambda: 400)
     sender = TCPPacketGenerator(env, flow, TCPCubic(mss=1000, cwnd=1500))
     attempts = CaptureSink(env)
     sender.out = attempts

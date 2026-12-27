@@ -64,9 +64,7 @@ for grp_id in range(total_groups):
             finish=3,
             flow_id=f"grp_{grp_id}_flow_{flow_id}",
         )
-        tail_drop_buffer = Port(
-            env, 0, qlimit=None, zero_downstream_buffer=True, debug=True
-        )
+        tail_drop_buffer = Port(env, 0, qlimit=None, zero_downstream_buffer=True, debug=True)
 
         pg.out = tail_drop_buffer
         tail_drop_buffer.out = drr_server_per_group[f"grp_{grp_id}"]

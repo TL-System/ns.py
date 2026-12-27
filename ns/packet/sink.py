@@ -99,10 +99,7 @@ class PacketSink:
         self.last_arrival[rec_index] = now
 
         if self.debug:
-            print(
-                f"At time {now:.2f}, packet {packet.packet_id} in "
-                f"flow {packet.flow_id} arrived."
-            )
+            print(f"At time {now:.2f}, packet {packet.packet_id} in flow {packet.flow_id} arrived.")
             if self.rec_waits and len(self.packet_sizes[rec_index]) >= 10:
                 bytes_received = sum(self.packet_sizes[rec_index][-9:])
                 time_elapsed = self.env.now - (

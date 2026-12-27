@@ -33,6 +33,9 @@ jobs:
       - name: Install the locked dependencies
         run: uv sync --locked
 
+      - name: Check the formatting
+        run: uv run --locked ruff format --check
+
       - name: Check types
         run: uv run --locked ty check --python-version ${{ matrix.python }}
 

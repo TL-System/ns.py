@@ -46,7 +46,12 @@ for fid, flow in all_flows.items():
     assert flow.path is not None
     net.route(fid, flow.path)
     source = DistPacketGenerator(
-        env, f"Flow_{fid}", lambda: 0.0008, lambda: 1024, finish=10, flow_id=fid,
+        env,
+        f"Flow_{fid}",
+        lambda: 0.0008,
+        lambda: 1024,
+        finish=10,
+        flow_id=fid,
     )
     source.out = senders[flow.src]
     flow.pkt_gen = source

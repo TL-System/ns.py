@@ -36,7 +36,12 @@ def test_go_back_n_accepts_a_receiver_adapter() -> None:
     adapter = SimpleNamespace(host=b, size=100, put=sink.put, duplicate_ack=True)
     b.receivers.update({0: adapter})
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=1e-6, sink=b.receivers[0],
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        mtu=100,
+        rto=1e-6,
+        sink=b.receivers[0],
     )
     env.run()
     assert sender.snd_una == sink.bytes_delivered == 100
@@ -50,7 +55,13 @@ def test_window_may_be_crossed_and_completion_waits_for_the_final_ack() -> None:
     flow = Flow(5, "a", "b", size=350, start_time=seconds(10))
     sink = RoCESink(env, host=b, size=350, ack_every_packets=2)
     sender = RoCEPacketGenerator(
-        env, flow, host=a, mtu=100, rto=0, window=101, sink=sink,
+        env,
+        flow,
+        host=a,
+        mtu=100,
+        rto=0,
+        window=101,
+        sink=sink,
     )
     env.run(until=seconds(425))
     assert sink.bytes_delivered == 350 and sender.snd_una == 200
@@ -59,7 +70,10 @@ def test_window_may_be_crossed_and_completion_waits_for_the_final_ack() -> None:
     assert to_ns(env.now) == 488
     assert sender.snd_una == sender.bytes_emitted == 350
     assert [(p.packet_id, p.size, p.uid) for p in wire.frames] == [
-        (0, 100, 1), (100, 100, 2), (200, 100, 3), (300, 50, 4),
+        (0, 100, 1),
+        (100, 100, 2),
+        (200, 100, 3),
+        (300, 50, 4),
     ]
     assert [to_ns(p.time) for p in wire.frames] == [10, 110, 274, 374]
     assert all(p.ect and p.kind == "roce_data" for p in wire.frames)
@@ -76,7 +90,12 @@ def test_nack_at_zero_rewinds_without_a_timer() -> None:
     sender = RoCEPacketGenerator(env, flow, host=a, mtu=100, rto=0)
     env.run(until=sender.action)
     assert [(p.packet_id, p.size) for p in wire.frames] == [
-        (0, 100), (100, 100), (200, 50), (0, 100), (100, 100), (200, 50),
+        (0, 100),
+        (100, 100),
+        (200, 50),
+        (0, 100),
+        (100, 100),
+        (200, 50),
     ]
     # The short last packet started at 200 ns. Its full MTU turn is 300 ns.
     assert [to_ns(p.time) for p in wire.frames] == [0, 100, 200, 300, 400, 500]
@@ -94,7 +113,12 @@ def test_ack_at_the_deadline_wins_over_the_timeout(rto_ns: int) -> None:
     b.out = a
     sink = RoCESink(env, host=b, size=100)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=seconds(rto_ns), sink=sink,
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        mtu=100,
+        rto=seconds(rto_ns),
+        sink=sink,
     )
     env.run(until=sender.action)
     assert to_ns(env.now) == 164
@@ -112,7 +136,12 @@ def test_lost_final_ack_needs_a_timeout(rto_ns: int) -> None:
     b.out = Wire(a, lose=1)
     sink = RoCESink(env, host=b, size=100)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=100), host=a, mtu=100, rto=seconds(rto_ns), sink=sink,
+        env,
+        Flow(0, 0, 1, size=100),
+        host=a,
+        mtu=100,
+        rto=seconds(rto_ns),
+        sink=sink,
     )
     env.run()
     assert sender.action.triggered == (rto_ns > 0)
@@ -129,7 +158,12 @@ def test_timeout_rearms_while_paused_and_an_older_ack_cancels_the_retry() -> Non
     b.pause(0)
     sink = RoCESink(env, host=b, size=150)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=150), host=a, mtu=100, rto=seconds(200), sink=sink,
+        env,
+        Flow(0, 0, 1, size=150),
+        host=a,
+        mtu=100,
+        rto=seconds(200),
+        sink=sink,
     )
     call_at(env, 150, a.pause, 0)
     call_at(env, 420, b.resume, 0)
@@ -148,7 +182,13 @@ def test_rate_changes_keep_a_pending_tick_and_a_waiting_turn() -> None:
     a.out, b.out = b, a
     sink = RoCESink(env, host=b, size=350)
     sender = RoCEPacketGenerator(
-        env, Flow(0, 0, 1, size=350), host=a, mtu=100, rto=0, rate=4e9, sink=sink,
+        env,
+        Flow(0, 0, 1, size=350),
+        host=a,
+        mtu=100,
+        rto=0,
+        rate=4e9,
+        sink=sink,
     )
 
     def change(rate: int) -> None:
@@ -166,7 +206,13 @@ def test_a_slower_rate_is_rechecked_when_the_tick_fires() -> None:
     a.out, b.out = b, a
     sink = RoCESink(env, host=b, size=200)
     sender = RoCEPacketGenerator(
-        env, Flow(1, 0, 1, size=200), host=a, mtu=100, rate=4e9, rto=0, sink=sink,
+        env,
+        Flow(1, 0, 1, size=200),
+        host=a,
+        mtu=100,
+        rate=4e9,
+        rto=0,
+        sink=sink,
     )
     env.run(until=seconds(100))
     sender.rate = 2_000_000_000
@@ -197,11 +243,21 @@ def test_pfc_priority_and_classifier_must_be_set_together(custom: bool) -> None:
     flow = Flow(7, "a", "b", size=100)
     with pytest.raises(ValueError, match="priority="):
         RoCEPacketGenerator(
-            env, flow, host=host, mtu=100, rto=0, priority=None if custom else 0,
+            env,
+            flow,
+            host=host,
+            mtu=100,
+            rto=0,
+            priority=None if custom else 0,
         )
     assert env.peek() == float("inf")
     sender = RoCEPacketGenerator(
-        env, flow, host=host, mtu=100, rto=0, priority=0 if custom else None,
+        env,
+        flow,
+        host=host,
+        mtu=100,
+        rto=0,
+        priority=0 if custom else None,
     )
     assert sender.priority == (0 if custom else flow.fid)
 

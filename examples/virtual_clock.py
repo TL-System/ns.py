@@ -35,9 +35,7 @@ sink_2 = PacketSink(env)
 
 source_rate = 4600.0
 vc_server = VirtualClockServer(env, source_rate, [2, 1], debug=True)
-monitor = ServerMonitor(
-    env, vc_server, partial(expovariate, 0.1), pkt_in_service_included=True
-)
+monitor = ServerMonitor(env, vc_server, partial(expovariate, 0.1), pkt_in_service_included=True)
 splitter_1 = Splitter()
 splitter_2 = Splitter()
 

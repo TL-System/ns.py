@@ -61,9 +61,13 @@ def scenario(seed: int, discipline: str = "FIFO") -> str:
         else:
             classes = f"weights = {[rng.randint(1, 9) for _ in range(count)]}"
     topology = network(
-        f"edges = {edges}\nhosts = {hosts}", capacity=capacity, port_rate=rate,
-        discipline=discipline, switch=classes,
-        seed=seed, link=f"""[link]
+        f"edges = {edges}\nhosts = {hosts}",
+        capacity=capacity,
+        port_rate=rate,
+        discipline=discipline,
+        switch=classes,
+        seed=seed,
+        link=f"""[link]
 propagation_ns = {rng.choice([0, 1, 5, 100])}
 edge_attributes = [{attributes}]""",
     )
@@ -100,7 +104,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=Path, required=True)
     parser.add_argument(
-        "--discipline", choices=["FIFO", "SP", "DRR", "WRR", "WFQ"], default="FIFO",
+        "--discipline",
+        choices=["FIFO", "SP", "DRR", "WRR", "WFQ"],
+        default="FIFO",
     )
     parser.add_argument("--seed", type=int, default=20261226)
     parser.add_argument("--cases", type=int, default=200)
@@ -125,10 +131,7 @@ def main() -> None:
             dropped += counts.dropped
             events += counts.events
     elapsed = perf_counter() - start
-    print(
-        f"{args.cases} {args.discipline} scenarios equal byte for byte "
-        f"in {elapsed:.3f} s"
-    )
+    print(f"{args.cases} {args.discipline} scenarios equal byte for byte in {elapsed:.3f} s")
     print(f"{packets} sourced, {delivered} delivered, {dropped} dropped")
     print(f"{ties} ties with both admissions and drops at the same port")
     print(

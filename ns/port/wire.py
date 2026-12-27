@@ -100,9 +100,7 @@ class Wire:
             refuse_loss(packet)
 
             if self.debug:
-                print(
-                    f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}"
-                )
+                print(f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}")
             return None
 
         # The packet survives, so draw its delay. Each packet has its own, and

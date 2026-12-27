@@ -6,8 +6,12 @@ from .message import Message, check, rank_order, send, split
 
 
 def _reduce_broadcast(
-    messages: list[Message], data: range, parents: list[int], channel: int,
-    *, nvls: bool = False,
+    messages: list[Message],
+    data: range,
+    parents: list[int],
+    channel: int,
+    *,
+    nvls: bool = False,
 ) -> None:
     """A root is its own parent. Siblings can send in parallel."""
     edges = [(p, c) for c, p in enumerate(parents) if c != p]
@@ -64,8 +68,12 @@ def double_tree_all_reduce(
 
 
 def nvls_all_reduce(
-    ranks: int, size: int, head: int = 0,
-    *, heads: Sequence[int] | None = None, chunk_bytes: int | None = None,
+    ranks: int,
+    size: int,
+    head: int = 0,
+    *,
+    heads: Sequence[int] | None = None,
+    chunk_bytes: int | None = None,
 ) -> list[Message]:
     """Model NCCL NVLink SHARP with one head or a repeating list of heads.
 

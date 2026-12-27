@@ -61,7 +61,10 @@ class ScheduledEvent(simpy.Event):
     _value = None
 
     def __init__(
-        self, env: simpy.Environment, time_ns: int, priority: int,
+        self,
+        env: simpy.Environment,
+        time_ns: int,
+        priority: int,
         key: int | None = None,
     ) -> None:
         super().__init__(env)
@@ -104,7 +107,10 @@ class _Call[T](ScheduledEvent):
     __slots__ = ("fn", "arg")
 
     def __init__(
-        self, env: simpy.Environment, fn: Callable[[T], object], arg: T,
+        self,
+        env: simpy.Environment,
+        fn: Callable[[T], object],
+        arg: T,
     ) -> None:
         self.env = env
         self.fn = fn
