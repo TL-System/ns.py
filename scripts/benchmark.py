@@ -35,7 +35,9 @@ def chain(env: simpy.Environment, finish: float) -> Callable[[], tuple[int, int]
     port = Port(env, 1e8, qlimit=100, delay=1e-3)
     sink = PacketSink(env)
     source.out, port.out = port, sink
-    return lambda: (sink.packets_received[0], port.packets_received - port.packets_dropped)
+    return lambda: (
+        sink.packets_received[0], port.packets_received - port.packets_dropped,
+    )
 
 
 def fattree(

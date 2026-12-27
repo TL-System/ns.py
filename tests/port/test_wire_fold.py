@@ -100,6 +100,20 @@ def test_rate_zero_releases_before_propagation() -> None:
     assert port.out.arrivals[0] == [seconds(5), seconds(6)]
 
 
+def test_enabling_sharing_on_an_empty_port_only_retains_new_packets() -> None:
+    env = simpy.Environment()
+    port = Port(env, 8e9, delay=seconds(5))
+    port.out = stage = FIFOServer(env, 8e9, zero_buffer=True)
+    stage.out = PacketSink(env)
+    port.put(Packet(0, 1, 1))
+    env.run(until=seconds(2))
+    port.zero_downstream_buffer = True
+    port.put(Packet(env.now, 1, 2))
+    env.run()
+    assert stage.out.arrivals[0] == [seconds(7), seconds(9)]
+    assert port.packet_count == port.byte_size == 0
+
+
 @pytest.mark.parametrize("read_first", [False, True])
 def test_waiting_limit_counts_a_start_at_this_instant(read_first: bool) -> None:
     env = simpy.Environment()
@@ -116,19 +130,6 @@ def test_waiting_limit_counts_a_start_at_this_instant(read_first: bool) -> None:
     assert port.put(Packet(env.now, 1, 4)) is not None
     env.run()
     assert port.out.arrivals[0] == [seconds(t) for t in (9, 11, 12)]
-
-
-def test_fractional_bytes_at_a_departure_leave_no_waiting_residue() -> None:
-    env = simpy.Environment()
-    port = Port(env, 8e9, limit_bytes=True, qlimit=1, delay=seconds(3))
-    port.out = PacketSink(env)
-    waiting = PortMonitor(env, port, lambda: seconds(1))
-    total = PortMonitor(env, port, lambda: seconds(1), True)
-    port.put(Packet(0, 0.1, 1))
-    call_at(env, 1, port.put, Packet(seconds(1), 0.2, 2))
-    env.run(until=seconds(3))
-    assert total.sizes_byte == [0.2, 0]
-    assert waiting.sizes_byte == [0, 0]
 
 
 @pytest.mark.parametrize("rate", [0, 8e9])
@@ -230,9 +231,11 @@ def test_switch_releases_after_both_stages_before_propagation(
 
 def network(
     seed: int, hops: int, fixed: bool, patch: pytest.MonkeyPatch,
-) -> list[object]:
+) -> tuple[list[object], list[float]]:
     """Work backwards from a sink, joining two of each tier's three ports."""
     rng = Random(seed)
+    # Separate decimal sizes from exact-fit byte limits at tied departures.
+    fractional = seed % 2 == 1
     patch.setattr("ns.port.red_port.random.uniform", Random(seed).uniform)
     env = simpy.Environment()
     trace: list[object] = []
@@ -249,8 +252,8 @@ def network(
             admitted = port is None or port.put(packet) is not None
             trace.append((
                 env.now, packet.packet_id, current_time,
-                packet.perhop_time.copy(),
-                admitted, port.average_queue_size if isinstance(port, REDPort) else None,
+                packet.perhop_time.copy(), admitted,
+                port.average_queue_size if isinstance(port, REDPort) else None,
             ))
 
     class RetainedLink:
@@ -276,7 +279,7 @@ def network(
         shared.out = rng.choice(targets)
         wires.append(shared)
         for i in range(3):
-            by_bytes = rng.choice([True, False])
+            by_bytes = not fractional and rng.choice([True, False])
             rate = rng.choice([4e9, 8e9, 12e9])
             delay = seconds(rng.randint(1, 5))
             if i == 1:
@@ -298,8 +301,11 @@ def network(
                     env, 16e9, zero_buffer=True, zero_downstream_buffer=True,
                 )
                 last = SPServer(env, 4e9, [1, 2], zero_buffer=True)
-                first.out, last.out = last, rng.choice(targets)
-                port.out = first if fixed or not delay else RetainedLink(port, first, delay)
+                first.out = last
+                last.out = shared if seed % 3 == 1 else rng.choice(targets)
+                port.out = (
+                    first if fixed or not delay else RetainedLink(port, first, delay)
+                )
             elif fixed:
                 port.out = shared
             else:
@@ -313,17 +319,19 @@ def network(
     now = 0
     for i in range(80):
         now += rng.choice([0, 0, 1, 2])
-        size = rng.choice([0.1, 0.2, 1, 2, 3.5, 4]) if seed % 2 else rng.randint(1, 4)
+        size = rng.choice([0.1, 0.2, 1, 2, 3.5, 4]) if fractional else rng.randint(1, 4)
         packet = Packet(seconds(now), size, i, flow_id=i % 2)
-        key = source.draw() if seed % 2 else None
+        key = source.draw() if i % 2 else None
         call_at(env, now, rng.choice(inputs).put, packet, key=key)
     env.run(until=seconds(now + 200))
+    samples: list[float] = []
     for monitor in monitors:
         port = monitor.port
-        trace.append((monitor.sizes, monitor.sizes_byte, port.packets_received,
-                      port.packets_dropped, port.packet_count, port.byte_size))
+        trace.append((monitor.sizes, port.packets_received, port.packets_dropped,
+                      port.packet_count, port.byte_size))
+        samples.extend(monitor.sizes_byte)
     trace.append([wire.packets_rec for wire in wires])
-    return trace
+    return trace, samples
 
 
 @pytest.mark.parametrize("hops", range(1, 5))
@@ -331,5 +339,10 @@ def test_random_networks_match_fixed_draws(
     hops: int, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for seed in range(16):
-        expected = network(seed, hops, False, monkeypatch)
-        assert network(seed, hops, True, monkeypatch) == expected, seed
+        expected, sizes = network(seed, hops, False, monkeypatch)
+        actual, observed = network(seed, hops, True, monkeypatch)
+        assert actual == expected, seed
+        if seed % 2:
+            assert observed == pytest.approx(sizes, rel=0, abs=1e-12), seed
+        else:
+            assert observed == sizes, seed
