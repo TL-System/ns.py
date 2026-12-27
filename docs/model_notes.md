@@ -55,6 +55,20 @@ including the packet in service. An exact fit is accepted, zero admits
 nothing and `None` is unlimited. A departure in the arrival's nanosecond
 still counts for admission. Both switches return `None` on a drop.
 
+[`Network(env, graph, rate=1e9, delay=1e-6)`](../ns/topos/network.py) connects
+both directions of each edge in a simple undirected graph. Give nodes a
+`type` of `host` or `switch` and each host one link. Edge `rate` and `delay`
+override the defaults. Pass a [host path](../ns/topos/routing.py) to
+`net.route(fid, path)` to route data and replies. Send via
+`net.hosts[src].tx` and set `net.hosts[dst].receivers[fid]`
+to the sink. Give TCP and RoCE endpoints `host=net.hosts[node]`. A packet
+without a route raises an error. PAUSE frames and credits take the
+`reverse_delay` of `pfc` or `credit`, which defaults to zero, so set it to the
+link delay. The [fat-tree example](../examples/fattree.py) shows how to
+replace a transmitter. Access the port and wire as `net.ports[u, v]` and
+`net.wires[u, v]`. For a [shared buffer](#scheduling-choices), use
+`net.switches[u].egress_ports[net.port_numbers[u, v]]`.
+
 Numeric `env.run(until=t)` stops before ordinary events at `t`. Finite simulations
 can drain with `env.run()` if no monitor or source runs forever; otherwise use an
 explicit observation boundary and inspect outstanding work. A user process
@@ -158,7 +172,8 @@ service, the monitors report one waiting and two resident packets.
 
 A switch output can be extended in the same way, and `buffer_size` then covers
 all its stages. To add a scheduler before the one in the switch, give it both
-flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. To add one
+flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs
+an output with a scheduler, as in `FairPacketSwitch`. To add one
 after it, set `ports[i].zero_downstream_buffer = True` before any packet arrives
 and `ports[i].out` to a scheduler with `zero_buffer=True`. A tap that only watches the packets admitted
 to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must

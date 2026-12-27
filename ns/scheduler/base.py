@@ -76,7 +76,7 @@ class Scheduler:
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
-        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_ecn_port",
+        "_waiting", "_choice", "_admitted", "_has_policy", "ecn", "_default_origin",
         "pfc", "_paused", "_priorities", "_monitors", "credit", "available_credits",
         "_returns", "resident", "__dict__", "__weakref__",
     )
@@ -107,7 +107,7 @@ class Scheduler:
         self.waiting_limit = 0 if ecn is not None else (waiting_limit or 0)
         self._has_policy = ecn is not None or pfc is not None or credit is not None
         self.ecn = ecn
-        self._ecn_port = origin.number if origin is not None else None
+        self._default_origin = self.origin if origin is None else None
         self.pfc = pfc
         self._paused: Counter[Hashable] = Counter()
         self._priorities: dict[Packet, tuple[Hashable, PFCMonitor | None]] = {}
@@ -259,7 +259,9 @@ class Scheduler:
         # Class validation must precede any marking or PAUSE side effects.
         self._enqueue(packet, class_id, now)
         if self.ecn is not None:
-            self.ecn.mark(packet, depth, self._ecn_port)
+            # A switch can receive its numbered origins when the links are wired.
+            port = None if self.origin is self._default_origin else self.origin.number
+            self.ecn.mark(packet, depth, port)
         if self.pfc is not None:
             self._priorities[packet] = priority, monitor
             if monitor is not None:
