@@ -36,6 +36,10 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
   Old: also to those already waiting. For a rate that changes during a run, use
   a `FIFOServer`, which reads the rate when each transmission starts. It limits
   waiting packets with `waiting_limit` and has no `qlimit`.
+- A `Port` reads `out` when it admits a packet, so rewiring applies to packets
+  that arrive later. Old: when the packet left.
+- A scheduler reads `out` when it chooses a packet to send. Old: when the packet
+  had been sent. A `Host`, which is new, does the same.
 - `len(port.store.items)` now includes the packet being sent. Old: only the
   packets waiting behind it. The queue length that a port prints with
   `debug=True` changed in the same way.
@@ -64,6 +68,8 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
   `upstream_store.get()` returns the packet. Old: an event,
   `packet = yield upstream_store.get()`. New: `packet = upstream_store.get()`.
   `remove_packet(upstream_store, packet)` works in both versions.
+- `wire.store.items` lists the packets on the wire. Old: `(packet, entry time)`
+  pairs, for the packets waiting behind the one on its way.
 - `byte_size` of a port can be a float, such as `600.0`.
 - On `TCPPacketGenerator`, `action` is an event, not a process, so it has no
   `is_alive`. `run` and `cwnd_available` are gone. `smoothed_rtt`, `rtt_var` and
@@ -77,6 +83,8 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 
 - [`Network`](ns/topos/network.py): hosts, switches and links from a NetworkX graph.
 - [`Host`](ns/host/host.py) and `ConstantSource`.
+- A [`Wire`](docs/model_notes.md#links) takes a plain number of seconds as its
+  delay, as well as a function.
 - `FIFOServer`, and a `waiting_limit` on the packets waiting in a port or
   scheduler.
 - Examples [`parallel_sweep.py`](examples/parallel_sweep.py),
@@ -93,12 +101,15 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
   [NVLink](docs/model_notes.md#nvlink-on-a-rail-fabric).
 - [Leaf-spine, rail, torus and Dragonfly](docs/protocols.md) topologies.
 - [ECMP](docs/model_notes.md#rail-ecmp) and
-  [per-packet spraying](docs/model_notes.md#per-packet-spraying).
+  [per-packet spraying](docs/model_notes.md#per-packet-spraying) in several
+  modes.
 - [`Recorder`](docs/exact.md#record-a-link-without-days) and
   [byte-for-byte comparison with Days](docs/exact.md).
 
 ### Faster
 
-Most components now need fewer SimPy events for each packet. In a `Network`, a
-host or a FIFO switch output needs one event per packet for sending it and for
-the fixed delay of its link together.
+Most components now need fewer SimPy events for each packet. A `Port`, `Host`
+or scheduler that sends straight into its own `Wire`, with a number as delay,
+[books the arrival](docs/model_notes.md#booking-ahead) at the far end ahead.
+That saves one more event per packet on each link. The links of a `Network` are
+set up this way.
