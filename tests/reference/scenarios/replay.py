@@ -30,7 +30,8 @@ from ns.flow.flow import Flow
 from ns.flow.plb import PLB
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.packet.roce_sink import SwiftSink
+from ns.packet.roce_generator import SelectiveRoCE
+from ns.packet.roce_sink import SelectiveRoCESink, SwiftSink
 from ns.packet.swift import SwiftRoCE
 from ns.packet.tcp_sack import SackSink, SackTCP
 from ns.topos import rail
@@ -216,14 +217,43 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
     )
 
 
-def tcp_flow(net: Network, router: rail.ECMP, fid: int, key: FlowKey, sack: bool) -> None:
-    """Connect one TCP flow of a rail fabric, whose route depends only on its hosts and number."""
-    net.route(fid, *router.routes(key.source, key.target))
-    src, dst = net.hosts[key.source], net.hosts[key.target]
-    stream = Flow(
-        fid, key.source, key.target, size=key.termination[1], start_time=seconds(key.start_ns)
-    )
-    if sack:
+def route_flow(net: Network, router: rail.ECMP | None, fid: int, key: FlowKey, seed: int) -> None:
+    """Route a flow by its hosts and number on a rail fabric, or by the load of the switches."""
+    if router is not None:
+        net.route(fid, *router.routes(key.source, key.target))
+        return
+    hosts = list(net.hosts)
+    a, b = hosts[key.source], hosts[key.target]
+    assert isinstance(a, int) and isinstance(b, int)
+    net.route_adaptive(fid, all_shortest_paths(net.graph, a, b), seed=seed)
+
+
+def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool) -> None:
+    """Connect the two ends of a TCP flow or of a RoCE flow with selective recovery."""
+    hosts = list(net.hosts)
+    a, b = hosts[key.source], hosts[key.target]
+    src, dst = net.hosts[a], net.hosts[b]
+    size = key.termination[1]
+    stream = Flow(fid, a, b, size=size, start_time=seconds(key.start_ns))
+    if (pair := key.roce) is not None:
+        assert pair.reorder_packets
+        sink = SelectiveRoCESink(
+            dst.env,
+            host=dst,
+            size=size,
+            mtu=key.packet_size,
+            reorder_packets=pair.reorder_packets,
+        )
+        SelectiveRoCE(
+            src.env,
+            stream,
+            host=src,
+            sink=sink,
+            rto=seconds(pair.retransmit_timeout_ns),
+            priority=key.priority,
+            retry_limit=pair.retry_limit,
+        )
+    elif sack:
         # Days opens Reno and DCTCP with two segments, and CUBIC with one.
         mss = key.packet_size
         cc = {
@@ -315,17 +345,19 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     rendezvous = [spec.pop("rendezvous", None) for spec in config.get("collective", [])]
     jobs = exchanges(config, flows)
 
+    adaptive = config.get("routing", {}).get("policy") == "Adaptive"
     net = build(env, config, flows, graph=star(config) if "edges" in config else None)
     trace = Trace(net, env)
-    router = rail.ECMP(net.graph) if "spectrum_x" in config.get("topology", {}) else None
+    router = None
+    if "spectrum_x" in config.get("topology", {}) and not adaptive:
+        router = rail.ECMP(net.graph)
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
-        if 1 <= key.transport <= 3:
-            assert router is not None
-            tcp_flow(net, router, fid, key, table["sack"])
+        if table["plb"] is None:
+            route_flow(net, router, fid, key, config["seed"])
+            attach_flow(net, fid, key, table["sack"])
         else:
             flow_seed = fid if flow_seeds is None else flow_seeds[fid]
-            assert table["plb"] is not None
             swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
 
     for job, table in zip(jobs, rendezvous, strict=True):

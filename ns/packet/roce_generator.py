@@ -144,6 +144,9 @@ class RoCEPacketGenerator:
     # The label of the frames from now on. SwiftRoCE sets it for a flow routed by label.
     flow_label: int | None = None
 
+    # Whether packets may overtake each other without being taken for lost.
+    accepts_reordering = False
+
     def __init__(
         self,
         env: simpy.Environment,
@@ -207,6 +210,9 @@ class RoCEPacketGenerator:
             raise ValueError("variable_window needs DCQCN and a positive window.")
         if host.pfc is not None and (host.pfc.priority is None) != (priority is None):
             raise ValueError("Pass priority= exactly when host.pfc.priority is set.")
+
+        if flow.fid in host.reordered_flows and not self.accepts_reordering:
+            raise ValueError("Go-back-N takes reordered packets for lost. Use SelectiveRoCE.")
 
         self.env, self.flow, self.host = env, flow, host
 
@@ -597,6 +603,8 @@ class SelectiveRoCE(RoCEPacketGenerator):
     The other parameters are those of `RoCEPacketGenerator`, but `rto` must be
     positive.
     """
+
+    accepts_reordering = True
 
     def __init__(
         self,

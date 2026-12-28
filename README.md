@@ -220,6 +220,7 @@ schedulers of a switch.
 * `rail.ECMP` ([`ns/topos/rail.py`](ns/topos/rail.py)): the paths of a rail fabric, where data and replies can use different spines.
 * `Network.spray` ([`ns/topos/network.py`](ns/topos/network.py)): spreads the packets of one flow across paths.
 * `Network.route_by_label` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch choose among equal links by a hash of the flow label.
+* `Network.route_adaptive` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch send each packet to a short queue among equal links (DRILL).
 
 ### Topologies and `Network`
 
@@ -308,6 +309,7 @@ every protocol.
 * [`hpcc.py`](examples/hpcc.py): four senders share one link, and HPCC uses switch telemetry to keep the queue short. It showcases `HPCC` and `Network` with `telemetry=True`.
 * [`swift.py`](examples/swift.py): the Swift window follows a delay target while other traffic comes and goes. It showcases `Swift`, `SwiftRoCE` and `SwiftSink`.
 * [`plb.py`](examples/plb.py): two flows share a congested uplink until PLB moves one of them. It showcases `PLB`, `SwiftRoCE` and `Network.route_by_label`.
+* [`adaptive_routing.py`](examples/adaptive_routing.py): four flows cross four spines with ECMP, spraying and adaptive routing. It showcases `Network.route_adaptive` and `SelectiveRoCE`.
 
 ### Topologies and routing
 

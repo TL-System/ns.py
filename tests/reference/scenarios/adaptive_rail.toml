@@ -1,0 +1,65 @@
+# Three flows of one rail switch choose among four slower uplinks with short queues, which drop packets.
+seed = 3
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 4
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 2000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "Adaptive"
+
+[switch]
+capacity = 3
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 20
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 13]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 20
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "TCP"
+graph = [[0, 14]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPReno"

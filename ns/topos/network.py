@@ -24,6 +24,7 @@ from typing import cast
 import networkx as nx
 import simpy
 
+from ns.demux.adaptive import AdaptivePorts, Drill
 from ns.demux.fib_demux import SprayPorts
 from ns.demux.flow_label import FlowLabels, LabelPorts
 from ns.host.host import Host
@@ -111,7 +112,7 @@ class Network:
     -------
     Call `route(flow_id, path)` for a fixed path or `spray(flow_id, paths)` to
     spread packets over several paths. Replies have one fixed path in either
-    case. Send via `hosts[src].tx` (make it the `out` of a source) and
+    case. `route_by_label` and `route_adaptive` let the switches choose. Send via `hosts[src].tx` (make it the `out` of a source) and
     register receivers on the destination, as
     `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints `host=hosts[node]`.
 
@@ -276,6 +277,9 @@ class Network:
         # Whether switches stamp packets, and the flows that have a route.
         self.telemetry = telemetry
         self._routed: set[Hashable] = set()
+
+        # The switches that choose among equal links by load (`route_adaptive`), by node name.
+        self.drills: dict[Hashable, Drill] = {}
 
         # Every attempt to send a packet gets a unique ID. Each host takes every
         # `process_count`-th number, starting at its own origin number, where
@@ -571,18 +575,10 @@ class Network:
         """
         if not isinstance(seed, int):
             raise ValueError("Give an integer seed for routing by label.")
-        if not paths:
-            raise ValueError("Give at least one path for routing by label.")
 
         # Check everything first, so that a bad path leaves every switch untouched.
+        self._check_equal_paths(paths, "routing by label")
         src, dst = paths[0][0], paths[0][-1]
-        for path in paths:
-            self._check_path(path)
-            if (path[0], path[-1], len(path)) != (src, dst, len(paths[0])):
-                raise ValueError("Give paths of equal length between the same pair of hosts.")
-        for leaf in (paths[0][1], paths[0][-2]):
-            if self.graph.nodes[leaf].get("layer") not in ("edge", "rail"):
-                raise ValueError("Routing by label needs a fat tree or a rail fabric.")
 
         if keys is None:
             if not isinstance(flow_id, int):
@@ -608,21 +604,98 @@ class Network:
 
         # The hash takes the number of the switch in the network, not its name.
         numbers = {switch: i for i, switch in enumerate(self.switches)}
-        tables: dict[Hashable, LabelPorts] = {}
+        hops = {u: hop for path in paths for hop, u in enumerate(path[1:-1])}
+        return {
+            u: LabelPorts(seed=seed, key=key, switch=numbers[u], hop=hops[u], outputs=outputs)
+            for u, outputs in self._outputs(paths).items()
+        }
+
+    def _outputs(self, paths: Sequence[Sequence[Hashable]]) -> dict[Hashable, list[int]]:
+        """List the outputs of each switch on the paths, in the order of the nodes behind them."""
+        outputs: defaultdict[Hashable, set[int]] = defaultdict(set)
         for path in paths:
-            for hop, (u, v) in enumerate(pairwise(path[1:])):
-                if u not in tables:
-                    tables[u] = LabelPorts(seed=seed, key=key, switch=numbers[u], hop=hop)
+            for u, v in pairwise(path[1:]):
+                outputs[u].add(self.port_numbers[u, v])
+        return {u: sorted(ports) for u, ports in outputs.items()}
 
-                # Several paths can share a link.
-                output = self.port_numbers[u, v]
-                if output not in tables[u].outputs:
-                    tables[u].outputs.append(output)
+    def _check_equal_paths(self, paths: Sequence[Sequence[Hashable]], method: str) -> None:
+        """Check paths between two hosts of a fabric in which every switch knows the way."""
+        if not paths:
+            raise ValueError(f"Give at least one path for {method}.")
+        for path in paths:
+            self._check_path(path)
+            if (path[0], path[-1], len(path)) != (paths[0][0], paths[0][-1], len(paths[0])):
+                raise ValueError("Give paths of equal length between the same pair of hosts.")
+        for leaf in (paths[0][1], paths[0][-2]):
+            if self.graph.nodes[leaf].get("layer") not in ("edge", "rail"):
+                raise ValueError(f"{method.capitalize()} needs a fat tree or a rail fabric.")
 
-        # Outputs are numbered in the order of the switches behind them, as in the hash.
-        for table in tables.values():
-            table.outputs.sort()
-        return tables
+    def route_adaptive(
+        self, flow_id: Hashable, paths: Sequence[Sequence[Hashable]], *, seed: int = 0
+    ) -> None:
+        """Let every switch send each data packet to a lightly loaded one of its equal links.
+
+        This is DRILL (see `ns.demux.adaptive`). Give all shortest paths between two hosts of a fat
+        tree (`ns.topos.fattree`) or a rail fabric (`ns.topos.rail`), in the order of
+        `ns.topos.routing.all_shortest_paths`. Links between the same two layers of switches need the
+        same rate. Replies retrace the first path.
+
+        Packets can overtake each other, which a Go-back-N sender takes for loss. So
+        `RoCEPacketGenerator` and `SwiftRoCE` refuse such a flow if it has more than one path. Use
+        `SelectiveRoCE`, TCP, or a source without recovery.
+
+        The seed (default 0) fixes the random samples and must be the same for all flows.
+        `drills[switch]` holds the state of a switch that has a choice.
+        """
+        if not isinstance(seed, int):
+            raise ValueError("Give an integer seed for adaptive routing.")
+        self._check_equal_paths(paths, "adaptive routing")
+        self._check_stage_rates()
+
+        # Check everything first, so that a bad call leaves every switch untouched.
+        numbers = {switch: i for i, switch in enumerate(self.switches)}
+        drills: dict[Hashable, Drill] = {}
+        outputs = self._outputs(paths)
+        for u, ports in outputs.items():
+            if len(ports) == 1:
+                continue
+            drill = self.drills.get(u)
+            if drill is None:
+                buffers = self.switches[u].egress_ports
+                env = self.hosts[paths[0][0]].env
+                drill = Drill(env, seed, numbers[u], buffers, ports)
+            if drill.seed != seed:
+                raise ValueError("Use the same seed for all flows with adaptive routing.")
+            if drill.outputs != ports:
+                raise ValueError(f"Switch {u!r} has other outputs too. Give all shortest paths.")
+            drills[u] = drill
+
+        host = self.hosts[paths[0][0]]
+        if drills:
+            sender = host.senders.get(flow_id)
+            if sender is not None and not getattr(sender, "accepts_reordering", True):
+                raise ValueError("Go-back-N takes reordered packets for lost.")
+
+        self._install(
+            flow_id,
+            {u: AdaptivePorts(outputs=ports, drill=drills.get(u)) for u, ports in outputs.items()},
+            paths[0],
+            None,
+        )
+        self.drills.update(drills)
+        if drills:
+            host.reordered_flows.add(flow_id)
+
+    def _check_stage_rates(self) -> None:
+        """Refuse links of different rates between the same two layers (DRILL, section 3.4.3)."""
+        rates: dict[frozenset[Hashable], float] = {}
+        for (u, v), sender in self.ports.items():
+            if u in self.switches and v in self.switches:
+                stage = frozenset(self.graph.nodes[w].get("layer") for w in (u, v))
+                if rates.setdefault(stage, sender.rate) != sender.rate:
+                    raise ValueError(
+                        "Adaptive routing needs the same rate on all links of a stage."
+                    )
 
     def _install(
         self,

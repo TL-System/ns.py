@@ -27,6 +27,8 @@ uv run --locked python -m tests.reference.scenarios.replay
   clear-to-send messages and then the chunks, each by the number of the chunk and then by the
   connection. The time to empty a buffer takes a packet ID and a timer at the receiver, as a compute
   group does. If Days numbers them in another way, translate the numbers before comparing.
+- With `policy = "Adaptive"`, the route of a data packet is written link by link. A dropped packet has
+  the links up to the output that dropped it.
 
 | Scenario | Table | What happens |
 | --- | --- | --- |
@@ -39,3 +41,6 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
 | `cts_late_receiver` | the same | The receiver enters 50 µs late and needs 3 µs to empty a buffer. |
 | `cts_losses` | the same | An all-to-all over RoCE drops data and clear-to-send messages. |
+| `adaptive_rail` | `[routing] policy = "Adaptive"` | Three flows choose among four slow uplinks with short queues. The chosen queue drops packets while others have room. |
+| `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
+| `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |

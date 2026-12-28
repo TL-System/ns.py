@@ -150,6 +150,10 @@ class Host:
         # The labels of the flows that start here and are routed by label.
         self.flow_labels: dict[Hashable, FlowLabels] = {}
 
+        # The flows that start here and whose packets can overtake each other, because switches
+        # route them by load. Senders with Go-back-N refuse them.
+        self.reordered_flows: set[Hashable] = set()
+
         # Only flows that avoid marked entropy values need state on this host.
         self.spray_feedback: dict[Hashable, SprayFeedback] = {}
 

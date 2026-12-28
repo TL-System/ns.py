@@ -98,6 +98,7 @@ See [topologies and paths](routing/topologies.mdx), [ECMP on rail fabrics](routi
 | [`fat_tree_ecmp.py`](../../../examples/fat_tree_ecmp.py) | The two choices that ECMP makes on the way up a fat tree, and what an unlucky hash costs. |
 | [`rail_ecmp.py`](../../../examples/rail_ecmp.py) | ECMP on a rail fabric picks a path for each message, and separately one for its replies. |
 | [`spraying.py`](../../../examples/spraying.py) | The four modes of `Network.spray` over four paths, one of them slow. |
+| [`adaptive_routing.py`](../../../examples/adaptive_routing.py) | Four flows over four spines: ECMP, spraying, and adaptive routing, which sends each packet to a short queue. |
 | [`round_robin_spraying.py`](../../../examples/round_robin_spraying.py) | `routing.spray` gives each packet of a flow the next path in turn. |
 
 ## Collectives
