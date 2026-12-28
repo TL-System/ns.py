@@ -2,7 +2,8 @@
 
 A `Recorder` writes down what happens to packets, in the same three files that
 Days (the author's Rust simulator) writes. With the same scenario, the files of
-the two simulators can be compared byte for byte (see `docs/exact.md`).
+the two simulators can be compared byte for byte (see
+`docs/content/docs/days/index.mdx`).
 
 - `departures.csv`: each time a packet has been fully sent onto a link.
 - `arrivals.csv`: each time a packet reaches the far end of a link, and whether

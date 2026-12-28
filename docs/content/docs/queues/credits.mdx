@@ -1,0 +1,86 @@
+---
+title: Link credits
+description: Let a sender send only as much as the receiver at the other end of the link has room for.
+---
+
+With credits, each link has a pool of receive space. The sender spends from the pool when it starts a packet, and the receiver gives the space back once the packet starts its own transmission there. A sender without enough credit waits, so a queue never overflows. You set this with [`Credit`](../../../../ns/scheduler/credit.py) on the transmitter of each link **into a switch**.
+
+A fast sender feeds a queue that is four times slower and holds 4 packets:
+
+```python title="pool.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.scheduler.credit import Credit
+from ns.scheduler.fifo import FIFOServer
+
+env = simpy.Environment()
+
+# 4 units of 1000 bytes, which the receiving queue must have room for.
+pool = Credit(initial_credits=4, unit_bytes=1000, reverse_delay=1e-6)
+sender = FIFOServer(env, 8e9, credit=pool)
+receiver = FIFOServer(env, 2e9, waiting_limit=4)
+sender.out = receiver
+receiver.out = sink = PacketSink(env)
+
+for packet_id in range(20):
+    sender.put(Packet(env.now, 1000, packet_id))
+env.run()
+
+print("Delivered:", sink.packets_received[0], "Dropped:", receiver.packets_dropped)
+print(f"Done after {sink.arrivals[0][-1] * 1e6:.0f} µs")
+```
+
+```text title="Output"
+Delivered: 20 Dropped: 0
+Done after 81 µs
+```
+
+## Parameters
+
+`Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `initial_credits` | Size of the pool, in units. A positive integer. | Required |
+| `unit_bytes` | Bytes of receive space that one unit stands for. A positive integer. | Required |
+| `coalesce_units` | Freed units are collected until there are this many, to send fewer returns. At most `initial_credits`. | 1 |
+| `reverse_delay` | Propagation delay of a return, in seconds. | 0 |
+
+## Where to set it
+
+- On the transmitter of each link into a switch. In a `Network`, `credit=` does this.
+- For a switch with mixed outputs, give a list such as `credit=[Credit(8, 512), None]`. The output to a host returns input credits but spends none.
+- Give `credit=Credit(8, 512)` to `Host` for the first link.
+- Use a scheduler as the receiver.
+- A link takes credits or [PFC](pfc.mdx), not both.
+
+Each transmitter gets its own pool, shared by its classes, even when the settings object is shared.
+
+## Spending and returning
+
+1. Starting a packet spends `ceil(size / unit_bytes)` whole units.
+2. If the chosen packet does not fit, the scheduler waits. It spends no grant and does not look for a smaller packet.
+3. When the packet starts service at the next queue, its units are free again.
+4. The receiver returns them together once it has at least `coalesce_units`, or when the last packet of that link leaves the waiting queue.
+5. A return takes the same as a PAUSE: the serialization of 64 bytes and the reverse propagation. It adds one arrival event, outside the data queue.
+
+A stopped link finishes its current transmission, then schedules nothing until a packet can go.
+
+## Sizing and failures
+
+<Callout type="warn">
+Use lossless links. If a packet of a link with credits is lost on a wire, or refused by a scheduler or its switch buffer, ns.py raises a `ValueError`, because its credits could never return.
+</Callout>
+
+- A plain `Port` drops such a packet without an error.
+- If you set credits on an output that leads to a sink, or to a plain `Port` with no scheduler behind it, nothing returns them, and the run ends early without an error.
+- Each pool must fit its largest packet.
+- For each receiving queue, allow at least the sum of the incoming pools in packets, or that sum times `unit_bytes` for an [ECN](ecn.mdx) byte capacity.
+- Leave the switch buffer unbounded, or include room for the packets in service.
+- Cyclic dependencies between links can deadlock. The simulator does not detect them.
+
+In a chain of stages with [one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), give `credit` to every scheduler before the slowest stage.
+
+The [credits example](../../../../examples/credits.py) shows how the pool size limits throughput.

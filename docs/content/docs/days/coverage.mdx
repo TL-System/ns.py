@@ -1,0 +1,34 @@
+---
+title: What the comparison covers
+description: Which tests compare which parts of ns.py with Days, with which recorded runs and Days revisions.
+---
+
+The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simulator that ns.py is checked against. Ordinary `pytest` runs read the recorded fixtures, so they need neither Rust nor Days. The [test suite](../../../../tests/) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
+
+## The 34 recorded scenarios
+
+All 34 [references](../../../../tests/reference/days/README.md) are part of `pytest`, which compares their packet records byte for byte.
+
+| Scenarios | What runs them | What they cover |
+| --- | --- | --- |
+| 18 | [`scripts/compare_days.py`](../../../../scripts/compare_days.py) | Constant `PacketDistribution` flows, Reno, CUBIC, DCTCP, DCQCN, HPCC, Swift, fixed-rate RoCE with Go-back-N or selective recovery, the five queue disciplines with TailDrop, marking and link control. |
+| 4 | The [network tests](../../../../tests/topos/test_days_network.py) for [ECMP](scenarios.mdx) and spraying | `ecmp_fat_tree`, `ecmp_rail`, `spray_random`, `spray_permute`. |
+| 12 | The [collective tests](../../../../tests/collectives/) | The other references. They also compare the time at which each rank finishes. |
+
+New runs support explicit flows on custom graphs, including delays and rates per edge. With the shortest path policy, `shortest_path` breaks ties by switch ID as Days does, for both flows and collectives. The [random collective check](scenarios.mdx) also exercises ECMP. Each link rounds serialization up to whole nanoseconds. A queued packet has a descriptor in the records, and a packet still in flight can have a departure without a matching arrival.
+
+## Which test compares what
+
+| Test | Compares | Days revision |
+| --- | --- | --- |
+| [Packet records](../../../../tests/reference/days/README.md) | The three CSVs of the 34 scenarios. | `fa99eb32` |
+| [TCP](../../../../tests/flow/test_days_tcp_reference.py) | TCP in ns.py with seven recorded Days runs, including loss recovery. Every value must be equal. | `fa99eb32` |
+| [Schedulers, port by port](../../../../tests/scheduler/test_days_scalar.py) | SP, DRR, WRR and WFQ at every switch port. | `fa99eb32` |
+| [FIFO, port by port](../../../../tests/port/test_fifo_replay.py) | Admission decisions and complete departure rows of FIFO ports without marking, pauses or credits, replayed from the recorded Days scalar runs. Times must agree to the nanosecond. | `fa99eb32` |
+| Older FIFO and scheduler CPU fixtures | Cases recorded from the CPU engine of Days. | `9ff20eac` |
+
+The scheduler replays use a newer Days revision than the older CPU traces. Virtual Clock has no Days counterpart, and the other features of ns.py without one are listed under [Only in ns.py](../protocols.mdx#only-in-nspy).
+
+## Fresh random comparisons
+
+With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [The same results as Days](index.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.

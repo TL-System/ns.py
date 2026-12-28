@@ -7,14 +7,15 @@ control by connecting small components through `out` and `put(packet)`, or by
 turning a NetworkX graph into hosts, switches and links with `Network`. A
 simulation is one Python file. Times are in seconds, link rates in bits per
 second and sizes in bytes. The models deliberately omit some production
-protocol mechanisms; read the [model notes](docs/model_notes.md) before
+protocol mechanisms; read about
+[time, sizes and results](docs/content/docs/building/index.mdx) and the page of a protocol before
 interpreting results as TCP, WFQ or RED behavior. The
-[list of protocols](docs/protocols.md) shows what is here, and the
+[list of protocols](docs/content/docs/protocols.mdx) shows what is here, and the
 [changelog](CHANGELOG.md) what changed in version 0.6.1.
 
 **Its results are identical to those of Days, byte for byte.** Days is a network
 simulator written in Rust by the same author. For all
-[34 protocols](docs/protocols.md) that both have, the same scenario gives the same
+[34 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
 record of every packet: when it left and reached each link, in which order, and
 whether it was marked or dropped. So you can study a protocol in readable Python and
 [check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
@@ -116,8 +117,8 @@ environment.
 ## Current network components
 
 A component takes packets through `put(packet)` and passes them to its `out`.
-Each entry names the file that defines it. [`docs/protocols.md`](docs/protocols.md)
-lists the protocols and where to read about each.
+Each entry names the file that defines it. The [list of protocols](docs/content/docs/protocols.mdx)
+says where to read about each.
 
 ### Packets and sources
 
@@ -132,7 +133,7 @@ lists the protocols and where to read about each.
 ### Transport and congestion control
 
 * `TCPPacketGenerator` ([`ns/packet/tcp_generator.py`](ns/packet/tcp_generator.py)): models a cumulative-ACK TCP byte stream with configurable congestion control.
-  See [`docs/tcp_timing.md`](docs/tcp_timing.md) for the sender/receiver
+  See [TCP in detail](docs/content/docs/transport/tcp-timing.mdx) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
 * `TCPReno` ([`ns/flow/cc.py`](ns/flow/cc.py)), `TCPCubic` ([`ns/flow/cubic.py`](ns/flow/cubic.py)) and `DCTCP` ([`ns/flow/dctcp.py`](ns/flow/dctcp.py)): congestion control for `TCPPacketGenerator`. `CongestionControl` ([`ns/flow/cc.py`](ns/flow/cc.py)) is the base class for your own.
 * `RoCEPacketGenerator` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): sends a paced Go-back-N flow through a shared host card.
@@ -150,14 +151,14 @@ lists the protocols and where to read about each.
 * `SelectiveRoCESink` ([`ns/packet/roce_sink.py`](ns/packet/roce_sink.py)): keeps out-of-order frames for a `SelectiveRoCE` sender.
 * `SwiftSink` ([`ns/packet/roce_sink.py`](ns/packet/roce_sink.py)): the receiver of a `SwiftRoCE` sender.
 * `DCQCNSink` ([`ns/packet/dcqcn_source.py`](ns/packet/dcqcn_source.py)): the receiver of a `DCQCNSource`.
-* `ProxySink` ([`ns/packet/proxy_sink.py`](ns/packet/proxy_sink.py)): forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [`docs/proxies.md`](docs/proxies.md) for timing and lifecycle.
+* `ProxySink` ([`ns/packet/proxy_sink.py`](ns/packet/proxy_sink.py)): forwards simulated payloads to a real TCP or UDP server and returns responses through the simulation; see [Emulation mode](docs/content/docs/emulation.mdx) for timing and lifecycle.
 
 ### Hosts, ports and links
 
 * `Host` ([`ns/host/host.py`](ns/host/host.py)): the network card that the flows of one host share, with one transmit queue.
 * `Port` ([`ns/port/port.py`](ns/port/port.py)): an output port on a switch with a given rate and buffer size (in either bytes or the number of packets), using the simple tail-drop mechanism to drop packets.
 * `REDPort` ([`ns/port/red_port.py`](ns/port/red_port.py)): an output port that drops packets with the Random Early Detection (RED) mechanism.
-* `Wire` ([`ns/port/wire.py`](ns/port/wire.py)): a network wire (cable) that carries the propagation delay and can lose packets. Its delay is a number of seconds, `Wire(env, 5e-6)`, or a function (a distribution) that gives one delay per packet. Use a number for a fixed delay: it is faster, because a port, host or scheduler can then book the arrival at the far end ahead, which saves one event per packet (see [`docs/model_notes.md`](docs/model_notes.md#booking-ahead)). There is no need to model the bandwidth of the wire, as its upstream `Port` or scheduler does that.
+* `Wire` ([`ns/port/wire.py`](ns/port/wire.py)): a network wire (cable) that carries the propagation delay and can lose packets. Its delay is a number of seconds, `Wire(env, 5e-6)`, or a function (a distribution) that gives one delay per packet. Use a number for a fixed delay: it is faster, because a port, host or scheduler can then book the arrival at the far end ahead, which saves one event per packet (see [booking ahead](docs/content/docs/building/links.mdx#booking-ahead)). There is no need to model the bandwidth of the wire, as its upstream `Port` or scheduler does that.
 
 `Port`, `Host` and the schedulers have no propagation delay of their own. The wire after them has it:
 
@@ -201,8 +202,8 @@ buffer.out, server.out = server, sink
 The port has rate 0 because it only holds the buffer; the scheduler does the
 sending. The buffer's limit then covers both stages. See
 [`examples/red_wfq.py`](examples/red_wfq.py) and
-[`docs/model_notes.md`](docs/model_notes.md#scheduling-choices) on sharing a
-buffer, also around the schedulers of a switch.
+[Sharing one buffer](docs/content/docs/building/shared-buffers.mdx), also around the
+schedulers of a switch.
 
 ### Switches, demultiplexers and routing
 
@@ -219,13 +220,13 @@ buffer, also around the schedulers of a switch.
 
 ### Topologies and `Network`
 
-* `Network` ([`ns/topos/network.py`](ns/topos/network.py)): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both. Each direction of a link is an output (a host, port or scheduler), `net.ports[u, v]`, followed by a `Wire`, `net.wires[u, v]`, also at delay zero, so you can put a stage between them (see [`docs/model_notes.md`](docs/model_notes.md#network)).
+* `Network` ([`ns/topos/network.py`](ns/topos/network.py)): turns a graph into hosts, switches and links. `Network(env, graph, rate, delay)` gives every link that rate and propagation delay, and an edge can override both. Each direction of a link is an output (a host, port or scheduler), `net.ports[u, v]`, followed by a `Wire`, `net.wires[u, v]`, also at delay zero, so you can put a stage between them (see [Network](docs/content/docs/building/network.mdx)).
 * `fattree.build` ([`ns/topos/fattree.py`](ns/topos/fattree.py)), `leaf_spine.build` ([`ns/topos/leaf_spine.py`](ns/topos/leaf_spine.py)), `rail.build` ([`ns/topos/rail.py`](ns/topos/rail.py)), `torus.build` ([`ns/topos/torus.py`](ns/topos/torus.py)) and `dragonfly.build` ([`ns/topos/dragonfly.py`](ns/topos/dragonfly.py)): make the graphs of these topologies.
 * `read_topo`, `generate_flows` and `generate_fib` ([`ns/topos/utils.py`](ns/topos/utils.py)): read a GraphML file, make random flows and fill forwarding tables, for scripts that wire their own switches.
 
 ### Collectives
 
-* `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [`docs/protocols.md`](docs/protocols.md#collectives) names them all.
+* `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [Collectives](docs/content/docs/collectives/index.mdx) explains them all.
 * `Collective` ([`ns/collectives/runner.py`](ns/collectives/runner.py)): runs a schedule over TCP or RoCE on a `Network`.
 * `NVLink` ([`ns/collectives/nvlink.py`](ns/collectives/nvlink.py)): times the messages that stay inside one server.
 
@@ -241,7 +242,7 @@ buffer, also around the schedulers of a switch.
 
 * `PortMonitor` ([`ns/port/monitor.py`](ns/port/monitor.py)): records the number of packets and bytes in a `Port`, or in a switch's `egress_ports[i]`. The monitoring interval follows a given distribution.
 * `ServerMonitor` ([`ns/scheduler/monitor.py`](ns/scheduler/monitor.py)): records performance statistics in a scheduling server, such as `WFQServer`, `VirtualClockServer`, `SPServer`, `DRRServer`, or `WRRServer`.
-* `Recorder` ([`ns/utils/recorder.py`](ns/utils/recorder.py)): records each packet's departures and arrivals on links, and writes them as CSV files. See [`docs/exact.md`](docs/exact.md#record-a-link-without-days).
+* `Recorder` ([`ns/utils/recorder.py`](ns/utils/recorder.py)): records each packet's departures and arrivals on links, and writes them as CSV files. See [Monitors and traces](docs/content/docs/building/monitors.mdx#record-a-link-without-days).
 
 ## Current utilities
 
@@ -254,7 +255,7 @@ buffer, also around the schedulers of a switch.
 
 Each example is one Python file. Run it from the root of this repository, for example
 with `uv run python examples/pfc.py`. The text at its top explains the network and what
-the example shows. The [list of protocols](docs/protocols.md) names an example for
+the example shows. The [list of protocols](docs/content/docs/protocols.mdx) names an example for
 every protocol.
 
 ### First steps
@@ -361,7 +362,7 @@ departures.csv, arrivals.csv, packets.csv equal Days byte for byte.
 
 With a Days binary, further scripts generate random networks and traffic from a
 seed, run both simulators and compare them.
-[Comparing packet traces with Days](docs/exact.md) explains these checks and how to
+[The same results as Days](docs/content/docs/days/index.mdx) explains these checks and how to
 record your own simulation, and the [reference fixtures](tests/reference/README.md)
 hold the recorded runs.
 
@@ -409,7 +410,7 @@ The adapters use a plain SimPy environment with cooperative socket polling.
 Call both proxies' `close()` methods in `finally` after a run; stopping the
 environment alone does not close sockets. TCP receives are stream chunks, not
 application messages, and simulated loss is not repaired by a proxy-internal TCP
-model. See [Local socket proxies](docs/proxies.md) for the supported behavior.
+model. See [Emulation mode](docs/content/docs/emulation.mdx) for the supported behavior.
 
 ### Testing the emulation mode with simple TCP and UDP echo servers
 
@@ -531,7 +532,7 @@ Numeric `env.run(until=100)` observes events before time 100; ordinary events
 exactly at that boundary remain pending. Use a finite source and `env.run()` to
 drain a network with no forever-running monitor. See
 [`examples/composed_network.py`](examples/composed_network.py) for a finite
-composition and [model notes](docs/model_notes.md) for shared-buffer ownership.
+composition and [Sharing one buffer](docs/content/docs/building/shared-buffers.mdx) for stages with one limit.
 
 Flow IDs identify routes and statistics. Schedulers use `flow_classes(packet)`
 to map flows to scheduling classes without rewriting `packet.flow_id`. Lists

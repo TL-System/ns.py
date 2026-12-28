@@ -1,0 +1,102 @@
+---
+title: Network
+description: Build hosts, switches and links from a NetworkX graph, route flows through them and read the results.
+---
+
+`Network` turns a NetworkX graph into running objects: a host or a packet switch for each node, and for both directions of each edge a sender and a wire. Use it when your topology is a graph. For a chain of a few components, [connect them by hand](components.mdx).
+
+Host `a` sends three packets of 1000 bytes, 1 µs apart, to host `b`. Each takes 1 µs to send on the first link and 8 µs on the slower second one, so they queue in the switch:
+
+```python title="small_network.py"
+import networkx as nx
+import simpy
+
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+from ns.topos.network import Network
+
+env = simpy.Environment()
+
+graph = nx.Graph()
+graph.add_nodes_from(["a", "b"], type="host")
+graph.add_node("s", type="switch")
+graph.add_edge("a", "s")
+graph.add_edge("s", "b", rate=1e9)
+
+net = Network(env, graph, rate=8e9, delay=1e-6)
+net.route(0, ["a", "s", "b"])
+
+sink = net.hosts["b"].receivers[0] = PacketSink(env)
+source = DistPacketGenerator(env, "g", lambda: 1e-6, lambda: 1000, size=3000)
+source.out = net.hosts["a"].tx
+
+env.run()
+
+queue = net.switches["s"].egress_ports[net.port_numbers["s", "b"]]
+print("Delays in µs:", [round(wait * 1e6) for wait in sink.waits[0]])
+print("Packets at the switch output:", queue.packets_received)
+```
+
+```text title="Output"
+Delays in µs: [11, 18, 25]
+Packets at the switch output: 3
+```
+
+## The graph
+
+The graph is a simple undirected `networkx.Graph`: at most one edge between two nodes, and no edge from a node to itself. Give every node a `type` of `"host"` or `"switch"`, and each host exactly one link. An edge may carry `rate` (bits/s) and `delay` (seconds), which override the defaults in both directions. The builders in [topologies](../routing/topologies.mdx) make such graphs.
+
+## Parameters
+
+`Network(env, graph, rate, delay=0, buffer_size=None, ...)`. The options after `buffer_size` are keywords. The options for queues and schedulers apply to every switch output. `credit` also applies to the hosts, and so does `pfc` if you give it `host_links=True`.
+
+| Option | Meaning | Default | More |
+| --- | --- | --- | --- |
+| `rate` | Bits/s of every link, unless its edge has `rate`. Positive. | Required | [Topologies](../routing/topologies.mdx) |
+| `delay` | Propagation delay in seconds, unless its edge has `delay`. | 0 | [Links](links.mdx) |
+| `buffer_size` | Resident packets per switch output. | Unlimited | [Limits](index.mdx#buffer-limits) |
+| `server` | `"FIFO"`, `"SP"`, `"DRR"`, `"WRR"`, `"WFQ"` or `"VirtualClock"`. | `"FIFO"` | [Schedulers](../queues/schedulers.mdx) |
+| `weights` | One value per class: weights, priorities for `"SP"`, seconds per bit for `"VirtualClock"`. Needed unless `server` is `"FIFO"`. | `None` | [Schedulers](../queues/schedulers.mdx) |
+| `flow_classes` | Function that maps a packet to its class. | Flow ID | [Schedulers](../queues/schedulers.mdx) |
+| `waiting_limit` | Waiting packets per switch output. | 0, unlimited | [Limits](index.mdx#buffer-limits) |
+| `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | `None` | [ECN](../queues/ecn.mdx) |
+| `pfc` | A `PFC` that pauses the sender before a long queue, and hosts too with `host_links=True`. | `None` | [PFC](../queues/pfc.mdx) |
+| `credit` | A `Credit` for every link into a switch. Not together with `pfc`. | `None` | [Credits](../queues/credits.mdx) |
+| `telemetry` | Switches stamp HPCC data packets with their queue and link state. | `False` | [HPCC](../transport/hpcc.mdx) |
+
+PAUSE frames and credits take the `reverse_delay` of `pfc` or `credit` to travel back. It defaults to zero and does not follow the delay of the link, so set it to the link delay.
+
+## Routes and endpoints
+
+A flow is a stream of packets with the same `flow_id`.
+
+1. Pass a host path to `net.route(flow_id, path)`. It routes the data, and the replies (such as ACKs) along the same path back. [The routing helpers](../../../../ns/topos/routing.py) compute paths.
+2. Send through `net.hosts[src].tx`: make it the `out` of a source.
+3. Set `net.hosts[dst].receivers[flow_id]` to the sink.
+4. Give TCP and RoCE endpoints `host=net.hosts[node]`.
+
+A packet without a route raises an error. `net.spray` spreads one flow over several paths: see [spraying](../routing/spraying.mdx). [Rail ECMP](../routing/rail-ecmp.mdx) gives data and replies paths of their own.
+
+## What is in a network
+
+| Attribute | What it holds |
+| --- | --- |
+| `net.hosts[node]` | The `Host`: the network card that all flows of the node share. Its transmit queue has no limit. |
+| `net.switches[node]` | The packet switch, with one output per neighbor. |
+| `net.ports[u, v]` | The sender from `u` to `v`: a host, a port or a scheduler. |
+| `net.wires[u, v]` | The `Wire` behind that sender. |
+| `net.port_numbers[u, v]` | The number of the output of switch `u` toward `v`. |
+
+The output `net.ports[u, v]` has an `out` that starts as `net.wires[u, v]`, also when the delay is zero. You can put a stage between them:
+
+```python
+stage.out = net.ports[u, v].out
+net.ports[u, v].out = stage
+```
+
+A sender may book an arrival on its wire in advance, so watch departures with a [tap](monitors.mdx#record-a-link-without-days) and do not replace `wire.put`. The [fat-tree example](../../../../examples/fattree.py) shows how to replace a transmitter. To [share a buffer](shared-buffers.mdx) with more stages, start from `net.switches[u].egress_ports[net.port_numbers[u, v]]`, which holds the counts and limits of that output.
+
+## Details
+
+- Output numbers start at 0. Host neighbors come first, then switch neighbors, each group in a fixed node order that follows from node names, layers and edges, not from the order in which you added them.
+- Every sender has a number of its own, `net.ports[u, v].origin.number`. When events fall into the same nanosecond, the lower number goes first, so it decides for example which of two packets gets the last place in a full queue. [The class](../../../../ns/topos/network.py) documents the numbering, which follows Days, a network simulator written in Rust.

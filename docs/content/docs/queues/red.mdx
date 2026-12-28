@@ -1,0 +1,82 @@
+---
+title: RED
+description: Drop packets before a buffer is full with a Random Early Detection port.
+---
+
+Random Early Detection (RED) drops some arrivals at random before the buffer is full, more often the longer the queue has been on average. Senders such as TCP then slow down early. [`REDPort`](../../../../ns/port/red_port.py) is a FIFO `Port` with this rule.
+
+Packets of 1000 bytes arrive twice as fast as the port can send them:
+
+```python title="red.py"
+import random
+
+import simpy
+
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+from ns.port.red_port import REDPort
+
+random.seed(1)
+env = simpy.Environment()
+
+# Thresholds in packets. weight_factor=2 makes the average follow quickly.
+port = REDPort(
+    env,
+    rate=8000,
+    max_threshold=15,
+    min_threshold=5,
+    max_probability=0.1,
+    weight_factor=2,
+    qlimit=30,
+)
+port.out = sink = PacketSink(env)
+source = DistPacketGenerator(env, "g", lambda: 0.5, lambda: 1000, finish=60)
+source.out = port
+
+env.run()
+
+print("Received:", port.packets_received, "Dropped:", port.packets_dropped)
+print("Delivered:", sink.packets_received[0])
+```
+
+```text title="Output"
+Received: 120 Dropped: 46
+Delivered: 74
+```
+
+## Parameters
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | Required |
+| `rate` | Link rate in bits/s. 0 means that sending takes no time. | Required |
+| `max_threshold` | Average occupancy at which every arrival is dropped, in packets, or bytes with `limit_bytes`. | Required |
+| `min_threshold` | Average occupancy up to which RED drops nothing, in the same unit. | Required |
+| `max_probability` | Drop probability, 0 to 1, approached just below `max_threshold`. | Required |
+| `weight_factor` | Sets the weight of each new sample to `2**(-weight_factor)`. | 9, which is 1/512 |
+| `qlimit` | Hard buffer limit in packets, or bytes. | `None`, unlimited |
+| `limit_bytes` | Count `qlimit`, thresholds and average in bytes. | `False` |
+| `waiting_limit` | Limit on packets not yet in service. | `None`, unlimited |
+| `element_id`, `zero_downstream_buffer`, `debug`, `origin` | As for a `Port`. | `None`, `False`, `False`, `None` |
+
+## The drop rule
+
+On every arrival, the port updates an exponentially weighted moving average of the packets or bytes in it, with `alpha = 2**(-weight_factor)`:
+
+```text
+average = (1 - alpha) * average + alpha * occupancy
+```
+
+A packet that leaves at the same instant still counts in the occupancy.
+
+| Average | What happens to the arrival |
+| --- | --- |
+| Up to `min_threshold` | Admitted, if the buffer has room. |
+| Between the thresholds | Dropped with probability `max_probability * (average - min_threshold) / (max_threshold - min_threshold)`. Each arrival draws independently. |
+| At or above `max_threshold` | Dropped. |
+
+A drop because the buffer is full still updates the average, but consumes no random draw.
+
+This is a simplified RED. It has no count correction (which spaces drops evenly), no ECN marking, and the average does not decay continuously while the port is idle. To mark packets instead of dropping them, see [ECN](ecn.mdx).
+
+The [RED tests](../../../../tests/port/test_red_port.py) use chosen draws to check the thresholds and capacity limits. [`examples/red_wfq.py`](../../../../examples/red_wfq.py) puts RED buffers in front of a scheduler.

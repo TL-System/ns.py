@@ -1,0 +1,117 @@
+---
+title: Emulation mode
+description: Put a simulated network between a real client and a real server, over TCP or UDP on your own machine.
+---
+
+In emulation mode, ns.py is a proxy between a real client, such as a web browser, and a real server, such as a web server, similar to the emulation mode of the ns-3 simulator. The bytes that the client sends are carried as packets through a simulated network, so they see its delays and link rates. Use it to try a real program over a slow or long path.
+
+```mermaid
+flowchart LR
+  client[Client] <-->|real socket| proxy[ProxyPacketGenerator]
+  proxy <--> network[Simulated network]
+  network <--> sink[ProxySink]
+  sink <-->|real socket| server[Server]
+```
+
+[`ProxyPacketGenerator`](../../../ns/packet/proxy_generator.py) listens on localhost and turns what it receives into packets. [`ProxySink`](../../../ns/packet/proxy_sink.py) connects to the destination server and hands it the bytes. Replies take the way back. You connect their `out` attributes through ordinary wires, ports and schedulers.
+
+## Try it with the echo programs
+
+The [proxy example](../../../examples/real_traffic/proxy.py) relays through two wires of 0.1 s, one for each direction, so a round trip takes at least 0.2 s more than a direct connection. Its four arguments are all required: listen port, server host, server port, `tcp` or `udp`. Run each command in its own terminal, in this order: server, proxy, client.
+
+```sh
+# TCP
+uv run python examples/real_traffic/tcp_echo_server.py 10000
+uv run python examples/real_traffic/proxy.py 5000 localhost 10000 tcp
+uv run python examples/real_traffic/tcp_echo_client.py localhost 5000
+```
+
+The server listens on port 10000 on localhost, the proxy listens on port 5000 and redirects all traffic to `localhost:10000`, and the client sends one message to port 5000.
+
+```sh
+# UDP
+uv run python examples/real_traffic/udp_echo_server.py 10000
+uv run python examples/real_traffic/proxy.py 5000 localhost 10000 udp
+uv run python examples/real_traffic/udp_echo_client.py localhost 5000
+```
+
+The UDP client sends one datagram. UDP does not repair losses, so if the datagram or the reply is lost, the client waits for ever.
+
+## Try it with an HTTPS server
+
+First make a self-signed certificate, then start the HTTPS server, the proxy and a `curl` client. The server serves the files of the current directory. The proxy only relays bytes, so the encryption passes through it.
+
+```sh
+openssl req -new -x509 -keyout server_cert.pem -out server_cert.pem -days 365 -nodes
+uv run python examples/real_traffic/https_server.py 4443 server_cert.pem
+uv run python examples/real_traffic/proxy.py 5000 localhost 4443 tcp
+curl -v https://localhost:5000 --insecure
+```
+
+## Write your own
+
+Use a **plain `simpy.Environment`**, as the example does. The polling process already waits on real sockets, so a `RealtimeEnvironment` would add a second pacing mechanism. Call `close()` on both proxies in a `finally` block: stopping the environment alone does not close sockets. These components are small emulation adapters, not models of the TCP protocol and not a production proxy server.
+
+```python
+env = simpy.Environment()
+client = ProxyPacketGenerator(env, "client side", listen_port=5000, protocol="tcp")
+server = ProxySink(env, "server side", destination=("localhost", 10000), protocol="tcp")
+
+# Requests go one way, replies the other.
+client.out, server.out = Wire(env, lambda: 0.1), Wire(env, lambda: 0.1)
+client.out.out, server.out.out = server, client
+
+try:
+    env.run(until=1000)  # about as many seconds of real time
+finally:
+    client.close()
+    server.close()
+```
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `env` | A plain `simpy.Environment`. | required |
+| `element_id` | ID of the proxy, written as `src` of its packets. | required |
+| `listen_port` | `ProxyPacketGenerator` only: the port on localhost. | 3000 |
+| `destination` | `ProxySink` only: `(host, port)` of the real server. | required |
+| `packet_size` | Most bytes of one TCP receive, and so of one packet. | 40960 |
+| `protocol` | `"tcp"` or `"udp"`. | `"tcp"` |
+| `debug` | Print each packet. | `False` |
+
+<Callout title="Give TCP traffic a path without loss or queue limits">
+Lost or reordered TCP chunks are not repaired, so bytes would be missing from the stream. A proxy also reads as fast as the application writes, so a long queue forms in front of a slow link. With `tcp`, give the simulated path no loss and no limit on its queues. To study loss recovery, use the [modeled TCP sender and receiver](transport/tcp.mdx), or `udp`, where applications expect loss.
+</Callout>
+
+## Payloads and flows
+
+- A TCP receive yields a chunk of at most `packet_size` bytes. TCP is a byte stream: writes of the application can be split or joined, so simulated packet boundaries do not keep application messages.
+- UDP receives a whole IPv4 datagram, with room for up to 65,535 bytes, whatever `packet_size` is, so a smaller TCP limit cannot cut UDP traffic.
+- `Packet.size` is always the length of the payload in bytes, so the link's `8 * size / rate` serialization counts real bytes (`rate` in bits/s). Protocol headers are not included.
+- The listening proxy gives increasing integer flow IDs to TCP connections and to UDP client `(address, port)` pairs. An ID does not depend on the client's port alone.
+- Return packets must keep `flow_id`. The sink has a separate connected socket for every flow, also with UDP, so replies from the server reach the right client.
+- UDP address associations and sockets stay until you shut down: UDP has no end-of-stream signal, and the adapter does not expire idle flows.
+- `payload=None` marks the end of a TCP stream. It closes the whole flow and is not counted in the sink's statistics. An empty UDP payload `b""` is a valid datagram, is forwarded and counts as a data packet of zero bytes.
+- TCP half-close is not supported: when the client ends its stream, the return path closes too, even if the server still has responses on the way. When the server ends its stream, it is forwarded as a close marker.
+- Closed TCP IDs are kept until the proxy shuts down, so that packets still on the simulated path cannot reopen a flow after an end of stream, a close marker or a socket error. UDP IDs are not retired.
+
+## Timing and shutdown
+
+Packets that a proxy creates carry `packet.realtime`, an **absolute `time.monotonic()` time** in seconds. Ordinary packet timestamps stay in simulation seconds. At `put()`, the proxy computes a real-time deadline, `packet.realtime + max(0, env.now - packet.time)`, so nothing is delivered before its simulated path delay has passed on the real clock. A plain `Packet` has `realtime=0` and is due at once. If you set `realtime` yourself, use the same absolute monotonic clock, not a time relative to when a proxy was created. So the two proxies may start at different times.
+
+A SimPy process polls the sockets and drains a heap of deadlines. Equal deadlines keep their order of insertion, and deadlines within a flow never move backwards, so accepted data stays ahead of a later close marker.
+
+In each round a proxy waits at most 1 ms for a socket (`poll_interval`), then reads everything that has arrived, for at most another 1 ms. Simulation time stands still meanwhile. Then it catches up with the real time passed since `env.run()` began, and it never runs ahead. So a simulated link has the rate you gave it, also for real applications: 4 MB over an 8 Mbit/s link take 4 seconds. This is approximate emulation, not nanosecond real-time scheduling. Expect a few milliseconds of extra delay, and more if the simulation cannot keep up with heavy traffic. Call all proxy methods on the simulation thread.
+
+`close()` can be called more than once. It closes the sockets the proxy owns at once, clears UDP associations and retired TCP IDs, and cancels all queued sends. Later `put()` calls do nothing. The polling process ends at its next scheduled wakeup. There are no background threads or timer callbacks. Socket resources grow with the number of active flows, and the adapter adds no admission limits.
+
+## Slow readers and errors
+
+An application may read slowly, or stop for a while, like a browser with a paused video. TCP bytes that it has not taken wait in memory, in order, and the other flows go on. If the other end closes meanwhile, the flow closes after its last byte. There is no limit on these bytes, and nothing tells the sender to slow down.
+
+A TCP send or receive error closes that flow, cancels its queued work and sends a close marker. If the server cannot be reached, the proxy issues a Python warning and closes that client's connection. Other flows and later clients are not affected. Connecting has a timeout of one second after the address is resolved, and resolving a host name is not bounded by it. For bounded local runs, use a numeric loopback address and a server that you configured.
+
+## Statistics
+
+`ProxySink` is also a [`PacketSink`](../../../ns/packet/sink.py) for simulated arrivals. By default it keeps only the packet and byte counters, keyed by `packet.src`. Pass `rec_waits` or `rec_arrivals` to record more. Arrivals are gaps between packets unless `absolute_arrivals=True`. `rec_flow_ids=True` uses the flow ID as the key. These statistics describe arrival at the simulated sink, including payloads whose real delivery fails or is discarded after the TCP flow has closed. They do not prove that the remote application consumed them.
+
+Days, the simulator that ns.py [compares with](days/index.mdx), has no real sockets, so the proxies are checked with bounded local sockets and independent invariants, not against Days.

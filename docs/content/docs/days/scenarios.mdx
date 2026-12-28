@@ -1,0 +1,159 @@
+---
+title: Scenarios and their options
+description: The TOML settings that the comparison script reads for each transport, switch and routing method, and how ns.py matches Days on them.
+---
+
+A scenario is the TOML file that Days reads. The script [`compare_days.py`](../../../../scripts/compare_days.py) reads the same file and builds the same network in ns.py, as [The same results as Days](index.mdx) explains:
+
+```sh
+uv run --locked python scripts/compare_days.py scenario.toml --days /path/to/days
+```
+
+The recorded scenarios in [`tests/reference/days/`](../../../../tests/reference/days/) are JSON files with the same field names, one for each section below. The script supports explicit flows on a custom graph (`edges` and `hosts`) with shortest path routing, TailDrop queues and constant packet sizes and intervals. Times in names ending in `_ns` are in nanoseconds, `_bps` rates in bits/s and sizes in bytes.
+
+Days numbers flows in sorted order, and ns.py must number them the same way. Each section below names the transport's tie breaks.
+
+## TCP flows
+
+For a `TCP` flow with a byte limit, the constant packet size is the MSS (largest payload of a segment). The script gives Days' starting windows: two segments for Reno and one for CUBIC. ACKs (acknowledgments) drive later sends. Days ignores `arr_dist` on TCP flows and uses an interval of zero when it numbers flows. If two TCP flows otherwise have the same key, Reno comes before CUBIC, and CUBIC before DCTCP.
+
+Each host queues data, retries and 40-byte ACKs together. An ACK keeps the data flow number, takes a new transmission ID and follows the reverse route. The [TCP scenarios](../../../../tests/exact/random_tcp.py) send traffic of both controllers toward a common host while that host sends data back. Every case forces simultaneous arrivals to compete for a limited queue. Longer runs exercise timeouts and repeated backoff.
+
+The `dctcp` reference uses an ECN (congestion marking) step at the switch. The receiver echoes marks on the reverse path so that the sender can adjust its window. The switch may mark Reno and CUBIC data too, but the receiver echoes marks only for DCTCP.
+
+## RoCE flows
+
+RoCE is a transport that runs on the network card. The settings are in `[flow.traffic.roce]`.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `congestion_control` | `"dcqcn"`, `"none"` (fixed rate), `"hpcc"` or `"swift"`. | `"dcqcn"` |
+| `retransmit_timeout_ns` | Retransmission timeout, 0 for no timer. Required. | none |
+| `recovery` | `"go_back_n"` or `"selective"`. | `"go_back_n"` |
+| `ack_every_packets` | Frames per ACK. | 1 |
+| `nack_interval_ns` | Least time between NACKs (reports of a gap) for the same byte. | 500,000 |
+| `duplicate_ack` | Answer a duplicate with an ACK. | `true` |
+| `ack_size_bytes` | Size of an ACK. | 64 |
+| `window_bytes`, `variable_window` | Window in bytes (0 is no limit), and whether DCQCN scales it. | 0, `false` |
+| `feedback_priority` | PFC priority of the replies, 0 to 7. | the flow's `priority` |
+
+### Go-back-N
+
+Go-back-N sends again everything from the first lost byte on. For fixed-rate `RoCE`, use `congestion_control = "none"` and give `retransmit_timeout_ns`. The host link sets the pacing rate and the constant packet size sets the MTU (largest payload of a frame). Days ignores `arr_dist` and sorts these flows with interval zero. TCP comes before RoCE on a tie. Feedback priority, timeout, ACK cadence, NACK interval, duplicate ACK policy, ACK size and window break ties between pairs of RoCE flows. For [DCQCN](../transport/dcqcn.mdx), set `max_rate_gbps` in `[flow.traffic.dcqcn]`. RoCE flows with DCQCN sort by the time of a full MTU at that rate, plain `DCQCN` flows by their pacing interval.
+
+Each pair reserves one ID for its pacing timer. The token has no packet row. A frame gets a new ID and its full route when the card chooses the sender, even if serialization ends after the cutoff. To record that instant in your own Python simulation, set `sender.on_frame = rec.source(route=path).put`, where `rec` is a `Recorder`. Use `sink.out = rec.source(destination.tx, route=reverse)` for replies. An ACK or NACK can echo congestion while its own `ecn_marked` stays zero.
+
+The [reference](../../../../tests/reference/days/roce_go_back_n.json) loses the third of four frames. The receiver discards the fourth and NACKs byte 2000. The sender sends both frames again and receives the final ACK at 15,712 ns. The [random incasts](../../../../tests/exact/random_roce.py) combine five disciplines with ECN on and off, lossy queues, PFC and credits. All traffic sets send data in both directions. The mixed cases also put TCP and a constant source on the same cards as RoCE. Add `--discipline WFQ`, for example, to hold the scheduler fixed. The rules of the transport are on [RoCE](../transport/roce.mdx).
+
+### Selective recovery
+
+Selective recovery sends again only the missing frames. Set `recovery = "selective"` and give positive integers for `retransmit_timeout_ns`, `reorder_packets` and `retry_limit`. Keep `ack_every_packets = 1`, `duplicate_ack = true` and `ack_size_bytes` at least 32. On a tie after the Go-back-N settings above, Go-back-N flows sort first, then selective flows by reorder window and retry limit. The `selective-mixed` and `selective-dcqcn-mixed` runs add Go-back-N, TCP and constant traffic in both directions.
+
+The [selective reference](../../../../tests/reference/days/roce_selective.json) loses the same third frame. The ACK at 8,856 ns reports the fourth frame without advancing the first missing byte. The timer from the previous ACK at 6,856 ns expires at 36,856 ns. The sender repeats only the frame at byte 2000. The final ACK arrives at 41,712 ns. See [selective recovery](../transport/selective-recovery.mdx).
+
+### HPCC
+
+Set `congestion_control = "hpcc"` and give `base_rtt_ns` in `[flow.traffic.hpcc]`. Use Go-back-N without a separate window: Days excludes selective recovery from a scenario with HPCC. The script turns on switch telemetry (switches stamp queue data into packets) for these runs.
+
+| Optional setting | Default |
+| --- | --- |
+| `target_ppm` | 950,000 |
+| `ai_bytes` | the MTU |
+| `max_stage` | 5 |
+| `min_rate_bps` | 100,000,000, or `max_rate_bps` if lower |
+| `max_rate_bps` | the host link |
+| `int_bytes_per_hop` | 0 |
+
+Like fixed-rate RoCE, HPCC sorts with interval zero. Fixed-rate flows come first on a tie. Omitted rate bounds sort as zero before the host link supplies the default maximum rate.
+
+The [reference](../../../../tests/reference/days/hpcc.json) sends 8,000 payload bytes across two switches. Eight INT (in-band telemetry) bytes per switch make each frame 1,016 bytes and each ACK 80 bytes. The final ACK arrives at 19,208 ns. The [transport test](../../../../tests/packet/test_roce_hpcc.py) checks the stamps, window and rate at every ACK. The `hpcc-mixed` runs add fixed-rate RoCE, both forms of DCQCN, TCP and constant sources in both directions. See [HPCC](../transport/hpcc.mdx).
+
+### Swift
+
+Set `congestion_control = "swift"` and `retransmit_timeout_ns`. Use Go-back-N and omit `window_bytes`. Give a `[flow.traffic.swift]` table, which can be empty for the defaults.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `base_target_ns`, `hop_ns`, `flow_scale_ns` | Delay target, per-hop addition and small-window addition, whole nanoseconds. The target counts forward links. | 25,000, 1,000, 0 |
+| `min_cwnd_packets`, `max_cwnd_packets`, `initial_cwnd_packets` | Window limits in packets. | 0.001, 1,000, 1 |
+| `rx_packets`, `rx_bytes`, `rx_service_gbps` | Receiver buffer and drain rate. | 64, `rx_packets` times the MTU, 100 |
+| `ai`, `beta`, `max_cut`, `ema_alpha` | Gains. | 1, 0.8, 0.5, 0.25 |
+| `rx_target` | Target level of the receiver buffer, on the scale 0 to 31. | 16 |
+
+Days accepts an `rx_bytes` below one full frame, which no frame could ever enter. ns.py refuses it.
+
+Swift sorts with interval zero, after fixed-rate RoCE on a tie. The targets and windows come first, then receiver settings, gains, receive target and feedback priority. Fractional windows and gains round to Q16.16 (units of 1/65,536), ties to even. Each flow reserves a pacing ID at the sender and a drain ID at the receiver. Neither appears as a packet.
+
+The [reference](../../../../tests/reference/days/swift.json) sends five 1,000-byte frames. The last ACK arrives at 40,848 ns. The [transport test](../../../../tests/packet/test_roce_swift.py) checks both windows, the gap and both smoothed delays after each reply. `swift-mixed` adds TCP, constant traffic, fixed-rate RoCE and both forms of DCQCN in both directions. The Days scalar engine rejects scenarios that combine HPCC and Swift. The two can share a card in Python. See [Swift](../transport/swift.mdx).
+
+## Rail ECMP
+
+The [network tests](../../../../tests/topos/test_days_network.py) run the two ECMP (equal-cost multipath) references through `Network` and compare the same three CSVs. In [`ecmp_rail`](../../../../tests/reference/days/ecmp_rail.json) the first TCP message crosses spine 9 and the second crosses spine 8. ACKs for both cross spine 8. Days numbers the switches from zero. The [Python example](../routing/rail-ecmp.mdx) adds six to each switch ID to leave room for four GPUs and two reserved NVSwitch IDs.
+
+```sh
+uv run --locked pytest -q tests/topos/test_days_network.py -k ecmp
+uv run --locked python tests/exact/random_rail.py --days "$DAYS" --seed 20261227 --cases 200
+```
+
+The second command needs a Days binary. The [rail check](../../../../tests/exact/random_rail.py) generates SpectrumX fabrics (NVIDIA's Ethernet platform for GPU clusters) and uses `SimAiEcmp`. It sorts the explicit flows before it assigns one source port per message, starting at 10000 independently for each ordered pair of GPUs. NIC (network card) and uplink rates differ. Days uses a single `link_delay_ns` for both tiers, varied between runs. The mixes cover TCP, RoCE, ECN, short queues, PFC and credits. A mismatch prints the seed, the scenario and the first row that differs. The count excludes inputs that Days refused.
+
+## Collectives, NVLink and fat-tree ECMP
+
+The [collective check](../../../../tests/exact/random_collective.py) cycles through eleven collective algorithms and a case with plain flows on a fat tree. Some fat trees also carry flows and collectives together. It uses shortest paths on a tree of switches, `FatTreeEcmp` on fat trees and `SimAiEcmp` on rail fabrics. Transfers within a server use [NVLink](../collectives/nvlink.mdx), with both the port and load models for all-to-all traffic.
+
+For each seed it compares all three packet CSVs byte for byte. It also checks the endpoints, byte range, channel and start, send and receive times of every message in `collective.csv`. A compute step after each exchange reveals when each rank finishes, even for a local ring that Days folds into one timer per rank. Two exchanges can start together, or the second can wait for that compute step at each rank.
+
+```sh
+uv run --locked python tests/exact/random_collective.py --days "$DAYS" --seed 20261227 --cases 400
+uv run --locked python tests/exact/random_collective.py --days "$DAYS" --algorithm nvls \
+  --seed 10 --cases 1
+```
+
+Use `--help` for the algorithm names. To repeat a mismatch, use its algorithm and seed with `--cases 1`. The final counts separate refusals from matches. A tie means that two or more packets reached the same switch output in the same nanosecond.
+
+## Per-packet spraying
+
+The [network tests](../../../../tests/topos/test_days_network.py) check all three CSVs for [`spray_random`](../../../../tests/reference/days/spray_random.json) and [`spray_permute`](../../../../tests/reference/days/spray_permute.json). Each sends eight packets from host 0 to host 6 on a four-port fat tree. These are nodes 20 and 32 in the [Python example](../routing/spraying.mdx). To repeat these references, use `seed=7` and `flow_key=7044965913799401231`.
+
+Days makes its choice when a host queues a data packet or builds a RoCE frame. Pauses, credits and other flows can delay a packet without changing the order of a flow's sends. So `random`, `permute` and `ecmp` count at the first switch. The test also counts at the host and checks the path index on arrival, even on a drop. Replies use the first path, from receiver to sender.
+
+In `ecmp` mode the permutation visits `entropy_count` values (1 to 65536). An entropy value is a number in the packet that switches hash to pick an output. For each value, ns.py computes the path once. At each fork Days hashes the seed, flow key, value, switch number and hop number. Switch and hop numbers start at zero. Use the order of `net.switches` for the switch numbers. For example, node 6 in the four-port tree is switch 0.
+
+`feedback` must choose at the host, because a mark can return while a packet waits to leave. DCTCP ACKs and selective RoCE replies that echo congestion, and every DCQCN CNP (congestion notification packet), start or renew the hold of the echoed value before the sender reacts. Reno and CUBIC never echo marks. A hold expires at its deadline. Each skip consumes one position, even if the search wraps within the current permutation. The next send starts at the resulting position in the appropriate round.
+
+```sh
+uv run --locked pytest -q tests/topos/test_days_network.py -k spray
+uv run --locked python tests/exact/random_spray.py --days "$DAYS" \
+    --mode ecmp --seed 891030000 --cases 500
+uv run --locked python tests/exact/random_spray.py --days "$DAYS" \
+    --mode feedback --seed 891033000 --cases 500
+```
+
+The [seeded check](../../../../tests/exact/random_spray.py) reads the flow keys, in sorted flow order, from Days' `state.txt`. It runs the network from the scenario and those keys before it compares any CSVs. Without `--mode` it cycles through the modes. `ecmp` runs draw 1 to 64 values, sometimes fewer than the number of paths. `feedback` runs draw 1 to 8 and longer flows, so that a flow returns to a value while it is held. They enable ECN, draw holds of 1 to 200 µs and saturation thresholds of 1 to 100 percent, and count holds and skips. The check runs on fat trees and rail fabrics with all five queue disciplines. Traffic includes constant sources, Reno, CUBIC, DCTCP with ECN, selective RoCE with and without DCQCN, and plain DCQCN. Short queues cause drops and retries. Other runs enable PFC or link credits. To repeat a mismatch, use the reported seed, mode and `--cases 1`. Inputs that Days refused are counted separately.
+
+## Switch settings
+
+Each directed switch link has its own queue. The `[switch]` table supplies the discipline and `capacity`, the number of waiting packets across all classes. Zero means unlimited. Arrivals at one instant see the queue before the next service choice. Flows are numbered in sorted order starting at zero, and in a class table of length `n`, flow `f` uses class `f % n`.
+
+| Reference | Discipline | Class table |
+| --- | --- | --- |
+| `fifo` | FIFO | One queue |
+| `sp` | Static priority | `priorities`, larger first. Missing or empty means `[1]`. |
+| `drr` | Deficit round robin | `weights` set relative byte grants. |
+| `wrr` | Weighted round robin | `weights` count packets per visit. |
+| `wfq` | Weighted fair queueing | `weights` divide fluid service among the classes with a backlog. |
+
+[Schedulers](../queues/schedulers.mdx) explains credit, virtual finish tags and tie breaking. The [port replay](../../../../tests/scheduler/test_days_scalar.py) can isolate one scheduling decision with the recorded arrivals at one port. The full-network check generates those arrivals from the source traffic.
+
+## Marking and flow control
+
+The script uses the same queue options as a simulation written in Python: see [ECN](../queues/ecn.mdx), [PFC](../queues/pfc.mdx) and [credits](../queues/credits.mdx).
+
+| Reference | Settings and behavior |
+| --- | --- |
+| `ecn_step` | Equal ECN thresholds mark data at the threshold and above. |
+| `ecn_ramp` | A seeded draw uses the port and transmission ID. The CSV records the resulting CE (congestion experienced) bit. |
+| `pfc` | `link.mode = "Pfc"` monitors each input and priority. `host_links = true` extends pauses to hosts. |
+| `link_credits` | `link.mode = "Credit"` reserves whole units on each link into a switch. Starting service frees units for return. |
+
+Use `switch.ecn` for one ramp, or `switch.ecn_by_rate` for a ramp per egress rate. Both use `switch.ecn_capacity_bytes` in place of the packet limit. A flow's PFC priority is independent of its scheduling class. A zero XOFF (the pause threshold) or zero pause quanta disables the priority. Reverse control messages use the rate and propagation delay of the corresponding link. Each costs one event and has no packet rows. Their effects appear in the data departures, arrivals and order of delivery.

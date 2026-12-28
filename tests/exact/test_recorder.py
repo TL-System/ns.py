@@ -212,8 +212,9 @@ def test_shared_id_explains_how_to_number_several_flows() -> None:
         tap.put(Packet(1, 64, 0, flow_id=1))
 
 
-def test_recording_example_in_exact_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    doc = Path(__file__).resolve().parents[2] / "docs/exact.md"
+def test_recording_example_in_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = Path(__file__).resolve().parents[2]
+    doc = root / "docs/content/docs/building/monitors.mdx"
     code = doc.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
     monkeypatch.chdir(tmp_path)
     exec(code, {})

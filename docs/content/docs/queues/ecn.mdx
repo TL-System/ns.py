@@ -1,0 +1,82 @@
+---
+title: ECN marking
+description: Mark packets that find a long queue, so that senders slow down before anything is dropped.
+---
+
+With Explicit Congestion Notification (ECN), a queue sets a mark, "congestion experienced" (`ce`), on packets while it still has room. The receiver reports the marks back and the sender slows down. In ns.py an [`ECNRamp`](../../../../ns/scheduler/ecn.py) says when to mark, and you give it to a scheduler, a switch or a `Network` as `ecn=`.
+
+Ten packets of 1000 bytes arrive at once. The queue marks none below 2000 bytes, all from 6000 bytes, and some at random between:
+
+```python title="marking.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+
+
+class Marks:
+    """Note whether each packet was marked."""
+
+    marks = ""
+
+    def put(self, packet):
+        self.marks += "x" if packet.ce else "."
+
+
+env = simpy.Environment()
+ramp = ECNRamp(kmin=2000, kmax=6000, pmax=0.5, capacity=8000, seed=1)
+queue = FIFOServer(env, 8e9, ecn=ramp)
+queue.out = sink = Marks()
+
+for packet_id in range(10):
+    queue.put(Packet(env.now, 1000, packet_id))
+env.run()
+
+print("Marks:", sink.marks)
+print("Dropped:", queue.packets_dropped)
+```
+
+```text title="Output"
+Marks: ...xxxxx
+Dropped: 2
+```
+
+## Parameters
+
+`ECNRamp(kmin, kmax, pmax, capacity, seed=0)`, with `1 <= kmin <= kmax <= capacity`.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `kmin` | Depth in bytes below which nothing is marked. | Required |
+| `kmax` | Depth in bytes from which everything is marked. | Required |
+| `pmax` | Probability approached just below `kmax`, above 0 and at most 1. | Required |
+| `capacity` | Most bytes waiting in the queue. It replaces `waiting_limit`. | Required |
+| `seed` | Chooses the sequence of random draws. | 0 |
+
+## Marking rule
+
+The depth `d` is the waiting bytes of all classes, including the arriving packet and excluding the packet in service.
+
+| Depth | Marking probability |
+| --- | --- |
+| Below `kmin` | 0 |
+| From `kmin` to below `kmax` | `pmax * (d - kmin) / (kmax - kmin)` |
+| At or above `kmax` | 1 |
+| Above `capacity` | The packet is dropped. An exact fit is allowed. |
+
+For a step, a threshold with no ramp, use equal thresholds and `pmax=1`.
+
+## Which packets get marked
+
+As in Days, a network simulator written in Rust by the same author, every data packet can get `ce`, including data from senders that ignore ECN. This differs from RFC 3168 §5. ACKs, NACKs and CNPs (the replies that report arrivals, losses and congestion) take space and never get a mark. An earlier mark survives every later hop.
+
+For a port with an explicit `Origin` (as in a `Network`), the seed, the origin's number and the transmission ID `packet.uid` determine each draw, as in Days. Other ports, and packets without a `uid`, take successive draws from the ramp. So give each run a new `ECNRamp` to repeat its marks.
+
+## Switches and flow control
+
+Each scheduler accepts `ecn`, and either [`pfc`](pfc.mdx) or [`credit`](credits.mdx). With any of these, or with `telemetry=True` for [HPCC](../transport/hpcc.mdx), a `SimplePacketSwitch` uses a `FIFOServer` per output, with the same counters as a `FairPacketSwitch`. Otherwise each output is a `Port`, which needs one event per packet. A queue that rejects a packet gives it no buffer slot.
+
+If stages [share one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), give `ecn` to the slowest one.
+
+The [ECN example](../../../../examples/ecn.py) compares a step and a ramp, and [DCTCP](../transport/tcp.mdx) and [DCQCN](../transport/dcqcn.mdx) react to the marks.

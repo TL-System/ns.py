@@ -1,0 +1,142 @@
+---
+title: TCP in detail
+description: When a TCP sender transmits, what the receiver acknowledges, how losses are repaired, and how the timeout is computed.
+---
+
+These are the exact rules of [TCP](tcp.mdx) in ns.py. Read them when a time or a count in a run surprises you, or when you compare ns.py with another simulator.
+
+A `TCPPacketGenerator` sends a byte stream through `put()` and `out` connections. Each `TCPSink` represents one connection whose first data byte has sequence number zero. A sequence number is the position of a byte in the stream.
+
+Here the only segment is delivered, but its ACK is lost. The sender waits for its retransmission timeout (RTO) of 1 second and sends the segment again:
+
+```python title="lost_ack.py"
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+
+
+class LoseFirst:
+    """Drop the first packet and pass on all later ones."""
+
+    def __init__(self, out):
+        self.out, self.lost = out, False
+
+    def put(self, packet):
+        if self.lost:
+            self.out.put(packet)
+        self.lost = True
+
+
+env = simpy.Environment()
+sender = TCPPacketGenerator(env, Flow(0, "a", "b", size=123), TCPReno())
+sink = TCPSink(env)
+
+# Data reaches the sink at once. The first ACK is lost on the way back.
+sender.out, sink.out = sink, LoseFirst(sender)
+
+env.run()
+print(f"Finished at {env.now} s, RTO {sender.rto} s")
+print(f"Arrived: {sum(sink.bytes_received.values())} bytes, delivered: {sink.bytes_delivered}")
+```
+
+```text title="Output"
+Finished at 1.0 s, RTO 1.0 s
+Arrived: 246 bytes, delivered: 123
+```
+
+The sink saw 246 bytes arrive and delivered 123.
+
+## What the models leave out
+
+This transport model omits connection handshakes, TCP timestamps, SACK (selective acknowledgment), receive-window limits and delayed ACKs.
+
+## Units and segments
+
+Sequence numbers, data sizes, congestion windows and in-flight counts are bytes. TCP segments contain whole bytes and follow the controller's positive integer `mss` (512 if the controller has none).
+
+- A finite flow's final segment contains exactly the remaining bytes.
+- An application write is sent at once if the window allows it, even when it is shorter than a segment.
+- If a segment does not fit into the remaining window, CUBIC waits until it does, while Reno and DCTCP send the part that fits.
+
+Generic packet and link sizes can still be floats. The rules of TCP's byte stream are stricter.
+
+## When the sender transmits
+
+`Flow.start_time` and `finish_time` are absolute simulation seconds. An omitted finish time is unbounded.
+
+The sender sends directly on a start, an application write or an ACK, whenever its application bytes and window permit. A future application write has one wakeup, and a due write needs none.
+
+`finish_time` is exclusive for **new** data: an application write or an ACK at that time cannot send new bytes. Bytes already sent are still retransmitted and drained after it, since retransmissions are recovery actions. The finite application volume caps the bytes written and sent. Reaching the finish time may leave the end of the application's data unsent.
+
+The plain SimPy event `sender.action` signals the last new send or the finish time. It does not wait for the last ACK.
+
+## What the receiver acknowledges
+
+`TCPSink.recv_buffer` stores sorted, merged half-open byte intervals `[start, end)`. Adjacent ranges merge, overlapping bytes are not counted twice, and a gap prevents the cumulative ACK frontier `next_seq_expected` (`RCV.NXT`, the first missing byte) from advancing. The merged `[0, RCV.NXT)` range stays in the buffer to absorb late duplicates. It records which ranges arrived, and stores no application data.
+
+| Value | Counts |
+| --- | --- |
+| `bytes_delivered` | Unique contiguous application bytes. A read-only view of `RCV.NXT`. Data beyond a gap waits for the gap to close. |
+| `packets_received`, `bytes_received`, `arrivals`, `waits` | Every physical arrival, including repeated data after the loss of an ACK. |
+
+So a 123-byte segment received twice counts 246 physical bytes and delivers 123 application bytes. Delivery counting does not depend on whether arrivals and waits are recorded.
+
+Every data arrival produces an immediate 40-byte cumulative ACK (one that covers every byte before its number), including duplicates and data out of order.
+
+- With a host at each endpoint, ACKs keep the data flow ID and share the host's transmit queue with data. Without a host they use the data flow ID plus 10000.
+- `Packet.packet_id` remains the byte offset, and the host assigns a distinct `uid` to every attempt and every ACK.
+- A sender accepts its own ACKs within the range of bytes it has sent. Stale, unrelated, non-integer and future ACKs release nothing.
+- The receiver echoes each attempt's `sent_time`. It does not estimate RTT or RTO.
+
+## What the sender keeps
+
+Each sender keeps the state of every outstanding segment, keyed by the sequence number of its first byte. An attempt is one transmission of a segment.
+
+- Every new send or retransmission emits a fresh `Packet`. Attempts already queued stay unchanged when an ACK retires or trims the sender's state.
+- A partial ACK leaves only the unacknowledged end of a segment to be recovered.
+- Bytes in flight are the unique sent bytes beyond `SND.UNA` (the oldest unacknowledged byte), so a retransmission does not count twice.
+- `Packet.time` is the time of the **first** transmission on every attempt of the same range, so the waits of a sink include the recovery delay. The sender records the time of the latest attempt separately. An ACK may echo `Packet.time` for compatibility, but the sender never uses that echo as an RTT measurement.
+- A send records its byte state and arms the timer before it forwards the data, so a `TCPSink.put()` connected directly can safely acknowledge the new send within the same call.
+
+## Loss recovery
+
+Each connection has one retransmission timer, for its oldest outstanding range.
+
+| Event | What happens |
+| --- | --- |
+| A later new segment is sent | The deadline does not move. |
+| An ACK advances | The timer restarts from the current time, for the oldest range that remains. A completed flow stops it. |
+| The timer expires | Only the oldest range is retransmitted, and the RTO doubles. |
+| Third duplicate ACK | Fast recovery starts: the first hole is retransmitted and the timer restarts. Nothing happens while an earlier loss is still being repaired. |
+| Partial ACK or extra duplicate ACK in fast recovery | One fresh segment may be released. |
+| Partial ACK in fast recovery | The next hole is retransmitted. The recovery frontier stays. |
+| ACK that covers the bytes outstanding at entry | Fast recovery ends. |
+| Advancing ACK below the recovery point after a timeout | The next hole is retransmitted too. |
+
+The send loop finishes the current `put()` before it retransmits, and checks that the requested range is still missing.
+
+## RTT and RTO
+
+The RTT (round-trip time) sample is the current time minus the echoed `sent_time` of the attempt, at least 1 ns. With zero delay between sender and receiver, a sample is that 1 ns.
+
+`TCPSink` always sets the echo. For an ACK without it, such as one built by hand, Karn's rule applies: only an ACK for exactly one complete outstanding segment that was never retransmitted or partially acknowledged gives a sample. An ACK that spans several segments is ambiguous. An ambiguous ACK keeps the current backed-off RTO.
+
+The estimator follows RFC 6298:
+
+- The first sample sets SRTT (the smoothed RTT) to the RTT and RTTVAR (its variation) to RTT/2.
+- Later samples update RTTVAR, using the previous SRTT, and then SRTT.
+- RTO is `SRTT + max(G, 4 * RTTVAR)`, clamped to 1 to 60 seconds, with `G = 0.001` seconds.
+- RTO starts at 1 second. Doubling also stops at 60 seconds.
+
+`G` limits the uncertainty term of the estimator, not the clock of SimPy. Each average is floored to whole nanoseconds, for Reno, CUBIC and DCTCP alike. The sampling of attempts and the integer averages follow Days (a network simulator written in Rust), at revision `fa99eb32`.
+
+## Events at the same time
+
+An ACK that arrives at the retransmission deadline cancels the timeout, whichever of the two events was scheduled first.
+
+`env.run(until=t)` with a number stops before ordinary events at `t`. To check a run, observe past the boundary and drain past backed-off deadlines, or a run that was cut off looks like lost transport work.
+
+The source is in [`tcp_generator.py`](../../../../ns/packet/tcp_generator.py) and [`tcp_sink.py`](../../../../ns/packet/tcp_sink.py), and [`examples/tcp.py`](../../../../examples/tcp.py) prints a run with losses.

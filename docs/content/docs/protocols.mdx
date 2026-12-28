@@ -1,0 +1,95 @@
+---
+title: Protocols
+description: Find each protocol that ns.py shares with the Days simulator, the class or function that models it, an example and the page that explains it.
+---
+
+This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/index.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
+
+## Queues and schedulers
+
+A scheduler chooses which waiting packet an output sends next. ECN (explicit congestion notification) marks a packet instead of dropping it, to tell the sender to slow down.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| FIFO with tail drop | `FIFOServer`, `Port` | [`overloaded_switch.py`](../../../examples/overloaded_switch.py), [`constant_rate.py`](../../../examples/constant_rate.py) | [Scheduling](queues/schedulers.mdx) |
+| Static priority | `SPServer` | [`static_priority.py`](../../../examples/static_priority.py) | [Scheduling](queues/schedulers.mdx) |
+| Deficit round robin | `DRRServer` | [`drr.py`](../../../examples/drr.py) | [Scheduling](queues/schedulers.mdx) |
+| Weighted round robin | `WRRServer` | [`wrr.py`](../../../examples/wrr.py) | [Scheduling](queues/schedulers.mdx) |
+| Weighted fair queueing | `WFQServer` | [`wfq.py`](../../../examples/wfq.py) | [Scheduling](queues/schedulers.mdx) |
+| ECN marking, step or ramp | `ECNRamp` | [`ecn.py`](../../../examples/ecn.py) | [ECN](queues/ecn.mdx) |
+
+## Link control
+
+Link control stops a sender before a queue overflows.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Priority flow control (PFC) | `PFC` | [`pfc.py`](../../../examples/pfc.py) | [Priority flow control](queues/pfc.mdx) |
+| Hop-by-hop credits | `Credit` | [`credits.py`](../../../examples/credits.py) | [Link credits](queues/credits.mdx) |
+
+## Sources and transport
+
+RoCE (RDMA over Converged Ethernet) is a transport that runs on the network card.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Constant rate | `ConstantSource` | [`constant_rate.py`](../../../examples/constant_rate.py) | [Sources](building/sources.mdx) |
+| Token bucket | `DCQCNSource` paces its packets with one. To shape any traffic, use `TokenBucketShaper`. | [`dcqcn_source.py`](../../../examples/dcqcn_source.py), [`token_bucket.py`](../../../examples/token_bucket.py) | [DCQCN](transport/dcqcn.mdx) |
+| TCP Reno and NewReno | `TCPPacketGenerator` with `TCPReno` | [`tcp.py`](../../../examples/tcp.py) | [TCP timing](transport/tcp-timing.mdx) |
+| TCP CUBIC | `TCPPacketGenerator` with `TCPCubic` | [`cubic.py`](../../../examples/cubic.py) | [TCP](transport/tcp.mdx) |
+| DCTCP | `TCPPacketGenerator` with `DCTCP` | [`dctcp.py`](../../../examples/dctcp.py) | [TCP](transport/tcp.mdx) |
+| RoCE, Go-back-N | `RoCEPacketGenerator` | [`roce.py`](../../../examples/roce.py) | [RoCE](transport/roce.mdx) |
+| RoCE, selective recovery | `SelectiveRoCE` | [`selective_roce.py`](../../../examples/selective_roce.py) | [Selective recovery](transport/selective-recovery.mdx) |
+| DCQCN | `DCQCN` with a RoCE sender, or `DCQCNSource` | [`dcqcn.py`](../../../examples/dcqcn.py), [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | [DCQCN](transport/dcqcn.mdx) |
+| HPCC | `RoCEPacketGenerator` with `HPCC` | [`hpcc.py`](../../../examples/hpcc.py) | [HPCC](transport/hpcc.mdx) |
+| Swift | `SwiftRoCE` with `Swift` | [`swift.py`](../../../examples/swift.py) | [Swift](transport/swift.mdx) |
+
+## Routing
+
+ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Shortest paths | `routing.shortest_path` | [`shortest_path.py`](../../../examples/shortest_path.py) | [Topologies and routes](routing/topologies.mdx) |
+| ECMP on fat trees | `routing.fat_tree_ecmp` | [`fat_tree_ecmp.py`](../../../examples/fat_tree_ecmp.py) | [Topologies and routes](routing/topologies.mdx) |
+| ECMP on rail fabrics | `rail.ECMP` | [`rail_ecmp.py`](../../../examples/rail_ecmp.py) | [Rail ECMP](routing/rail-ecmp.mdx) |
+| Per-packet spraying | `Network.spray` with `random`, `permute`, `ecmp` or `feedback` | [`spraying.py`](../../../examples/spraying.py) | [Spraying](routing/spraying.mdx) |
+
+## Collectives
+
+A collective is a data exchange that a whole group of processes takes part in. Each function returns the messages of one collective. `Collective` runs them over TCP or RoCE, and times the messages inside a server with NVLink, the fast link between the GPUs of a server, if you give it one. Without NVLink, `reduce=` of `nvls_all_reduce` is ignored.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Ring AllReduce | `ring_all_reduce` | [`allreduce.py`](../../../examples/allreduce.py) | [Collectives](collectives/index.mdx) |
+| AllGather | `ring_all_gather` | [`all_gather.py`](../../../examples/collectives/all_gather.py) | [Collectives](collectives/index.mdx) |
+| ReduceScatter | `ring_reduce_scatter` | [`reduce_scatter.py`](../../../examples/collectives/reduce_scatter.py) | [Collectives](collectives/index.mdx) |
+| Broadcast | `ring_broadcast` | [`broadcast.py`](../../../examples/collectives/broadcast.py) | [Collectives](collectives/index.mdx) |
+| Send and receive | `send_recv` | [`send_recv.py`](../../../examples/collectives/send_recv.py) | [Collectives](collectives/index.mdx) |
+| AllToAll | `all_to_all` | [`all_to_all.py`](../../../examples/collectives/all_to_all.py) | [Collectives](collectives/index.mdx) |
+| Seeded AllToAll for experts | `expert_all_to_all` | [`expert_all_to_all.py`](../../../examples/collectives/expert_all_to_all.py) | [Collectives](collectives/index.mdx) |
+| Double binary tree AllReduce | `double_tree_all_reduce` | [`double_tree.py`](../../../examples/collectives/double_tree.py) | [Collectives](collectives/index.mdx) |
+| Halving-doubling AllReduce | `halving_doubling_all_reduce` | [`halving_doubling.py`](../../../examples/collectives/halving_doubling.py) | [Collectives](collectives/index.mdx) |
+| Hierarchical AllReduce | `hierarchical_all_reduce` | [`hierarchical.py`](../../../examples/collectives/hierarchical.py) | [NVLink](collectives/nvlink.mdx) |
+| NVLS AllReduce | `nvls_all_reduce` | [`nvls.py`](../../../examples/collectives/nvls.py) | [NVLink](collectives/nvlink.mdx) |
+| NVLink delay | `NVLink` | [`nvlink.py`](../../../examples/collectives/nvlink.py) | [NVLink](collectives/nvlink.mdx) |
+
+## Only in ns.py
+
+These have no counterpart in Days, so their results cannot be compared with it.
+
+| Feature | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Virtual Clock | `VirtualClockServer` | [`virtual_clock.py`](../../../examples/virtual_clock.py) | [Scheduling](queues/schedulers.mdx) |
+| Random early detection (RED) | `REDPort` | [`red_wfq.py`](../../../examples/red_wfq.py) | [RED](queues/red.mdx) |
+| Token bucket shaper | `TokenBucketShaper` | [`token_bucket.py`](../../../examples/token_bucket.py) | [Shapers](queues/shapers.mdx) |
+| Two rate token bucket shaper | `TwoRateTokenBucketShaper` | [`two_rate_token_bucket.py`](../../../examples/two_rate_token_bucket.py) | [Shapers](queues/shapers.mdx) |
+| Two rate three color marker | `TrTCM` | [`trtcm.py`](../../../examples/trtcm.py) | [Shapers](queues/shapers.mdx) |
+| Random packet sizes and intervals | `DistPacketGenerator` | [`mm1.py`](../../../examples/mm1.py) | [Sources](building/sources.mdx) |
+| Bursty arrivals (BMAP) | `BMAP_generator` | [`bursty_traffic_generation.py`](../../../examples/bursty_traffic_generation.py) | [Sources](building/sources.mdx) |
+| Packet traces | `TracePacketGenerator` | [`trace.py`](../../../examples/trace.py) | [Sources](building/sources.mdx) |
+| Random loss or delay on a link | `Wire` | [`lossy_wire.py`](../../../examples/lossy_wire.py) | [Links](building/links.mdx) |
+| Leaf-spine networks, ECMP by flow hash | `leaf_spine.build`, `routing.ecmp` | [`flow_ecmp.py`](../../../examples/flow_ecmp.py) | [Topologies and routes](routing/topologies.mdx) |
+| Round-robin spraying | `routing.spray` | [`round_robin_spraying.py`](../../../examples/round_robin_spraying.py) | [Spraying](routing/spraying.mdx) |
+| One buffer shared by several stages | `zero_downstream_buffer` | [`red_wfq.py`](../../../examples/red_wfq.py), [`two_level_drr.py`](../../../examples/two_level_drr.py) | [Shared buffers](building/shared-buffers.mdx) |
+| Real clients and servers | `ProxyPacketGenerator`, `ProxySink` | [`real_traffic/`](../../../examples/real_traffic/) | [Emulation mode](emulation.mdx) |

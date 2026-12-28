@@ -1,0 +1,109 @@
+---
+title: Sources
+description: Send packets at fixed intervals, from random distributions, from a trace file or in bursts.
+---
+
+A source creates packets and puts them into its `out`. Use these sources for traffic that does not react to the network. For traffic that slows down on congestion, see [TCP](../transport/tcp.mdx) and [RoCE](../transport/roce.mdx).
+
+A `ConstantSource` sends packets of one size through a host, which is the network card of a machine. A `DistPacketGenerator` draws sizes and intervals from functions that you give it. Both are asked here for 2500 bytes:
+
+```python title="sources.py"
+import simpy
+
+from ns.host.host import Host
+from ns.packet.constant import ConstantSource
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+
+env = simpy.Environment()
+
+# A constant source sends through a host, onto a link of 8 Gbit/s.
+host = Host(env, rate=8e9)
+host.out = constant_sink = PacketSink(env)
+ConstantSource(host, packet_size=1000, interval=1e-3, size=2500)
+
+# A distribution source sends directly. The functions give seconds and bytes.
+dist_sink = PacketSink(env)
+source = DistPacketGenerator(env, "g", lambda: 1e-3, lambda: 1000, size=2500)
+source.out = dist_sink
+
+env.run()
+
+print("ConstantSource:", constant_sink.packet_sizes[0])
+print("DistPacketGenerator:", dist_sink.packet_sizes[0])
+```
+
+```text title="Output"
+ConstantSource: [1000, 1000, 1000]
+DistPacketGenerator: [1000, 1000, 500]
+```
+
+## ConstantSource
+
+[`ConstantSource`](../../../../ns/packet/constant.py) sends packets of one size at a fixed interval.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `host` | The `Host` that sends the packets. | Required |
+| `packet_size` | Size of every packet in bytes. Positive. | Required |
+| `interval` | Seconds between packets, rounded to whole nanoseconds. At least 1 ns. | Required |
+| `size` | Bytes to send in all. | Unlimited |
+| `initial_delay` | Seconds from now until the first packet. | 0 |
+| `finish` | Time in seconds at which sending stops. Exclusive: no packet is sent at that time. | Never |
+| `flow_id`, `dst` | Written into every packet. | 0, `"destination"` |
+
+The source stops once at least `size` bytes are sent. Every packet has the full `packet_size`, so `size=2500` with packets of 1000 bytes sends 3000 bytes.
+
+## DistPacketGenerator
+
+[`DistPacketGenerator`](../../../../ns/packet/dist_generator.py) takes two functions without arguments: each call returns the next value.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | Required |
+| `element_id` | Written into each packet as `src`. | Required |
+| `arrival_dist` | Returns the next interval in seconds: finite and nonnegative. | Required |
+| `size_dist` | Returns the next packet size in bytes: finite and nonnegative. | Required |
+| `initial_delay` | Seconds until the first packet. | 0 |
+| `finish` | Stop time in seconds, exclusive. | Never |
+| `size` | Total byte budget. | Unlimited |
+| `flow_id` | The flow ID of the packets. | 0 |
+| `rec_flow` | Record send times in `time_rec` and sizes in `size_rec`. | `False` |
+| `debug` | Print each packet sent. | `False` |
+
+- The first packet leaves at the initial delay. The interval function is called for the gaps after it.
+- A zero interval permits packets at the same time, in a burst. A source without a limit must still advance time and bytes eventually.
+- A finite byte budget shortens the final packet so that the total is exact.
+
+## Traces
+
+[`TracePacketGenerator(env, element_id, filename)`](../../../../ns/packet/trace_generator.py) replays a text file with one packet per line: `flow_id packet_id time size`, or `packet_id time size` if you pass `flow_id` to the generator. Sizes are in bytes.
+
+- Times are in seconds, relative to the start of the source. `initial_delay` (default 0) shifts them all.
+- Times must be nondecreasing. Lines with equal times keep their order in the file.
+- `finish` (default infinity) is exclusive.
+
+The [trace example](../../../../examples/trace.py) records and replays such a file.
+
+## Bursty traffic
+
+These helpers return iterators over intervals in seconds. To use one, give a source a function that returns `next` of the iterator, as the [bursty traffic example](../../../../examples/bursty_traffic_generation.py) does.
+
+[`BMAP_generator(D_list, initial=None)`](../../../../ns/utils/generators/MAP_MSP_generator.py) draws from a Markovian arrival process, in which a hidden state that changes at random decides how soon the next packet is likely to come. `D_list` holds its rate matrices per second. With two matrices (a MAP) it yields intervals. With more (a batch process, BMAP) it yields `[interval, batch_size]` pairs. The helpers check that the transition tables are balanced. Without an `initial` state, they start as at a random moment in the long run (stationary-time initialization), so the first interval is what remains of a gap already under way.
+
+[`pareto_onoff_generator`](../../../../ns/utils/generators/pareto_onoff_generator.py) alternates between silent periods and bursts, whose lengths in seconds follow a Pareto distribution, in which very long periods are not rare.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `on_min`, `off_min` | Shortest on and off period in seconds. | 0.5 / 3 |
+| `on_alpha`, `off_alpha` | Shape of the distribution. The smaller, the more long periods. | 1.5 |
+| `on_rate` | Rate during a burst in bits/s. | 2e5 |
+| `pktsize` | Packet size in bytes. | 1000 |
+
+A burst sends its first packet at the start of the on period, then one every `8 * pktsize / on_rate` seconds, as long as the packets sent are less than the bit budget of the period (`on_duration * on_rate`).
+
+The iterator starts with an off period. `DistPacketGenerator` sends its first packet before it asks for the first interval, so that initial off period delays the second packet, not the first.
+
+## Flows that produce data over time
+
+A [`Flow`](../../../../ns/flow/flow.py) describes the data of a TCP or RoCE sender. For a flow that is not a bulk transfer, `init_send_buffer()` returns the bytes ready at the start, and `next_send_buffer(current_time)` returns the bytes written since the last call, up to and including `current_time` seconds. A write that is drawn but still in the future is kept for a later call. These two helpers are optional: TCP senders keep their own application clock.

@@ -1,0 +1,110 @@
+---
+title: Monitors and traces
+description: Sample the length of a queue over time, and record every packet that leaves and reaches a link.
+---
+
+A monitor samples a queue again and again, and you plot or summarize the samples after the run. A trace records each packet at the ends of links. Use a monitor for how full a queue is, and a trace for what happened to each packet.
+
+A switch output with a scheduler gets two packets of 1000 bytes at once, each taking 1 s to send. Both kinds of monitor look after 0.5 s:
+
+```python title="monitors.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.monitor import PortMonitor
+from ns.scheduler.monitor import ServerMonitor
+from ns.switch.fair import FairPacketSwitch
+
+env = simpy.Environment()
+switch = FairPacketSwitch(env, 1, 8000, None, weights=[1], server="WFQ")
+switch.demux.fib = {0: 0}
+switch.ports[0].out = PacketSink(env)
+
+waiting = ServerMonitor(env, switch.ports[0], lambda: 0.5)
+resident = PortMonitor(env, switch.egress_ports[0], lambda: 0.5)
+
+for packet_id in range(2):
+    switch.put(Packet(env.now, 1000, packet_id))
+
+# A monitor never ends, so give the run a time to stop at.
+env.run(until=2.75)
+
+print("Waiting, ServerMonitor:", waiting.sizes[0])
+print("Resident, PortMonitor: ", resident.sizes)
+```
+
+```text title="Output"
+Waiting, ServerMonitor: [1, 0, 0, 0, 0]
+Resident, PortMonitor:  [2, 1, 1, 0, 0]
+```
+
+## The two monitors
+
+Both take `(env, target, dist, pkt_in_service_included=False)`. `dist` is a function without arguments that returns the next sampling interval in seconds. It must be finite and round to at least one nanosecond.
+
+| | [`PortMonitor`](../../../../ns/port/monitor.py) | [`ServerMonitor`](../../../../ns/scheduler/monitor.py) |
+| --- | --- | --- |
+| Watches | A `Port`, `REDPort` or `switch.egress_ports[i]` | A scheduler, such as `switch.ports[i]` |
+| Samples after | The deliveries of the same instant | The deliveries and service choices of the same instant |
+| Results | Lists `sizes` (packets) and `sizes_byte` (bytes) | Dictionaries `sizes` and `byte_sizes`: a list per class |
+
+`PortMonitor` counts the packets that the port keeps for a later stage until they are released. By default it subtracts the packet that the port itself is sending. A drained port reports zero packets and bytes. The counters at `egress_ports[i]` belong to a scheduler, so their samples always include the packet in service.
+
+`ServerMonitor` reports waiting work, as the methods `size()` and `byte_size()` of a scheduler do. It never counts packets that a later stage holds. With `pkt_in_service_included=True` it adds the packet in service to its class, the one assigned at admission. A packet that replaces a finishing packet immediately counts only when the sample includes service.
+
+## Record a link without Days
+
+A [`Recorder`](../../../../ns/utils/recorder.py) writes three CSV files, in the format of Days, a network simulator written in Rust by the same author. You do not need Days to record. A tap is a small element that notes each packet and passes it on. You place it between two components.
+
+| Method | Where the tap goes |
+| --- | --- |
+| `rec.source(out, route=[...])` | Before the sender, to record the complete route (a list of link numbers), also of a packet that is dropped or still queued. |
+| `rec.departure(out, link=, source=, target=)` | Between the sender and its wire. It sees the last bit leave the sender, before propagation begins. |
+| `rec.arrival(out, link=, node=, disposition=)` | After the wire. At an end point, give `"delivered"` or `"feedback"`. Elsewhere leave it out: the result of `put` says whether the packet was admitted or dropped. |
+
+Replacing `wire.put` instead of using a tap can miss packets whose arrival the sender [booked in advance](links.mdx#booking-ahead).
+
+This script records two flows over one link and writes the files to `build/trace`:
+
+```python
+import simpy
+from ns.host.host import Host
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.port.wire import Wire
+from ns.utils.recorder import Recorder
+
+env = simpy.Environment()
+host = Host(env, rate=8e9)
+for flow_id in (0, 1):
+    ConstantSource(host, 100, 1e-6, size=200, flow_id=flow_id)
+host.out = port = Port(env, rate=8e9)
+wire = Wire(env, 1e-7, origin=port.origin)
+sink = PacketSink(env)
+rec = Recorder(env)
+port.out = rec.departure(wire, link=0, source=0, target=1)
+wire.out = rec.arrival(sink, link=0, node=1, disposition="delivered")
+env.run()
+rec.write("build/trace")
+```
+
+| File | Columns |
+| --- | --- |
+| `departures.csv` | `payload`, `time_ns`, `link`, `source`, `target` |
+| `arrivals.csv` | `payload`, `time_ns`, `disposition`, `node`, `link` |
+| `packets.csv` | `payload`, `flow`, `kind`, `size_bytes`, `route`, `hop`, `ecn_marked` |
+
+`payload` is the ID of one transmission, and `time_ns` is in nanoseconds.
+
+## Packet IDs
+
+Each transmission in a trace needs its own ID.
+
+- Connect the sources of one machine to the same `host.tx`. The queue assigns `packet.uid` to each transmission, including every retry and ACK. This leaves `packet.packet_id` as it is, with its TCP byte offsets or the local counters of several `DistPacketGenerator` flows.
+- For a full route, connect the source to `rec.source(host.tx, route=[...])`.
+- Without a host, the recorder uses `packet_id` when `uid` is absent, so the source must supply unique numbers.
+- For several hosts, give them distinct `Origin` numbers and a common `process_count`, so that their IDs do not collide.
+
+To compare a whole run with Days, see [the same results as Days](../days/index.mdx).

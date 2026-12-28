@@ -33,12 +33,11 @@ def programs(page: Path) -> list[tuple[str, str, str | None]]:
         (language, options, text) for language, options, text in BLOCK.findall(page.read_text())
     ]
 
-    for (language, options, code), following in zip(
-        blocks, [*blocks[1:], ("", "", "")], strict=True
-    ):
+    for number, (language, options, code) in enumerate(blocks):
         title = re.search(r'title="([^"]+)"', options)
         if language == "python" and title:
-            shown = following[2] if 'title="Output"' in following[1] else None
+            _, following, text = blocks[number + 1] if number + 1 < len(blocks) else ("", "", "")
+            shown = text if 'title="Output"' in following else None
             found.append((title[1], code, shown))
 
     return found

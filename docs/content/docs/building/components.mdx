@@ -1,0 +1,97 @@
+---
+title: Connecting components
+description: Wire sources, ports, wires, demultiplexers and sinks by hand, and find out what each put returns.
+---
+
+A component takes packets through `put(packet)` and passes them on to its `out`. To build a network by hand you create the components and assign each `out`. Do this for a single queue, a chain or a small experiment, where you want to see and change every element. For a topology with hosts, switches and routes, use [Network](network.mdx) instead.
+
+Two flows share one port and one wire. A demultiplexer, which picks one of several outputs for each packet, then separates them:
+
+```mermaid
+flowchart LR
+  source0 --> port
+  source1 --> port
+  port --> wire --> demux
+  demux --> sink0
+  demux --> sink1
+```
+
+```python title="by_hand.py"
+import simpy
+
+from ns.demux.flow_demux import FlowDemux
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.port.wire import Wire
+
+env = simpy.Environment()
+
+# Room for 4 packets. At 8 Mbit/s, 1000 bytes take 1 ms to send.
+port = Port(env, rate=8e6, qlimit=4)
+wire = Wire(env, 2e-3, origin=port.origin)
+sinks = [PacketSink(env), PacketSink(env)]
+
+# Each flow sends 6 packets, one per millisecond: twice what the port can carry.
+for flow_id in range(2):
+    source = DistPacketGenerator(
+        env, f"source {flow_id}", lambda: 1e-3, lambda: 1000, size=6000, flow_id=flow_id
+    )
+    source.out = port
+
+# The flow ID is the number of the demux output.
+port.out, wire.out = wire, FlowDemux(sinks)
+
+env.run()
+
+print("Dropped at the port:", port.packets_dropped)
+for flow_id, sink in enumerate(sinks):
+    print(f"Flow {flow_id}: {sink.packets_received[flow_id]} packets")
+```
+
+```text title="Output"
+Dropped at the port: 4
+Flow 0: 6 packets
+Flow 1: 2 packets
+```
+
+A `Port`, a `Host` and the schedulers have no propagation delay of their own: the [wire](links.mdx) after them has it. `origin=port.origin` marks the wire as this port's own. Without it the wire works too, but the port cannot book arrivals ahead.
+
+## Splitting, choosing and delaying
+
+| Component | What it does |
+| --- | --- |
+| [`Splitter`](../../../../ns/utils/splitter.py) | Sends each packet to `out1` and a copy to `out2`. |
+| [`NWaySplitter(N)`](../../../../ns/utils/splitter.py) | Does the same for the `N` places of its list `outs`. |
+| [`RandomDemux(env, probs)`](../../../../ns/demux/random_demux.py) | Picks an output for each packet at random, in proportion to the weights you give. |
+| [`FlowDemux(outs, default)`](../../../../ns/demux/flow_demux.py) | Sends a packet to the output whose index is its flow ID, or else to `default`. |
+| [`FIBDemux`](../../../../ns/demux/fib_demux.py) | Looks up the output in a forwarding table (FIB). The switches use it. |
+| [`Delayer(env, max_delay)`](../../../../ns/utils/delayer.py) | Holds each packet for a uniform random time up to `max_delay` seconds, without letting one overtake another. |
+| [`StackDelayer(env, speed)`](../../../../ns/utils/delayer.py) | Processes packets one after another, at `speed` bytes/s, as the protocol stack of a computer does. |
+
+A `RandomDemux` draws from Python's global random generator, so call `random.seed` for a run that you can repeat.
+
+## What put returns
+
+For packet admission, `put(packet)` returns `None` on a drop and any other value on acceptance. You can use this to count losses or to react to them.
+
+| Component | What its `put` returns |
+| --- | --- |
+| Ports, wires, schedulers, packet sinks | On acceptance, an event that has already been processed, so a sending process can `yield` it and continue immediately. |
+| Packet switches | `None` on a drop. |
+| A demultiplexer | The result of the selected output. It drops a packet that has no route. |
+| `TrTCM` | The result of its output. |
+| A splitter | The result of its first output, which gets the original packet. |
+| A `Host`, and a TCP or RoCE sender | Always `None`. Their `put` takes incoming packets such as ACKs: it delivers a packet and does not admit it. |
+
+To send from a host, use `host.tx.put`, which returns an event.
+
+## An experiment to start with
+
+The [composed network](../../../../examples/composed_network.py) is a finite experiment for teaching. A TCP sender recovers from drops through a shaper, a small port and two wires:
+
+```sh
+uv run --locked python examples/composed_network.py
+```
+
+Change one rate, capacity or class map at a time. Before you interpret the aggregate throughput, compare the order of the packets, the exact number of delivered bytes and whether the queues drain.

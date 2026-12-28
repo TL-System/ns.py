@@ -1,0 +1,12 @@
+{
+  "title": "Building a simulation",
+  "pages": [
+    "index",
+    "network",
+    "components",
+    "sources",
+    "links",
+    "shared-buffers",
+    "monitors"
+  ]
+}

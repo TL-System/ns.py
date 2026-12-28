@@ -1,0 +1,103 @@
+---
+title: HPCC
+description: Keep queues short with High Precision Congestion Control, which reads the load of every link from the switches.
+---
+
+High Precision Congestion Control (HPCC) uses in-band telemetry (INT): each switch writes a stamp about its link into every data packet, and the ACK brings the stamps back. The sender sets its window (bytes in flight) and rate so that the busiest link is nearly full and its queue stays short. It does not wait for a loss or a mark. It runs on a [RoCE sender](roce.mdx) (remote direct memory access over Ethernet) with Go-back-N.
+
+Turn telemetry on once, with `telemetry=True`, and give each sender its own [controller](../../../../ns/flow/hpcc.py). Here four sources send to host 5 over one 8 Gbit/s switch output. The waiting queue falls from 22 packets at 10 µs to one at 100 µs while all four flows are active:
+
+```python title="hpcc.py"
+import networkx as nx
+import simpy
+
+from ns.flow.flow import Flow
+from ns.flow.hpcc import HPCC
+from ns.packet.roce_generator import RoCEPacketGenerator
+from ns.packet.roce_sink import RoCESink
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = nx.star_graph(5)
+graph.nodes[0]["type"] = "switch"
+graph.add_nodes_from(range(1, 6), type="host")
+net = Network(env, graph, rate=8e9, delay=1e-6, telemetry=True)
+
+# Four senders to host 5, each with a controller of its own.
+for src in range(1, 5):
+    net.route(src, [src, 0, 5])
+    flow = Flow(src, src, 5, size=128_000)
+    sink = RoCESink(env, host=net.hosts[5], size=128_000)
+    cc = HPCC(base_rtt_ns=6160, max_rate=8e9, ai_bytes=100, int_bytes_per_hop=8)
+    RoCEPacketGenerator(env, flow, host=net.hosts[src], mtu=1000, rto=100e-6, cc=cc, sink=sink)
+
+queue = net.ports[0, 5]
+for us in (10, 20, 50, 100, 300, 500):
+    env.run(until=us * 1e-6)
+    print(us, "us,", queue.total_packets(), "packets waiting")
+env.run()
+```
+
+```text title="Output"
+10 us, 22 packets waiting
+20 us, 14 packets waiting
+50 us, 2 packets waiting
+100 us, 1 packets waiting
+300 us, 1 packets waiting
+500 us, 1 packets waiting
+```
+
+## Parameters
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | required |
+| `max_rate` | Highest rate in bits/s, the rate of the host link. | required |
+| `mtu` | Payload bytes of a full packet. A RoCE sender supplies its own. | 1000 |
+| `target_ppm` | Target utilization of the busiest link, in parts per million. | 950,000 |
+| `ai_bytes` | Additive step of the window, in bytes. | one MTU |
+| `max_stage` | Window updates in a row that may only add, before one also scales by the utilization. | 5 |
+| `min_rate` | Lowest rate in bits/s. | 100 Mbit/s, or `max_rate` if that is lower |
+| `total_bytes` | Flow size in bytes. A RoCE sender supplies it. | `None` |
+| `int_bytes_per_hop` | Bytes of one switch's stamp, added to data and replies. | 0 |
+
+On links slower than 100 Mbit/s set a smaller `min_rate`, or the window cannot shrink.
+
+## The base round trip
+
+In the program above a byte takes 1 ns on each link. A 1,008-byte frame crosses two links to the receiver, a 72-byte ACK crosses two links back, and there are four propagation delays of 1,000 ns: 2,016 + 144 + 4,000 = 6,160 ns.
+
+## Setting up the sender
+
+- Call `net.route` before creating the sender, so that it can reserve the full INT space on every attempt.
+- With links that you wire by hand, enable `telemetry=True` on each switch or scheduler, and give the `Flow` a `path` including both hosts when stamps add bytes.
+- Use Go-back-N, and leave `window`, `variable_window` and `rate` of the sender unset. HPCC sets `sender.window` and `sender.rate`.
+- Use a fresh controller for each flow.
+
+## Stamps
+
+Each switch appends to `packet.hops` when it starts to send the packet. A stamp holds:
+
+| Field | Unit |
+| --- | --- |
+| bytes still waiting | bytes |
+| time | ns |
+| wire bytes sent before this frame, across all flows | bytes |
+| link rate | bits/s |
+| link ID | a number |
+
+ACKs and NACKs carry the data's stamps back. A stamp counts only the packets that wait at the stage that writes it. If several stages [share one buffer](../building/shared-buffers.mdx), let the slowest one stamp, and only that one.
+
+`sink.bytes_received` counts wire bytes including retries. Only in-order payload advances `sink.bytes_delivered`. Sequence numbers and the window count payload bytes.
+
+## The window
+
+The controller follows Li et al. (SIGCOMM 2019, Algorithm 1): from two stamps it computes how loaded each link is (queue plus sending rate, relative to what the link can carry), and it sets the window and rate from the busiest link. ECN marks play no part.
+
+## Details
+
+- With `rto=0`, even the smallest window must reach the next ACK.
+- As in Days (a network simulator written in Rust), a pacing tick stays fixed once set, at most one base RTT ahead. The sender checks the rate again when it fires.
+- A pause consumes pacing time, so a sender can resume immediately without having built up a burst.
+
+[`examples/hpcc.py`](../../../../examples/hpcc.py) compares the queue with and without HPCC.
