@@ -22,7 +22,7 @@ Repairs emulation mode. Scripts for 0.6.0 run unchanged, except those that forgo
   `ValueError` if it lacks `zero_buffer=True`. Old: it never released a packet's
   place, so the shared buffer filled up and dropped everything after that.
 - Every protocol has an example. The new ones are in `examples/` and
-  `examples/collectives/`, and the [list of protocols](docs/protocols.md) links them.
+  `examples/collectives/`, and the [list of protocols](docs/content/docs/protocols.mdx) links them.
 
 ## 0.6.0 (December 27, 2026)
 
@@ -47,9 +47,9 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
   a transmission could end at `0.999987500156248`. New: it is rounded up to
   `0.999987501`. Shapers, delayers and `DistPacketGenerator` do not round.
 - DRR and WFQ follow the rules of Days, so the order in which packets leave can
-  differ. See [scheduling choices](docs/model_notes.md#scheduling-choices).
+  differ. See [Schedulers](docs/content/docs/queues/schedulers.mdx).
 - TCP Reno and CUBIC follow Days' rules too, so windows, retransmissions and
-  completion times can differ. See [congestion control](docs/model_notes.md#congestion-control-and-transport).
+  completion times can differ. See [TCP](docs/content/docs/transport/tcp.mdx).
 - If a packet leaves a full buffer in the same nanosecond as another arrives,
   the arrival is dropped. Old: the order of the two events decided.
 - With random loss or delay on a `Wire`, the same seed can give another run:
@@ -111,34 +111,34 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 
 - [`Network`](ns/topos/network.py): hosts, switches and links from a NetworkX graph.
 - [`Host`](ns/host/host.py) and `ConstantSource`.
-- A [`Wire`](docs/model_notes.md#links) takes a plain number of seconds as its
+- A [`Wire`](docs/content/docs/building/links.mdx) takes a plain number of seconds as its
   delay, as well as a function.
 - `FIFOServer`, and a `waiting_limit` on the packets waiting in a port or
   scheduler.
 - Examples [`parallel_sweep.py`](examples/parallel_sweep.py),
   [`roce.py`](examples/roce.py) and [`allreduce.py`](examples/allreduce.py).
-- [DCTCP](docs/model_notes.md#congestion-control-and-transport).
-- RoCE with [Go-back-N](docs/model_notes.md#roce-go-back-n) or
-  [selective recovery](docs/model_notes.md#roce-selective-recovery).
-- [DCQCN](docs/model_notes.md#dcqcn), [HPCC](docs/model_notes.md#hpcc) and
-  [Swift](docs/model_notes.md#swift).
-- [WRR](docs/model_notes.md#scheduling-choices) scheduling.
-- [ECN marking](docs/model_notes.md#ecn), [PFC](docs/model_notes.md#priority-flow-control)
-  and [link credits](docs/model_notes.md#link-credits).
-- [Collectives](docs/model_notes.md#collective-transfers) and
-  [NVLink](docs/model_notes.md#nvlink-on-a-rail-fabric).
-- [Leaf-spine, rail, torus and Dragonfly](docs/model_notes.md#topologies-and-routes) topologies.
-- [ECMP](docs/model_notes.md#rail-ecmp) and
-  [per-packet spraying](docs/model_notes.md#per-packet-spraying) in several
+- [DCTCP](docs/content/docs/transport/tcp.mdx).
+- RoCE with [Go-back-N](docs/content/docs/transport/roce.mdx) or
+  [selective recovery](docs/content/docs/transport/selective-recovery.mdx).
+- [DCQCN](docs/content/docs/transport/dcqcn.mdx), [HPCC](docs/content/docs/transport/hpcc.mdx) and
+  [Swift](docs/content/docs/transport/swift.mdx).
+- [WRR](docs/content/docs/queues/schedulers.mdx) scheduling.
+- [ECN marking](docs/content/docs/queues/ecn.mdx), [PFC](docs/content/docs/queues/pfc.mdx)
+  and [link credits](docs/content/docs/queues/credits.mdx).
+- [Collectives](docs/content/docs/collectives/index.mdx) and
+  [NVLink](docs/content/docs/collectives/nvlink.mdx).
+- [Leaf-spine, rail, torus and Dragonfly](docs/content/docs/routing/topologies.mdx) topologies.
+- [ECMP](docs/content/docs/routing/rail-ecmp.mdx) and
+  [per-packet spraying](docs/content/docs/routing/spraying.mdx) in several
   modes.
-- [`Recorder`](docs/exact.md#record-a-link-without-days) and
-  [byte-for-byte comparison with Days](docs/exact.md).
+- [`Recorder`](docs/content/docs/building/monitors.mdx#record-a-link-without-days) and
+  [byte-for-byte comparison with Days](docs/content/docs/days/index.mdx).
 
 ### Faster
 
 Most components now need fewer SimPy events for each packet. A `Port`, `Host`
 or scheduler that sends straight into its own `Wire` (`origin=port.origin`),
-with a number as delay, [books the arrival](docs/model_notes.md#booking-ahead)
+with a number as delay, [books the arrival](docs/content/docs/building/links.mdx#booking-ahead)
 at the far end ahead. That saves one more event per packet on each link. The
 links of a `Network` with a delay are set up this way.
 

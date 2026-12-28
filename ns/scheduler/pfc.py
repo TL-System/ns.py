@@ -17,7 +17,8 @@ sends RESUME:
       XON       -----------------------------  falling to this sends RESUME
 
 The room above XOFF is needed because PAUSE takes time to arrive, and packets
-keep coming until it does. `docs/model_notes.md` gives the formula for it.
+keep coming until it does. The formula for it is in
+`docs/content/docs/queues/pfc.mdx`.
 
 Days, the author's simulator written in Rust, uses edge-triggered PAUSE and
 RESUME: a frame is sent only when the state changes. There is no pause

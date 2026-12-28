@@ -1,0 +1,161 @@
+---
+title: TCP
+description: Send data with TCP Reno, CUBIC or DCTCP, choose the window settings, and write your own congestion control.
+---
+
+TCP delivers a stream of bytes reliably over a network that may drop packets. A [`TCPPacketGenerator`](../../../../ns/packet/tcp_generator.py) sends a `Flow` (who sends to whom, how much and when) and a [`TCPSink`](../../../../ns/packet/tcp_sink.py) receives it and returns acknowledgments (ACKs). The congestion control, which decides how many bytes may be in flight (sent and not yet acknowledged), is an object that you give to the sender, one per flow.
+
+| Class | Module | Reacts to |
+| --- | --- | --- |
+| `TCPReno` | `ns.flow.cc` | loss |
+| `TCPCubic` | `ns.flow.cubic` | loss |
+| `DCTCP` | `ns.flow.dctcp` | loss and ECN marks (a switch marks packets instead of waiting to drop them) |
+
+The same 100,000 bytes go from `a` to `b` through a 1 Gbit/s port with room for 20 packets, once with Reno and once with CUBIC:
+
+```python title="congestion.py"
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
+
+for cc_class in (TCPReno, TCPCubic):
+    env = simpy.Environment()
+
+    # a sends to b through a slower port with room for 20 packets. ACKs go straight back.
+    a, b = Host(env, 8e9), Host(env, 8e9)
+    port = Port(env, 1e9, qlimit=20)
+    a.out, port.out, b.out = port, b, a
+
+    b.receivers[0] = sink = TCPSink(env, host=b)
+    cc = cc_class(mss=1000, cwnd=2000)  # both in bytes
+    TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), cc, host=a)
+
+    env.run()
+    print(f"{cc_class.__name__}: {sink.bytes_delivered} bytes, {port.packets_dropped} dropped")
+```
+
+```text title="Output"
+TCPReno: 100000 bytes, 21 dropped
+TCPCubic: 100000 bytes, 21 dropped
+```
+
+## Choose `mss` and `cwnd`
+
+`mss` is the most data bytes in one segment (the data of one packet). `cwnd` is the congestion window in bytes. Give both, as in `TCPReno(mss=1000, cwnd=2000)`: `mss` defaults to 512 and so does the `cwnd` of Reno, which does not follow `mss`. CUBIC starts with at least one segment, and DCTCP with two segments by default.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `mss` | Segment size in bytes. A positive integer. | 512 |
+| `cwnd` | Initial window in bytes. | Reno: 512. CUBIC: 512, raised to `mss` if smaller. DCTCP: `None`, which is `2 * mss`. |
+| `ssthresh` | Initial slow-start threshold in bytes. Below it the window grows fast (slow start), from it on slowly. | 65535 |
+| `beta` | CUBIC only: the fraction of the bytes in flight that a loss keeps, between 0 and 1. | 0.7 |
+| `cubic_constant` | CUBIC only: the constant C of its curve, in segments/s³. Positive. | 0.4 |
+| `debug` | Print debug information. | `False` |
+
+The sender and the flow:
+
+| Argument | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | required |
+| `flow` | The `Flow`. `size` is a whole number of bytes (`None` for no limit). `start_time` and `finish_time` are absolute simulation seconds. | required |
+| `cc` | The congestion control object. | required |
+| `element_id` | A name used in debug output. | `None` |
+| `debug` | Print sends and ACKs. | `False` |
+| `host` | The `Host` that the sender runs on. It registers the sender by flow ID and supplies the transmit queue. Without one, connect `sender.out` yourself. | `None` |
+
+Give `TCPSink` the destination host, as `TCPSink(env, host=b)`, and register it in `b.receivers[fid]`. On a [network](../building/network.mdx), use `net.hosts[node]` for `host`.
+
+## Data written over time
+
+By default all data is ready at the start. To let the application write over time, give the `Flow` an `arrival_dist`, a function that returns the seconds between writes, and a `size_dist`, one that returns the bytes per write.
+
+## Reno
+
+Reno counts newly acknowledged bytes. On a loss it halves the bytes that are actually in flight, not the window.
+
+## CUBIC
+
+CUBIC grows its window along a cubic curve of the time since the last loss, so that flows with long round trips are not held back as much as with Reno. It counts windows in integer units, a billion per segment, and floors K (the time the curve takes to get back to the window of the last loss) to whole nanoseconds. On a loss it keeps `beta=0.7` of the bytes in flight by default, with a threshold of at least two segments. Its slow start is that of Reno, without HyStart++ (an extension that ends slow start early when delays rise).
+
+## DCTCP
+
+DCTCP (Data Center TCP) sets `ect` (the flag that allows a switch to mark the packet) on data and retries. A queue with an [`ECNRamp`](../queues/ecn.mdx) can mark `ce` (congestion experienced). Give the ramp equal thresholds and `pmax=1` for the step that DCTCP expects. The sink copies that packet's mark to `ece` on its ACK, even for duplicates and out-of-order arrivals. ACKs have `ect` clear.
+
+DCTCP tracks the fraction of marked bytes and can cut its window once when an observation window (about one round trip of data) closes. Reno and CUBIC ignore marks.
+
+## Write your own
+
+Subclass `CongestionControl` from [`ns/flow/cc.py`](../../../../ns/flow/cc.py). The sender calls one method per event and then reads `cwnd`:
+
+| Method | When the sender calls it |
+| --- | --- |
+| `ack_received(rtt, current_time)` | New data is acknowledged outside fast recovery (the repair after three duplicate ACKs). Times are in seconds. |
+| `consecutive_dupacks_received()` | The third duplicate ACK, unless an earlier loss is still being repaired. |
+| `more_dupacks_received()` | Each duplicate ACK after the third. |
+| `dupack_over()` | Fast recovery ends. |
+| `timer_expired()` | A retransmission timeout. |
+| `set_before_control(now, bytes_in_flight)` | Optional: just before feedback. |
+| `partial_ack_received(bytes, now)` | Optional: an ACK in fast recovery that acknowledges only part of what was in flight. |
+
+If you override `ack_received_bytes(bytes, rtt, now)`, the sender's byte count reaches you too, and `rtt` is `None` when the ACK gives no sample. The base class passes it on to `ack_received`, with 0 for no sample. This controller never changes its window:
+
+```python title="fixed_window.py"
+import simpy
+
+from ns.flow.cc import CongestionControl
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
+
+
+class FixedWindow(CongestionControl):
+    """Keep the same window, whatever happens."""
+
+    def ack_received(self, rtt=0, current_time=0):
+        pass
+
+    def timer_expired(self, packet=None):
+        pass
+
+    def consecutive_dupacks_received(self, packet=None):
+        pass
+
+    def more_dupacks_received(self, packet=None):
+        pass
+
+    def dupack_over(self):
+        pass
+
+
+env = simpy.Environment()
+a, b = Host(env, 8e9), Host(env, 8e9)
+port = Port(env, 1e9, qlimit=20)
+a.out, port.out, b.out = port, b, a
+
+b.receivers[0] = sink = TCPSink(env, host=b)
+cc = FixedWindow(mss=1000, cwnd=10_000)  # ten segments, which the queue can hold
+TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), cc, host=a)
+
+env.run()
+print(sink.bytes_delivered, port.packets_dropped)
+```
+
+```text title="Output"
+100000 0
+```
+
+`DCTCP` is the exception to these calls: the sender hands it each ACK and timeout through methods of its own.
+
+## More
+
+- [TCP in detail](tcp-timing.mdx) explains when a sender transmits, what the receiver acknowledges, loss recovery, RTT and RTO, and what the models leave out.
+- The [reference tests](../../../../tests/flow/test_days_tcp_reference.py) compare TCP in ns.py with seven recorded runs of Days (a network simulator written in Rust), including loss recovery. Every value must be equal.
+- Examples: [`tcp.py`](../../../../examples/tcp.py), [`cubic.py`](../../../../examples/cubic.py), [`dctcp.py`](../../../../examples/dctcp.py).

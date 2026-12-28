@@ -1,0 +1,134 @@
+---
+title: Sharing one buffer
+description: Chain ports, schedulers and shapers into one queueing system with a single buffer, also around the output of a switch.
+---
+
+Several stages in a row, such as a port and two schedulers, can act as one queueing system with one buffer. A packet takes its place once, keeps it while it moves from stage to stage, and frees it when the last stage has sent it. Each stage stays simple, and together they express limits and disciplines that none has alone. Only ns.py has this feature.
+
+```mermaid
+flowchart LR
+  buffer["Port: holds the place"] -->|packet| sched["Scheduler: sends it"]
+  sched -->|packet| sink
+  sched -.->|release the place| buffer
+```
+
+Two flags connect the stages. `zero_downstream_buffer=True` on the owner says "I keep holding the packet until a later stage releases it". `zero_buffer=True` on the consumer says "I take no buffer space: the stage before me holds the packet".
+
+Below, a port holds room for 4 packets and a weighted fair queueing (WFQ) scheduler does the sending. The port has rate 0 because it only holds the buffer:
+
+```python title="shared.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.scheduler.wfq import WFQServer
+
+env = simpy.Environment()
+
+buffer = Port(env, rate=0, qlimit=4, zero_downstream_buffer=True)
+server = WFQServer(env, 8e6, [1, 3], zero_buffer=True)
+sink = PacketSink(env)
+buffer.out, server.out = server, sink
+
+# Three packets of 1000 bytes per flow arrive at once. Each takes 1 ms to send.
+for packet_id in range(3):
+    for flow_id in (0, 1):
+        buffer.put(Packet(env.now, 1000, packet_id, flow_id=flow_id))
+
+print("In the buffer:", buffer.packet_count, "Dropped:", buffer.packets_dropped)
+env.run()
+
+for flow_id in (0, 1):
+    print(f"Flow {flow_id} arrived at", [round(t * 1000) for t in sink.arrivals[flow_id]], "ms")
+print("In the buffer:", buffer.packet_count)
+```
+
+```text title="Output"
+In the buffer: 4 Dropped: 2
+Flow 0 arrived at [3, 4] ms
+Flow 1 arrived at [1, 2] ms
+In the buffer: 0
+```
+
+The port admits 4 packets and no more, although the scheduler has no limit of its own. The place of each packet is freed when the scheduler has sent it.
+
+## Rules of a chain
+
+- Set `zero_downstream_buffer=True` on the owner and `zero_buffer=True` on its consumer. Middle stages have both.
+- The owner keeps each packet until the final consumer releases that exact object, even after packets were reordered.
+- Every scheduler and [shaper](../queues/shapers.mdx) can stand anywhere in a chain. A `Port`, a `REDPort` or a switch output can only come first.
+- A consumer that lacks `zero_buffer` raises a `ValueError`. If the owner lacks `zero_downstream_buffer`, there is no error, but its limit covers just its own stage.
+- To limit the whole chain, use the `qlimit` of a `Port` or `REDPort`, or the `buffer_size` of a switch. A `waiting_limit` counts only the packets waiting for the link of its own stage.
+
+## Extend a switch output
+
+A [`FairPacketSwitch`](../../../../ns/switch/fair.py) has one scheduler per output, `ports[i]`, behind a buffer, `egress_ports[i]`, that holds the counts and limits. The buffer counts a packet from admission to the end of the last stage's transmission. So `buffer_size` covers all the stages you add.
+
+This script adds a slower scheduler behind the one in the switch:
+
+```python title="longer_output.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.scheduler.fifo import FIFOServer
+from ns.switch.fair import FairPacketSwitch
+
+env = simpy.Environment()
+switch = FairPacketSwitch(env, 1, 8e6, buffer_size=3, weights=[1], server="DRR")
+switch.demux.fib = {0: 0}
+sink = switch.ports[0].out = PacketSink(env)
+
+# Add a stage after the switch's scheduler, before any packet arrives.
+stage = FIFOServer(env, 4e6, zero_buffer=True)
+switch.ports[0].zero_downstream_buffer = True
+stage.out = switch.ports[0].out
+switch.ports[0].out = stage
+
+for packet_id in range(5):
+    switch.put(Packet(env.now, 1000, packet_id))
+env.run()
+
+output = switch.egress_ports[0]
+print("Dropped:", output.packets_dropped, "Delivered:", sink.packets_received[0])
+print("Arrivals in ms:", [round(t * 1000) for t in sink.arrivals[0]])
+```
+
+```text title="Output"
+Dropped: 2 Delivered: 3
+Arrivals in ms: [3, 5, 7]
+```
+
+Insert or remove a stage before the scheduler only while the buffer is empty and the scheduler is idle.
+
+| To add a stage | Do this |
+| --- | --- |
+| Before the switch's scheduler | Give the new scheduler both flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs an output with a scheduler, as in a `FairPacketSwitch`. |
+| After the switch's scheduler | Set `ports[i].zero_downstream_buffer = True` before any packet arrives. Give the new stage `zero_buffer=True`, set `stage.out = ports[i].out`, then `ports[i].out = stage`. |
+
+The last stage frees the buffer when it finishes sending, before propagation begins.
+
+A tap that watches the admission to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must pass on the arguments `upstream_update` and `upstream_store` with the packet.
+
+## Watch a shared buffer
+
+- Connect `ports[i].out`, and use a [`ServerMonitor`](monitors.mdx) on `ports[i]` for the waiting packets of each class.
+- The `PortStats` object at `egress_ports[i]` gives the resident packets and drops, without a second copy of the queue.
+- A `PortMonitor` on these counters includes the packet in service, even with its default settings. With one packet waiting and one in service, the monitors report one waiting and two resident packets.
+
+## Marking and flow control in a chain
+
+[ECN](../queues/ecn.mdx), [PFC](../queues/pfc.mdx) and [credits](../queues/credits.mdx) look only at the packets waiting in their own stage. In a chain, most packets wait at the slowest stage.
+
+- Give `ecn` to the slowest stage. A faster stage marks too few packets, or none.
+- Give the same `pfc` to the slowest stage and to every scheduler before it, so that a pause travels back from stage to stage. If one lacks it, the pause never reaches the sender, and the shared buffer overflows.
+- Give `credit` to every scheduler before the slowest stage, which returns the credits.
+
+Shapers take none of these options. In such a chain, let a scheduler be the slowest stage.
+
+## Write your own consumer
+
+A consumer of your own gets `upstream_update` and `upstream_store` as arguments of its `put`. When it has sent a packet, it calls [`remove_packet`](../../../../ns/utils/retained_store.py) with `upstream_store` and `packet`, then calls `upstream_update(packet)`. Behind a port, a switch or a scheduler, `remove_packet` returns the packet immediately. Behind a shaper it returns a SimPy get event, which you can ignore.
+
+The [composition tests](../../../../tests/scheduler/test_composition.py) show how to connect pairs of disciplines. [`examples/red_wfq.py`](../../../../examples/red_wfq.py) puts RED and tail-drop buffers in front of WFQ schedulers.

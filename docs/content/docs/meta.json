@@ -1,4 +1,16 @@
 {
   "title": "ns.py documentation",
-  "pages": ["index", "install", "quickstart"]
+  "pages": [
+    "index",
+    "install",
+    "quickstart",
+    "protocols",
+    "building",
+    "queues",
+    "transport",
+    "routing",
+    "collectives",
+    "days",
+    "emulation"
+  ]
 }

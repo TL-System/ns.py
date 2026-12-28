@@ -1,0 +1,152 @@
+---
+title: Schedulers
+description: Choose which waiting packet a link sends next, with FIFO, SP, DRR, WRR, WFQ or Virtual Clock.
+---
+
+A scheduler is the sending side of a link with one waiting line per class of packets. Whenever the link is free, its rule, called the discipline, says which packet goes next. Use one when flows should share a link in a chosen way.
+
+Four packets of class 0 and then four of class 1 arrive at an idle link at the same time. Each discipline sends them in its own order:
+
+```python title="disciplines.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.scheduler.drr import DRRServer
+from ns.scheduler.fifo import FIFOServer
+from ns.scheduler.sp import SPServer
+from ns.scheduler.virtual_clock import VirtualClockServer
+from ns.scheduler.wfq import WFQServer
+from ns.scheduler.wrr import WRRServer
+
+
+class Order:
+    """Note the class of each packet that arrives."""
+
+    def __init__(self):
+        self.classes = ""
+
+    def put(self, packet):
+        self.classes += str(packet.flow_id)
+
+
+def run(name, server, *values):
+    env = simpy.Environment()
+    scheduler = server(env, 8000, *values)
+    scheduler.out = order = Order()
+
+    for packet_id in range(8):
+        scheduler.put(Packet(env.now, 1000, packet_id, flow_id=packet_id // 4))
+    env.run()
+
+    print(f"{name:13}{order.classes}")
+
+
+run("FIFO", FIFOServer)
+run("SP", SPServer, [1, 2])
+run("DRR", DRRServer, [1, 2])
+run("WRR", WRRServer, [1, 2])
+run("WFQ", WFQServer, [1, 2])
+run("VirtualClock", VirtualClockServer, [0.001, 0.0005])
+```
+
+```text title="Output"
+FIFO         00001111
+SP           11110000
+DRR          01110010
+WRR          01101100
+WFQ          10110100
+VirtualClock 10110100
+```
+
+## The six disciplines
+
+| Class | Third argument | Sends next |
+| --- | --- | --- |
+| [`FIFOServer`](../../../../ns/scheduler/fifo.py) | none | The oldest eligible packet (first in, first out). |
+| [`SPServer`](../../../../ns/scheduler/sp.py) | `priorities` | The oldest packet of the highest priority. |
+| [`DRRServer`](../../../../ns/scheduler/drr.py) | `weights` | Deficit round robin: classes take turns and share bytes. |
+| [`WRRServer`](../../../../ns/scheduler/wrr.py) | `weights` | Weighted round robin: classes take turns and share packets. |
+| [`WFQServer`](../../../../ns/scheduler/wfq.py) | `weights` | Weighted fair queueing: the smallest finish tag. |
+| [`VirtualClockServer`](../../../../ns/scheduler/virtual_clock.py) | `vticks` | The smallest virtual clock value. |
+
+The third argument is a list indexed by class number, or a dictionary from class name to value. A packet is eligible unless [PFC](pfc.mdx) has paused it. All six share one [service loop](../../../../ns/scheduler/base.py). Use a `FIFOServer` for a FIFO link with marking or link control. For a plain FIFO link, use a [`Port`](../../../../ns/port/port.py), which needs one event per packet.
+
+## Parameters
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | Required |
+| `rate` | Link rate in bits/s, positive. | Required |
+| `flow_classes` | Function that maps a packet to its class. | The flow ID |
+| `mtu_bytes` | `DRRServer` only: largest ordinary packet in bytes. | 1500 |
+| `zero_buffer`, `zero_downstream_buffer` | For [a shared buffer](../building/shared-buffers.mdx). | `False` |
+| `debug` | Print each service start. | `False` |
+| `origin` | Orders events at the same nanosecond within a phase. | A new one |
+| `waiting_limit` | Limit in packets on those waiting, across classes. `None` and 0 are unlimited. | `None` |
+| `ecn` | An `ECNRamp` that [marks packets](ecn.mdx). | `None` |
+| `pfc` | [Priority flow control](pfc.mdx). Not with `credit`. | `None` |
+| `credit` | [Link credits](credits.mdx) for the outgoing link. | `None` |
+| `telemetry` | Stamp [HPCC](../transport/hpcc.mdx) data packets. | `False` |
+
+## Classes and limits
+
+By default each flow has its own class. A `flow_classes` function assigns the class at admission, without changing the flow ID that routing uses. Days, a network simulator written in Rust by the same author, maps flows to classes by their number. To do the same with numeric flow IDs, use `lambda packet: packet.flow_id % len(weights)`.
+
+`waiting_limit` counts the packets of all classes before their service starts, including a burst that reaches an idle link. A drop returns `None`. An admission returns an event that a SimPy process can yield immediately.
+
+## When a scheduler chooses
+
+A scheduler chooses after all arrivals and timers of an instant, and then sends the packet. The transmission time is rounded up to whole nanoseconds, and at its end the packet enters the next component. Service is nonpreemptive: once it begins, the packet keeps its turn. An idle scheduler has no pending event.
+
+It reads `out` at the choice, so rewiring affects the packets still waiting. With a fixed wire of its own, a scheduler [books arrivals ahead](../building/links.mdx#booking-ahead), and the next choice can then run as soon as the transmission ends.
+
+## Static priority
+
+`SPServer` serves larger priorities first. Classes of equal priority share one FIFO. A persistent backlog of high priority can starve the others.
+
+## Deficit round robin
+
+`DRRServer` scans the classes in a fixed order. Each class has a credit in bytes. When the scan passes the last class and starts over, each class with too little credit for its first packet gains
+
+```text
+floor(max(1500, mtu_bytes) * weight / min_weight) bytes
+```
+
+where `min_weight` is the smallest weight. Sending a packet spends credit. A class that empties loses what is left. [Jumbo packets](../../../../tests/scheduler/test_drr.py), larger than one grant, can need several rounds. Rounds take no simulated time.
+
+## Weighted round robin
+
+`WRRServer` grants each class up to `weight` packets per visit, where weights are whole numbers. It moves on when the class is empty or has spent its allowance. With unequal packet sizes, the [shares of packets](../../../../tests/scheduler/test_wrr.py) can differ from the shares of bytes.
+
+Both round robin disciplines visit integer classes in increasing order, and named classes in the order of the dictionary.
+
+## Weighted fair queueing
+
+WFQ imitates a fluid link that serves all busy classes at once, each in proportion to its weight. A packet of `L` bytes gets this finish tag when it is admitted:
+
+```text
+max(V, previous finish of its class) + 8 * L / weight
+```
+
+The smallest tag goes first, and equal tags go in the order of admission. `V`, the virtual time, advances by the bits that the link can send in the elapsed time, divided by the sum of the weights of the classes whose last finish exceeds `V`. Each time `V` reaches a finish, that sum changes. `V` advances even while a pause stops the link.
+
+In the [five-class example](../../../../tests/scheduler/test_wfq.py), class 0 still has fluid work after its packet has left, and class 4 beats class 3.
+
+## Virtual Clock
+
+Each class reserves a rate, given as `vtick`, its inverse in seconds per bit. A packet of `L` bytes gets
+
+```text
+max(now, previous value of its class) + 8 * L * vtick
+```
+
+and the smallest value goes first. A value in the future never delays an otherwise idle link. This is the [forwarding rule](../../../../tests/scheduler/test_virtual_clock.py) of the paper only: it omits the monitoring feedback, the clock synchronization and the overflow policy.
+
+## Checks against Days
+
+The [scalar replay test](../../../../tests/scheduler/test_days_scalar.py) checks SP, DRR, WRR and WFQ at every switch port. The [full-network check](../days/index.mdx) compares all three packet CSV files with the [Days fixtures](../../../../tests/reference/days), which pin a newer revision of Days than the older CPU traces. Virtual Clock has no counterpart in Days.
+
+## Details
+
+- WFQ computes with exact fractions, so that rounding never turns a tie into an order.
+- `V` and all WFQ tags restart at zero when a packet arrives at a scheduler with nothing waiting and nothing being sent. An arrival at the very end of a transmission finds no idle time.

@@ -1,0 +1,104 @@
+---
+title: DCQCN
+description: Slow senders down with ECN marks, using DCQCN with a paced source or a RoCE sender.
+---
+
+DCQCN is congestion control for data center networks that use RDMA (remote direct memory access). It controls a sending rate, not a window. Switches mark packets when their queues grow (ECN, explicit congestion notification), the receiver reports the marks back, and the sender lowers its rate. Without new marks, timers raise it again.
+
+Two 8 Gbit/s senders share one 8 Gbit/s switch port. From 4,000 queued bytes the port marks packets. The sink returns a 64-byte congestion notification packet (CNP) for each mark:
+
+```python title="dcqcn.py"
+import simpy
+
+from ns.demux.fib_demux import FIBDemux
+from ns.flow.dcqcn import DCQCN
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+
+env = simpy.Environment()
+hosts = {i: Host(env, 8e9) for i in range(2)}
+dst = Host(env, 8e9)
+dst.out = FIBDemux(ends=hosts)  # Route each CNP back by flow ID.
+sink = DCQCNSink(env, host=dst)
+
+# Mark every packet that finds 4,000 bytes queued.
+ramp = ECNRamp(kmin=4000, kmax=4000, pmax=1, capacity=64_000)
+port = FIFOServer(env, 8e9, ecn=ramp)
+port.out = dst
+
+for fid, host in hosts.items():
+    host.out = port
+    flow = Flow(fid, fid, "dst", size=32_000)
+    DCQCNSource(env, flow, DCQCN(host.rate), host=host, mtu=1000, sink=sink)
+
+env.run()
+print("Bytes per flow", dict(sink.bytes_received), "CNPs", sink.cnps_sent)
+```
+
+```text title="Output"
+Bytes per flow {0: 32000, 1: 32000} CNPs 26
+```
+
+Give each sender its own [controller](../../../../ns/flow/dcqcn.py), as `DCQCN(max_rate=host.rate)`.
+
+<Callout type="warn">
+Switch ports need `ecn=ECNRamp(...)` to mark packets, or DCQCN never slows down. Its rate never falls below `min_rate`, 100 Mbit/s by default. On slower links set a smaller `min_rate`, or marks cannot slow the flow.
+</Callout>
+
+## Two kinds of sender
+
+| Sender | Receiver | Feedback | Lost data |
+| --- | --- | --- | --- |
+| [`DCQCNSource`](../../../../ns/packet/dcqcn_source.py) | `DCQCNSink` | CNPs | never sent again |
+| A [RoCE sender](roce.mdx) with `cc=DCQCN(...)` | `RoCESink` or `SelectiveRoCESink` | ECN echoes on ACKs and NACKs, in place of CNPs | repaired |
+
+## The controller
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `max_rate` | Highest rate in bits/s, a whole number, normally that of the link. | required |
+| `rate` | Initial rate in bits/s, at least 3. | `max_rate` |
+| `min_rate` | Lowest rate in bits/s that a cut can reach, at least 3. An initial rate below it takes its place. | 100 Mbit/s |
+| `g` | Gain of the average `alpha`, from 0 to 1. Pass a decimal string to keep every digit. | 1/256 |
+| `ai_rate` | Additive increase of the target, in bits/s. | 50 Mbit/s |
+| `hai_rate` | Hyper increase of the target, in bits/s. | 100 Mbit/s |
+| `alpha_resume_interval_ns` | Time between updates of `alpha`, in ns. | 1000 |
+| `rate_decrease_interval_ns` | Time between checks for a cut, in ns. | 4000 |
+| `rp_timer_ns` | Time between rate increases, in ns. | 900,000 |
+| `fast_recovery_times` | Increases after a cut that leave the target alone. | 1 |
+| `clamp_target_rate` | Every cut sets the target to the rate before it. If `False`, a cut before any increase keeps the old target. | `False` |
+
+The controller keeps the current rate, a target rate that it climbs back to, and `alpha`, an estimate between 0 and 1 of how persistent congestion is. It schedules no events and catches up on its timers when its rate is read.
+
+- Every `rate_decrease_interval_ns`, if feedback arrived, the rate drops by the fraction `alpha / 2`.
+- Every `rp_timer_ns` after a cut, the rate moves halfway to the target. After the first `fast_recovery_times` steps, the target grows first: once by `ai_rate`, then by `hai_rate` each time.
+
+The defaults match those of Days (a network simulator written in Rust), with a 900 µs rate increase timer and one fast recovery stage. Zhu et al. (SIGCOMM 2015) use 55 µs and five stages.
+
+## DCQCNSource
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `flow` | `size` in bytes, and `start_time` and an exclusive `finish_time` in seconds. | required |
+| `cc` | The controller. | required |
+| `host` | The sending `Host`. | required |
+| `mtu` | Largest packet in bytes. | required |
+| `pacing_interval` | Length of a tick in seconds. | one MTU at `cc.max_rate`, rounded up to whole ns |
+| `sink` | A `DCQCNSink` to register for this flow. | `None` |
+
+The source earns credit (bits it may send) at the current rate from the first tick, sends at most one packet per tick and carries unused credit forward. So a longer `pacing_interval` caps the throughput at `8 * mtu / pacing_interval` bits/s. The source never retries losses. It freezes its rate and completes `action` when it queues the last packet or reaches its last allowed tick.
+
+To [compare a run with Days](../days/scenarios.mdx), pass the pacing interval of the scenario explicitly, using 1 µs if the scenario omits it.
+
+## DCQCNSink
+
+`DCQCNSink(env, host=...)` sends a CNP for every marked packet. Set `cnp_interval` (seconds, default 0) to space the CNPs of each flow: `cnp_interval=50e-6` gives the paper's limit of one per 50 µs per flow.
+
+## With a RoCE sender
+
+A RoCE sender with DCQCN uses the ECN echoes on ACKs and NACKs in place of CNPs, even on stale replies. The final ACK freezes the controller before any timer due at the same time fires. With `variable_window=True`, the sender scales a positive `window` by the current rate divided by the maximum rate, rounded down to whole bytes, with a minimum of one.
+
+Examples: [`dcqcn.py`](../../../../examples/dcqcn.py) with RoCE senders, and [`dcqcn_source.py`](../../../../examples/dcqcn_source.py) with `DCQCNSource`.

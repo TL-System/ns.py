@@ -21,8 +21,9 @@ class ProxySink(_ProxyIO, PacketSink):
 
     Each flow owns one TCP connection or connected UDP socket, so responses
     retain their originating flow ID. Connecting has a one-second timeout.
-    ``close()`` releases all flows and cancels delayed sends. See docs/proxies.md
-    for wall-clock timing, UDP receive limits, and TCP EOF constraints.
+    ``close()`` releases all flows and cancels delayed sends. See
+    `docs/content/docs/emulation.mdx` for wall-clock timing, UDP receive limits, and
+    TCP EOF constraints.
 
     Parameters
     ----------

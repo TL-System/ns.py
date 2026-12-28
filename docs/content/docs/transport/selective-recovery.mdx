@@ -1,0 +1,96 @@
+---
+title: RoCE with selective recovery
+description: Keep the frames that arrive after a gap, and send only the missing ones again.
+---
+
+RoCE (remote direct memory access over Ethernet) with [Go-back-N](roce.mdx) sends everything after a lost frame again. With selective recovery, the receiver keeps what arrives after a gap and reports which frames it has, and the sender repeats only the missing ones. Use it when frames can be lost or arrive out of order, for example with [spraying](../routing/spraying.mdx).
+
+A port with room for two frames drops the third frame, which starts at byte 200. The receiver keeps the fourth, so the sender repeats only the third:
+
+```python title="selective.py"
+import simpy
+
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.roce_generator import SelectiveRoCE
+from ns.packet.roce_sink import SelectiveRoCESink
+from ns.port.port import Port
+
+env = simpy.Environment()
+
+# A port at half the hosts' rate, with room for two frames.
+a, b = Host(env, 8e9), Host(env, 8e9)
+port = Port(env, 4e9, qlimit=2)
+a.out, port.out, b.out = port, b, a
+
+sink = SelectiveRoCESink(env, host=b, size=400, mtu=100, reorder_packets=4)
+flow = Flow(0, 0, 1, size=400)
+sender = SelectiveRoCE(env, flow, host=a, sink=sink, rto=1e-6)
+
+# Note the first byte of every frame that the sender builds.
+frames = []
+sender.on_frame = frames.append
+
+ok = env.run(until=sender.action)
+print(ok, port.packets_dropped, [p.packet_id for p in frames])
+```
+
+```text title="Output"
+True 1 [0, 100, 200, 300, 200]
+```
+
+Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and one `SelectiveRoCESink` [receiver](../../../../ns/packet/roce_sink.py) per flow. The sender takes the MTU (largest payload of a frame) and `reorder_packets` from the sink, and registers the sink, so do not register it yourself. The two must be on different hosts in the same environment.
+
+## Sender
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `flow` | A `Flow` with the same size as the sink. | required |
+| `host` | The sending `Host`. | required |
+| `sink` | A fresh `SelectiveRoCESink`. | required |
+| `rto` | Retransmission timeout in seconds, positive. | required |
+| `retry_limit` | Retries without progress before the sender gives up. A positive integer. | 3 |
+| `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
+| `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
+| `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
+| `cc` | [`DCQCN`](dcqcn.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
+| `variable_window` | Scale `window` with the DCQCN rate. | `False` |
+
+## Sink
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `host` | The receiving `Host`. | required |
+| `size` | Flow size in bytes. | required |
+| `mtu` | Payload bytes of a full frame. | required |
+| `reorder_packets` | The reorder window in frames, from 1 to 32,640. | 64 |
+| `ack_size` | Bytes of a reply, at least 32. | 64 |
+| `rec_arrivals`, `rec_waits` | What to record. | `True` |
+
+## New data and repairs
+
+Both the packet limit (`reorder_packets`) and the optional byte `window` apply to new data. The card paces repairs like new data, also with DCQCN, but repairs can cross both limits.
+
+## What the sink reports
+
+- It remembers up to one window of frames, starting at the first missing one.
+- It also acknowledges duplicates up to one window behind.
+- Arrivals outside those bounds get no reply. All arrivals count in the sink statistics.
+- Only contiguous data advances `bytes_delivered`.
+- Each ACK reports this byte count, the PSN (byte offset) of the frame that caused it, that frame's CE bit (congestion mark), and which frames arrived in a slice of up to 64 positions beyond the gap.
+
+Late ACKs can fill gaps in the sender's record. They never undo an acknowledgment. There are no NACKs.
+
+## Timeouts
+
+As in Days (a network simulator written in Rust), this adapts the selective retransmission of Ultra Ethernet 1.0.2 to RoCE, with one fixed positive `rto` per flow and no packet trimming.
+
+1. The first outstanding frame starts the timer.
+2. On a timeout the sender queues the missing frames in order. It skips any that is acknowledged before its turn.
+3. Cumulative progress resets the timer and the retry count.
+4. Each timeout counts as a retry, even if the card is paused.
+5. After `retry_limit` retries without progress, the next timeout sets `sender.exhausted`.
+
+Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion. `sender.retransmissions` counts the repairs that actually started transmission, and `sender.timeouts` the timeouts.
+
+[`examples/selective_roce.py`](../../../../examples/selective_roce.py) compares the two recovery methods after three lost frames.

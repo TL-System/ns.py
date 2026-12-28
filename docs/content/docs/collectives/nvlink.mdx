@@ -1,0 +1,93 @@
+---
+title: NVLink
+description: Time the messages between GPUs of one server by a formula, and run hierarchical and NVLS AllReduce.
+---
+
+NVLink is NVIDIA's fast link between the GPUs of one server, joined by a switch called the NVSwitch. With [`NVLink`](../../../../ns/collectives/nvlink.py), a [collective](index.mdx) times a message between two GPUs of one server by a formula, without packets or queues, while messages between servers still cross the network. Use it for GPU clusters.
+
+## A hierarchical AllReduce
+
+Here the GPUs reduce and scatter inside their server, exchange blocks over TCP between servers, then gather inside the server. The rail fabric (a GPU network with one link per GPU) has two servers of two GPUs.
+
+```python title="hierarchical.py"
+import simpy
+
+from ns.collectives import hierarchical_all_reduce
+from ns.collectives.nvlink import NVLink
+from ns.collectives.runner import Collective
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(4, gpus_per_server=2, nics_per_asw=2, psws=1)
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+# 4 ranks, a vector of 2000 bytes. NVLink: 32 Gbit/s and 25 ns per hop.
+messages = hierarchical_all_reduce(4, 2000, gpus_per_server=2)
+run = Collective(net, messages, range(4), nvlink=NVLink(32e9, 25e-9))
+
+env.run(until=run.done)
+print(run.completion_time)  # in seconds
+```
+
+```text title="Output"
+4.06e-06
+```
+
+Pass the rail graph to `Network` once. When the collective starts, it reads the `server` attribute of each participating host from `net.graph`. `rail.build` sets it, and on your own graph every participating host needs it. Without `nvlink=`, every message goes through the network.
+
+Pass the schedule object that the function returned to `Collective`. Copying its messages into a plain list loses the NVLink timing rules of the collective.
+
+## Parameters
+
+`NVLink(rate, delay, *, mtu=1000, model="port")`
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `rate` | Link rate in bits/s, a positive whole number. | required |
+| `delay` | Propagation delay of one hop in seconds, at least 1 ns after rounding. | required |
+| `mtu` | Largest packet in bytes. | 1000 |
+| `model` | How the sends of an all-to-all share a port: `"port"` or `"load"`. | `"port"` |
+
+Share one `NVLink` object among all collectives of a run, and create them before the run starts.
+
+## The delay of a message
+
+```text
+delay = 2 * hop delay + port bytes * 8 / rate + min(size, mtu) * 8 / rate
+```
+
+The terms are the propagation from GPU to switch and from switch to GPU, the serialization (putting bytes onto the link) at the sender, and the serialization of one packet of up to `mtu` bytes at the switch. Each serialization is rounded up to whole nanoseconds. For 2,000 bytes alone on a port at 32 Gbit/s with 25 ns per hop, this is 50 + 500 + 250 = 800 ns.
+
+Port bytes is the size of the message itself, except in an all-to-all:
+
+| `model` | Port bytes of a message in an all-to-all |
+| --- | --- |
+| `"port"` | Assumes equal sizes: the size times the number of local sends of the sender. |
+| `"load"` | For unequal sizes: the larger of the bytes that leave the sender and the bytes that enter the receiver on that server. |
+
+## When a local message completes
+
+`run.started[i]` is the release time of message `i`. The sender's `acked[i]` fires before the receiver's `received[i]`, by the shortest delay of any message for that directed pair of GPUs minus 1 ns. As in Days, the simulator that ns.py [compares with](../days/index.mdx), this counts all collectives of the run that share the `NVLink` object. An arrival comes before a sender timer at the same instant. `done` waits for both ends.
+
+As in Days, a ring that runs entirely on one server (all ranks) is timed as a whole, with one timer per rank. Its messages share the finish time of the rank and have no individual releases, so `started` stays empty. Each step of such a ring takes the delay of one block of `size // ranks // channels` bytes, with all channels on the port. A ring too small for one byte per block raises `ValueError`. Without `channels=`, Days counts one channel per rank.
+
+## NVLS: the switch adds the vectors
+
+NVLS (NVLink SHARP) lets the NVSwitch add up the data that passes through it and send the sum back to all GPUs. In `nvls_all_reduce` one rank, the head, stands for the switch: every other rank sends it its stripe (part of the vector), and it sends each of them the sum. All ranks must be on one server.
+
+For two GPUs on one server, call `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)` with hosts `[0, 1]`. After all contributions have arrived, the head spends `reduce` seconds and serializes the stripe once for all recipients. Stripes at the same head share its port: with `m` stripes there, one of `b` bytes is serialized as `m * b` bytes.
+
+| Argument | Meaning | Default |
+| --- | --- | --- |
+| `ranks`, `size` | Number of ranks and whole vector in bytes. | required |
+| `head` | Rank that stands for the switch. | 0 |
+| `reduce` | Reduction time in seconds per stripe. | 0 |
+| `heads` | Distinct ranks that take turns as head. Used in place of `head`. | `None` |
+| `chunk_bytes` | Bytes per head in a full round, one chunk for every head. | `None`: the whole vector |
+
+The last, partial round is divided among the heads and rounded up to a multiple of 16 KiB per stripe. The stripes do not wait for one another. A run without `nvlink=` ignores `reduce`, and then the head needs a network link as fast as the switch. To repeat a Days run, pass its positive `reduce_ns` in seconds: the default in ns.py is zero.
+
+## Examples and source
+
+[`nvlink.py`](../../../../examples/collectives/nvlink.py) compares NVLink with the network, [`hierarchical.py`](../../../../examples/collectives/hierarchical.py) compares the hierarchical AllReduce with a ring, and [`nvls.py`](../../../../examples/collectives/nvls.py) uses one and four heads. The source is [`nvlink.py`](../../../../ns/collectives/nvlink.py).

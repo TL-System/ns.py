@@ -19,7 +19,8 @@ terminal. For example, with the TCP echo programs next to this file:
 
 All four arguments of the proxy are required. It closes its sockets even when
 the simulation is interrupted, and uses a plain SimPy Environment, which the
-proxies keep in step with the clock on the wall. See docs/proxies.md.
+proxies keep in step with the clock on the wall. See
+docs/content/docs/emulation.mdx.
 """
 
 import argparse

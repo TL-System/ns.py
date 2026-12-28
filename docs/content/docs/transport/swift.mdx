@@ -1,0 +1,106 @@
+---
+title: Swift
+description: Control the window by delay, with a second window for the buffer of the receiving card.
+---
+
+Swift is congestion control that reads congestion from delay, so it needs no help from switches. It adjusts two windows, counted in packets. One follows the round-trip delay through the network (the fabric delay), the other the fill of the receiver's buffer. The smaller window governs the [sender](../../../../ns/packet/swift.py), which runs over RoCE (remote direct memory access over Ethernet).
+
+A host sends at 8 Gbit/s into a 4 Gbit/s switch output. The delay target is 8,000 ns plus 1,000 ns for each of the two forward links. The smoothed delay reaches 31,777 ns at 80 µs and falls to 10,018 ns at 200 µs:
+
+```python title="swift_delay.py"
+import simpy
+
+from ns.flow.flow import Flow
+from ns.flow.swift import Swift
+from ns.host.host import Host
+from ns.packet.roce_sink import SwiftSink
+from ns.packet.swift import SwiftRoCE
+from ns.scheduler.fifo import FIFOServer
+
+env = simpy.Environment()
+
+# An 8 Gbit/s host sends through a 4 Gbit/s output. Replies go straight back.
+a, b = Host(env, 8e9), Host(env, 8e9)
+queue = FIFOServer(env, 4e9)
+a.out = queue
+queue.out = b
+b.out = a
+
+flow = Flow(0, 0, 1, size=256_000, path=[0, "switch", 1])
+cc = Swift(initial_cwnd=16, base_target_ns=8000)
+sink = SwiftSink(env, host=b, size=256_000, rx_service_rate=8e9)
+sender = SwiftRoCE(env, flow, host=a, mtu=1000, rto=100e-6, cc=cc, sink=sink)
+
+for us in (20, 50, 80, 100, 200, 300, 400):
+    env.run(until=us * 1e-6)
+    print(us, "us,", cc.smoothed_delay_ns, "ns of fabric delay,", queue.total_packets(), "waiting")
+
+env.run()
+assert sender.snd_una == sink.bytes_delivered == 256_000
+```
+
+```text title="Output"
+20 us, 8363 ns of fabric delay, 9 waiting
+50 us, 23067 ns of fabric delay, 14 waiting
+80 us, 31777 ns of fabric delay, 6 waiting
+100 us, 15188 ns of fabric delay, 2 waiting
+200 us, 10018 ns of fabric delay, 3 waiting
+300 us, 10003 ns of fabric delay, 3 waiting
+400 us, 10000 ns of fabric delay, 3 waiting
+```
+
+Give each flow its own [controller](../../../../ns/flow/swift.py), `Swift`, and its own [sink](../../../../ns/packet/roce_sink.py), `SwiftSink`.
+
+## Sender
+
+`SwiftRoCE(env, flow, host=..., mtu=..., rto=..., cc=..., sink=...)` takes `priority` as well, as the other [RoCE senders](roce.mdx) do. `mtu` is the largest payload in bytes. `rto` is the first and smallest retransmission timeout in seconds, 0 for none. The sender fills in the controller's flow size, MTU, smallest timeout and number of links.
+
+## Controller
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `base_target_ns` | Target fabric delay before hops and scaling, in ns. | 25,000 |
+| `hop_ns` | Added to the target for each forward link, in ns. | 1000 |
+| `hops` | Forward links of the path. See below. | 0 |
+| `flow_scale_ns` | Most extra delay that a small window can earn, in ns. 0 is off. | 0 |
+| `min_cwnd` | Smallest window in packets. | 0.001 |
+| `max_cwnd` | Largest window in packets, 1 to 65536. | 1000 |
+| `initial_cwnd` | First value of both windows, in packets. | 1 |
+| `ai` | Additive increase in packets. | 1 |
+| `beta` | Gain of the cut for delay, 0 to 1. | 0.8 |
+| `max_cut` | Largest fraction that one cut removes, and the cut for a loss. Below 1. | 0.5 |
+| `ema_alpha` | Weight of a new sample in the moving averages. | 0.25 |
+| `rx_target` | Target level of the receiver's buffer, 1 to 31. | 16 |
+| `mtu`, `total_bytes`, `min_rto_ns` | Set by the sender. | 1000, `None`, 0 |
+
+The target counts the links on the way to the receiver. After `net.route` on a `Network` the sender knows their number. Without it, include both hosts in `flow.path`, or set `Swift(hops=...)`. With none of these, the sender assumes one link. Read the current target in `cc.target_delay`.
+
+## Sink
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `rx_service_rate` | How fast the application reads the buffer, in bits/s. | 100 Gbit/s |
+| `rx_packets` | Most frames in the buffer, 1 to 4096. | 64 |
+| `rx_bytes` | Most payload bytes in the buffer, at least one full frame (or the whole flow, if that is smaller). | `rx_packets` times the MTU |
+
+The other arguments are those of [`RoCESink`](roce.mdx).
+
+## The delay sample
+
+Both cards stamp the start of transmission. On each reply the sender subtracts the time that the reply waited at the receiver from the raw round-trip time (RTT). The time to send the frames in both directions counts. So does the time in **every** stage of a [shared buffer chain](../building/shared-buffers.mdx). Keep the usual `zero_downstream_buffer` and `zero_buffer` connections, and the last stage releases the space. Swift needs no switch telemetry and ignores ECN.
+
+## The receiver's buffer
+
+The receiving card keeps each frame until the application has read it, at `rx_service_rate`. It reserves a slot and the frame's bytes even for duplicates and for frames beyond a gap. If either limit would be exceeded, it refuses the frame and sends a resource NACK (a reply that says there was no room).
+
+Each admission and each release updates two moving averages, of frames and of bytes. The fuller of the two determines `sink.rx_level`, from 0 to 31. Both averages, the RTT and the fabric delay share `ema_alpha`. `sink.used_packets` and `sink.used_bytes` give the current occupancy. If an arrival and a read finish in the same nanosecond, the arrival goes first. The card catches up on arrivals and reads without scheduling events for the reads.
+
+## Sending and recovery
+
+- The sender rounds `cc.cwnd` down to a whole number of packets. Below one, it sends one packet at a time and spaces the starts by `cc.gap` ns. A scheduled tick waits for the full gap, then checks it again.
+- Like Days (a network simulator written in Rust), Swift uses Go-back-N: after a loss it sends everything from the first missing byte again.
+- The single timer runs only while frames are in flight. When it expires, the next timeout is twice the smoothed RTT, with `rto` as the floor.
+- The first timeout in a row can cut the fabric window, and the fifth puts it at its minimum.
+- With `rto=0`, a lost frame, or an ACK cadence larger than the window, can stall a flow.
+
+[`examples/swift.py`](../../../../examples/swift.py) shows the window while other traffic comes and goes.

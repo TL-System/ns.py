@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-The `ns/` package contains the simulator core, grouped by concern (`collectives`, `demux`, `flow`, `host`, `packet`, `port`, `scheduler`, `shaper`, `switch`, `topos`, `utils`). Mirror that layout when adding primitives so imports stay predictable. Keep runnable scenarios in `examples/` so they double as integration tests (e.g., `uv run python examples/basic.py`). Architecture notes, diagrams, and references belong in `docs/`. Treat `build/` as disposable packaging output and keep generated wheels out of commits.
+The `ns/` package contains the simulator core, grouped by concern (`collectives`, `demux`, `flow`, `host`, `packet`, `port`, `scheduler`, `shaper`, `switch`, `topos`, `utils`). Mirror that layout when adding primitives so imports stay predictable. Keep runnable scenarios in `examples/` so they double as integration tests (e.g., `uv run python examples/basic.py`). The documentation website is in `docs/`, its pages in `docs/content/docs/`; `docs/README.md` says how to write and preview them. Change the pages together with the code they describe. Treat `build/` as disposable packaging output and keep generated wheels out of commits.
 
 ## Build, Test, and Development Commands
 Develop on Python 3.15 (see `.python-version`). Keep Python 3.14 support,

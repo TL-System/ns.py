@@ -8,7 +8,8 @@ back. So real traffic experiences the delays of the simulated network.
 There are two clocks. Simulation time is `env.now`. Wall time is real time, read
 with `time.monotonic()`. The polling loop keeps simulation time in step with
 wall time, and a packet is not handed to an application until as much wall time
-has passed as the simulated network took. See `docs/proxies.md`.
+has passed as the simulated network took. See
+`docs/content/docs/emulation.mdx`.
 
 `_ProxyIO` holds what both ends share.
 """

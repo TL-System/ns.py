@@ -1,0 +1,62 @@
+---
+title: ECMP on rail fabrics
+description: Route GPU messages through a rail fabric, with separate paths for data and replies.
+---
+
+In a [rail fabric](../../../../ns/topos/rail.py), the GPUs at the same position in their servers form a rail and share a rail switch. A GPU sends through its rail switch. When the destination is on another rail switch, each rail switch independently hashes the header of the outgoing packet to choose a spine switch. This is equal-cost multipath routing (ECMP). `rail.ECMP` computes these paths as Days (a network simulator written in Rust) does.
+
+Keep one `rail.ECMP` per run, and call `routes` once per message, in flow order. Each new message from GPU 1 to GPU 2 gets the next source port, so it can take a different path. Retries keep the same paths.
+
+```python title="rail_replies.py"
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos import rail
+from ns.topos.network import Network
+
+env = simpy.Environment()
+graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
+
+# The network's default rate is for the 8 Gbit/s NIC links. The uplinks are faster.
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "rail_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+router = rail.ECMP(graph)
+
+# Two messages from GPU 1 to GPU 2, each with its own data and reply path.
+for fid, start in enumerate([0, 10e-6]):
+    path, reply = router.routes(1, 2)
+    net.route(fid, path, reply_path=reply)
+    stream = Flow(fid, 1, 2, size=2000, start_time=start)
+    net.hosts[2].receivers[fid] = TCPSink(env, host=net.hosts[2])
+    TCPPacketGenerator(env, stream, TCPReno(mss=1000, cwnd=2000), host=net.hosts[1])
+
+env.run()
+print(net.switches[9].demux.packets_received, net.switches[8].demux.packets_received)
+```
+
+```text title="Output"
+2 6
+```
+
+Spine 9 carries the first two data packets. Spine 8 carries the next two and all four ACKs.
+
+## The fabric and the router
+
+`rail.build(gpus, gpus_per_server, nics_per_asw, psws)` takes four positive integers: the number of GPUs (a multiple of `gpus_per_server`), the GPUs per server, the servers per segment (a group of servers with its own rail switches) and the number of spine switches. Only a fabric of a single segment may be partially full. GPU host IDs start at zero.
+
+`router.routes(src, dst)` takes two different GPUs and returns `(path, reply_path)`. Give both paths from one call to the network, because a second call takes the next source port. The first message of each ordered pair of GPUs has source port 10000. GPUs on the same rail switch have only one path.
+
+## Reply paths
+
+By default, replies retrace the data path. Pass `reply_path` to [`net.route`](../../../../ns/topos/network.py) to send them another way. Both paths must join the same two hosts in opposite directions, follow existing links and visit no node twice.
+
+- ACKs and NACKs, with any ECN echo (congestion mark) that they carry, and congestion notifications (CNPs) follow the reply path, under the data flow's ID.
+- [PFC](../queues/pfc.mdx) pause frames and [credit returns](../queues/credits.mdx) do not follow it. They travel one link back to the transmitter that sent the packet, on either path. Set their `reverse_delay` to the propagation delay of the link.
+- [HPCC](../transport/hpcc.mdx) reserves room for one stamp per data switch. ACKs and NACKs carry those stamps unchanged, even when they visit more or fewer switches on the way back.
+
+[`examples/rail_ecmp.py`](../../../../examples/rail_ecmp.py) shows two messages colliding on one spine.
