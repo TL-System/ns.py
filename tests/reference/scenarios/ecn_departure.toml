@@ -1,0 +1,78 @@
+# Marks at departure without trimming: DCTCP and DCQCN share a queue.
+seed = 9
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 8
+gpus_per_server = 1
+nics_per_asw = 8
+psws = 1
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 0
+discipline = "WRR"
+weights = [2, 1]
+drop = "TailDrop"
+ecn_capacity_bytes = 60000
+ecn = { kmin_bytes = 4000, kmax_bytes = 16000, pmax = 0.2 }
+ecn_mark = "departure"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 120000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "DCTCP"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[1, 7]]
+[flow.traffic]
+initial_delay = 0.000003
+size = 120000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "DCTCP"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[2, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 120000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "dcqcn"
+retransmit_timeout_ns = 100000
+[flow.traffic.dcqcn]
+max_rate_gbps = 8
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 7]]
+[flow.traffic]
+initial_delay = 0.00001
+size = 120000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "dcqcn"
+retransmit_timeout_ns = 100000
+[flow.traffic.dcqcn]
+max_rate_gbps = 8

@@ -1,0 +1,88 @@
+---
+title: Packet trimming
+description: Cut a packet that finds a full queue down to its headers, so that its sender repeats it after one round trip.
+---
+
+A switch without room for a packet normally drops it, and the sender learns of the loss from a timeout. With packet trimming the switch cuts the packet down to its headers and sends these on, ahead of all data. The receiver sees which packet is missing and asks for it with a NACK (negative acknowledgment). ns.py follows section 4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). Give a `Network` a [`Trim`](../../../../ns/scheduler/trim.py) as `trim=`, and use [`SelectiveRoCE`](../transport/selective-recovery.mdx) senders.
+
+Two hosts send 20 packets each to a third one, and the queue has room for four:
+
+```python title="trimming.py"
+import networkx as nx
+import simpy
+
+from ns.flow.flow import Flow
+from ns.packet.roce_generator import SelectiveRoCE
+from ns.packet.roce_sink import SelectiveRoCESink
+from ns.scheduler.trim import Trim
+from ns.topos.network import Network
+
+graph = nx.star_graph(["switch", "a", "b", "c"])
+for node in graph:
+    graph.nodes[node]["type"] = "switch" if node == "switch" else "host"
+
+for trim in (None, Trim(capacity=10_000)):
+    env = simpy.Environment()
+    net = Network(env, graph, rate=8e9, delay=1e-6, waiting_limit=4, trim=trim)
+    senders = []
+    for src in ("a", "b"):
+        net.route(src, [src, "switch", "c"])
+        sink = SelectiveRoCESink(env, host=net.hosts["c"], size=20_000, mtu=1000)
+        flow = Flow(src, src, "c", size=20_000)
+        senders.append(
+            SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, retry_limit=1000)
+        )
+    env.run(until=env.all_of([sender.action for sender in senders]))
+
+    dropped = net.ports["switch", "c"].packets_dropped
+    timeouts = sum(sender.timeouts for sender in senders)
+    print(f"{env.now * 1e6:.1f} us, {dropped} dropped, {timeouts} timeouts")
+```
+
+```text title="Output"
+1033.3 us, 17 dropped, 1 timeouts
+46.3 us, 0 dropped, 0 timeouts
+```
+
+## Two queues
+
+Every switch output gets a second queue, the high queue. It holds the trimmed packets and all packets without data: the ACKs and NACKs of every flow, TCP included, and congestion notifications.
+
+- The high queue goes first. The scheduler of the output, such as FIFO or DRR, chooses among data only when the high queue is empty. A packet in service always finishes.
+- The limit of the data queue stays `waiting_limit`, or the capacity of an [`ECNRamp`](ecn.mdx). It then counts data only.
+- Data that finds no room is trimmed if it comes from a `SelectiveRoCE` sender. It keeps its congestion mark. Other data is dropped, because its receiver would not ask for one packet.
+- Trimmed packets and control packets are never marked and never trimmed again. If the high queue has no room, they are dropped, and the timeout of the sender repairs the loss.
+
+| Argument of `Trim` | Meaning | Default |
+| --- | --- | --- |
+| `capacity` | Most bytes in the high queue when a trimmed packet joins it. The specification recommends one bandwidth-delay product. | required |
+| `size` | Bytes of a trimmed packet, at least 64. | 64 |
+| `control_capacity` | Most bytes in the high queue when a control packet joins it. At least `capacity`. | `capacity` |
+
+`net.ports[u, v].packets_trimmed` counts the packets that this output trimmed and kept. `packets_dropped` counts those that it dropped, also after trimming them. `net.ports[u, v].size(HIGH)`, with `HIGH` from the same module, is the number of packets waiting in the high queue.
+
+## What the sender does
+
+The NACK names one packet. The sender repeats it at its next turn, before new data and without waiting for the window, unless an ACK for it arrives first. The NACK also starts the timeout again.
+
+With [feedback spraying](../routing/spraying.mdx) the NACK reports the entropy value of the packet as congested. If the last switch trimmed the packet, this needs a mark too, since every path ends with that link.
+
+**Set `retry_limit` to thousands.** Each NACK for the first missing packet counts as a retry, and a trimmed packet costs a round trip and not a timeout. In an incast (many hosts sending to one) a small limit ends a flow within a fraction of a millisecond.
+
+Trimming does not slow a sender down. If more hosts send to one link at a fixed rate than about the size of a packet divided by the size of a trimmed one, the headers alone fill the link and no data arrives.
+
+## What does not go together
+
+- PFC and credits, because they prevent the losses that trimming repairs.
+- WFQ, whose clock assumes that data gets the whole link.
+- `buffer_size`. Use `waiting_limit` or an ECN ramp.
+- `DCQCN` with a `SelectiveRoCE` sender. It reads only marks and would not notice a trimmed packet.
+
+## Differences from the specification
+
+- A packet joins a queue only if it fits as a whole. The specification compares the bytes before the packet with a threshold.
+- There are two classes and not three: trimmed packets share the high queue with control packets.
+- The receiver sends no NACK for a packet outside its reorder window.
+- The specification also trims data that is delivered in order. ns.py does not.
+
+[`examples/trimming.py`](../../../../examples/trimming.py) shows an incast of eight hosts with and without trimming.

@@ -35,6 +35,7 @@ from ns.scheduler.base import Classifier, Scheduler, by_flow
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
+from ns.scheduler.trim import Trim
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
 from ns.topos.routing import SprayFeedback, entropy_paths, spray_flow_key, spray_indices
@@ -188,6 +189,11 @@ class Network:
         whether every switch output stamps HPCC data packets with its queue and
         link state (HPCC is a congestion control that reads these stamps).
         Defaults to False.
+    trim: Trim or None
+        cuts data of `SelectiveRoCE` that finds no room at a switch output down
+        to its headers, instead of dropping it (see `ns.scheduler.trim`). Needs
+        `waiting_limit` or `ecn`. Not together with `pfc`, `credit`,
+        `buffer_size` or "WFQ". Defaults to None.
 
     Example
     -------
@@ -237,12 +243,15 @@ class Network:
         pfc: PFC | None = None,
         credit: Credit | None = None,
         telemetry: bool = False,
+        trim: Trim | None = None,
     ) -> None:
         # Refuse input that would otherwise fail later with a puzzling message.
         if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
             raise ValueError("Use a simple undirected graph without self-loops.")
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")
+        if trim is not None and buffer_size is not None:
+            raise ValueError("Trimming needs a waiting_limit, not a buffer size.")
 
         for node, kind in graph.nodes(data="type"):
             if kind not in ("host", "switch"):
@@ -302,6 +311,9 @@ class Network:
                 credit=credit if graph.nodes[v]["type"] == "switch" else None,
             )
 
+            # Its selective RoCE senders check their settings against this.
+            host.trim = trim
+
             # The host is also the sender of its link.
             self.hosts[u] = self.ports[u, v] = host
 
@@ -329,6 +341,7 @@ class Network:
                     pfc=pfc,
                     credit=pools,
                     telemetry=telemetry,
+                    trim=trim is not None,
                 )
             else:
                 switch = FairPacketSwitch(
@@ -362,6 +375,9 @@ class Network:
                 # An ECN ramp limits the queue in bytes, which replaces the limit
                 # in packets.
                 port.waiting_limit = waiting_limit if ecn is None else 0
+                if trim is not None:
+                    assert isinstance(port, Scheduler)
+                    port.set_trim(trim, last_hop=v in self.hosts)
 
                 self.ports[u, v] = port
                 self.port_numbers[u, v] = i

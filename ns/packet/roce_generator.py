@@ -26,6 +26,7 @@ first unacknowledged byte and sends everything from there again. `SelectiveRoCE`
 repeats only the frames that the receiver has not reported.
 """
 
+from bisect import bisect_left
 from collections import deque
 from collections.abc import Callable, Hashable
 from math import isfinite
@@ -38,7 +39,14 @@ from ns.flow.hpcc import HPCC
 from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.packet import Packet
-from ns.packet.roce_sink import RoCESink, SelectiveAck, SelectiveRoCESink, SwiftSink
+from ns.packet.roce_sink import (
+    RoCESink,
+    SelectiveAck,
+    SelectiveNack,
+    SelectiveRoCESink,
+    SwiftSink,
+)
+from ns.scheduler.trim import Trim
 from ns.utils.schedule import TIMER, call_at, seconds, serialization_ns, to_ns
 from ns.utils.timer import Timer
 
@@ -146,6 +154,9 @@ class RoCEPacketGenerator:
 
     # Whether packets may overtake each other without being taken for lost.
     accepts_reordering = False
+
+    # Whether a switch may trim a frame that finds no room (`ns.scheduler.trim`).
+    _trimmable = False
 
     def __init__(
         self,
@@ -447,6 +458,9 @@ class RoCEPacketGenerator:
         packet.sent_time = self.env.now
         packet.ect = True
 
+        # Only a receiver with selective recovery can ask for one trimmed frame.
+        packet.trimmable = self._trimmable
+
         # A repeat takes the present label as well, not that of the first copy.
         packet.flow_label = self.flow_label
 
@@ -454,6 +468,7 @@ class RoCEPacketGenerator:
         first_outstanding = not self._in_flight()
         if psn < self.bytes_emitted:
             self.retransmissions += 1
+            packet.retransmission = True
             self.next_psn = self._next_psn(size)
         else:
             self.next_psn = self.bytes_emitted = psn + size
@@ -579,12 +594,17 @@ class SelectiveRoCE(RoCEPacketGenerator):
     """Pace new frames and repairs on the same card as Go-back-N.
 
     Like Days' executor/src/roce_selective.rs, adapt Ultra Ethernet 1.0.2
-    §§3.5.11–12 to RoCE with one fixed timeout per flow and no packet trimming.
+    §§3.5.11–12 to RoCE with one fixed timeout per flow.
 
     Each reply says which frames arrived beyond the first gap. When the timeout
     expires, the sender queues the sent frames that no reply has reported as
     "repairs", and sends them before any new data. Repairs are not held back by a
     window.
+
+    A network with `trim=` also returns a NACK for every frame that a switch
+    trimmed. The sender then repairs just this frame, without waiting for the
+    timeout. Each NACK for the first missing frame counts as a retry and costs
+    only a round trip, so set ``retry_limit`` to thousands with trimming.
 
     Take the MTU and reorder window from the sink. Set a positive ``rto`` in
     seconds for the oldest missing frame. Yield ``action`` for True on the
@@ -595,7 +615,8 @@ class SelectiveRoCE(RoCEPacketGenerator):
     sink: SelectiveRoCESink
         a fresh receiver on another host. It is registered for this flow.
     retry_limit: int
-        timeouts in a row, without progress, that are answered with repairs.
+        timeouts, and NACKs for the first missing frame, that are answered with
+        repairs without progress in between.
         Defaults to 3. The next one gives up.
     cc: DCQCN or None
         a congestion controller. Defaults to None. HPCC is not supported.
@@ -605,6 +626,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
     """
 
     accepts_reordering = True
+    _trimmable = True
 
     def __init__(
         self,
@@ -643,6 +665,8 @@ class SelectiveRoCE(RoCEPacketGenerator):
                 )
         if sink._bound:
             raise ValueError("Use a fresh selective sink for each flow.")
+        if host.trim is not None:
+            self._check_trim(host.trim, sink, cc)
         super().__init__(
             env,
             flow,
@@ -723,6 +747,41 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self.retry_count = 0
         return self.snd_una > old
 
+    @staticmethod
+    def _check_trim(trim: Trim, sink: SelectiveRoCESink, cc: DCQCN | None) -> None:
+        """Refuse settings with which trimming could not work."""
+        if isinstance(cc, DCQCN):
+            # It would not slow down, and the headers would fill the link.
+            raise ValueError("DCQCN reads only marks and does not see that a packet was trimmed.")
+        if sink.mtu <= trim.size:
+            raise ValueError("A trimmed packet must be smaller than a full frame.")
+        assert trim.control_capacity is not None
+        if sink.ack_size > trim.control_capacity:
+            raise ValueError("A reply must fit into the queue of control packets.")
+
+    def _outstanding(self, psn: int) -> bool:
+        """Whether a frame was sent and no reply has reported it."""
+        return self.snd_una <= psn < self.bytes_emitted and psn not in self._acked
+
+    def _negative(self, nack: SelectiveNack) -> bool:
+        """Queue the one frame that a NACK names (Ultra Ethernet 1.1, section 3.5.12.7).
+
+        Return whether it was newly queued.
+        """
+        psn = nack.packet_id
+        if not self._outstanding(psn) or psn in self._repairs:
+            return False
+
+        # NACKs for the first missing frame count as retries, like timeouts.
+        if psn == self.snd_una:
+            if self.retry_count >= self.retry_limit:
+                self.exhausted = True
+                self._repairs.clear()
+                return False
+            self.retry_count += 1
+        self._repairs.insert(bisect_left(self._repairs, psn), psn)
+        return True
+
     def _settle(self, restart: bool, feedback: Packet | None = None) -> None:
         """Finish a reply or a timeout: end the flow or go on, then set the timer."""
 
@@ -776,6 +835,27 @@ class SelectiveRoCE(RoCEPacketGenerator):
 
         # Late replies, after success or giving up, are ignored.
         if self.action.triggered:
+            return
+
+        if isinstance(packet, SelectiveNack):
+            psn = packet.packet_id
+            if not 0 <= psn < self.bytes_emitted or psn % self.mtu:
+                raise ValueError("A selective NACK must name a sent frame.")
+
+            # The path is congested if a switch before the last one had no room (reason 1). The last
+            # link is on every path, so there only a mark counts (section 3.6.12.3, `OnNACK`).
+            spray = self.host.spray_feedback.get(self.flow.fid)
+            value = packet.spray_value
+            if (
+                spray is not None
+                and value is not None
+                and self._outstanding(psn)
+                and (packet.reason == 1 or packet.ece)
+            ):
+                spray.penalize(value, to_ns(self.env.now))
+
+            # Every NACK that queues a repair starts the timer again.
+            self._settle(self._negative(packet), packet)
             return
 
         # The cumulative offset must be a frame boundary within the sent bytes.

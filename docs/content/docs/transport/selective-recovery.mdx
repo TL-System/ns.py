@@ -49,7 +49,7 @@ Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and on
 | `host` | The sending `Host`. | required |
 | `sink` | A fresh `SelectiveRoCESink`. | required |
 | `rto` | Retransmission timeout in seconds, positive. | required |
-| `retry_limit` | Retries without progress before the sender gives up. A positive integer. | 3 |
+| `retry_limit` | Retries without progress before the sender gives up. A positive integer. Use thousands with [trimming](../queues/trimming.mdx). | 3 |
 | `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
 | `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
 | `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
@@ -79,11 +79,11 @@ Both the packet limit (`reorder_packets`) and the optional byte `window` apply t
 - Only contiguous data advances `bytes_delivered`.
 - Each ACK reports this byte count, the PSN (byte offset) of the frame that caused it, that frame's CE bit (congestion mark), and which frames arrived in a slice of up to 64 positions beyond the gap.
 
-Late ACKs can fill gaps in the sender's record. They never undo an acknowledgment. There are no NACKs.
+Late ACKs can fill gaps in the sender's record. They never undo an acknowledgment. The sink sends a NACK only for a frame that a switch [trimmed](../queues/trimming.mdx). The sender then repeats this frame without waiting for the timeout.
 
 ## Timeouts
 
-As in Days (a network simulator written in Rust), this adapts the selective retransmission of Ultra Ethernet 1.0.2 to RoCE, with one fixed positive `rto` per flow and no packet trimming.
+As in Days (a network simulator written in Rust), this adapts the selective retransmission of Ultra Ethernet 1.0.2 to RoCE, with one fixed positive `rto` per flow.
 
 1. The first outstanding frame starts the timer.
 2. On a timeout the sender queues the missing frames in order. It skips any that is acknowledged before its turn.

@@ -63,6 +63,7 @@ from ns.utils.schedule import (
 if TYPE_CHECKING:
     from ns.demux.flow_label import FlowLabels
     from ns.packet.roce_generator import RoCEPacketGenerator
+    from ns.scheduler.trim import Trim
     from ns.topos.routing import SprayFeedback
 
 
@@ -157,6 +158,9 @@ class Host:
         # Only flows that avoid marked entropy values need state on this host.
         self.spray_feedback: dict[Hashable, SprayFeedback] = {}
 
+        # The trimming of the switches, if any, for the checks of `SelectiveRoCE`.
+        self.trim: Trim | None = None
+
         # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
         self.packets_sent = 0
@@ -214,8 +218,13 @@ class Host:
         # A reply that reports congestion puts a hold on the entropy value
         # that its data packet used (see `ns.topos.routing.SprayFeedback`).
         # Apply the echo before the sender can send in response to it.
-        # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
-        if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
+        # DCTCP and selective RoCE set ECE. A CNP is itself a mark. A selective
+        # NACK follows a rule of its own, which only its sender can check.
+        if (
+            self.spray_feedback
+            and (packet.ece or packet.kind == "dcqcn_cnp")
+            and packet.kind != "roce_selective_nack"
+        ):
             spray = self.spray_feedback.get(flow)
             if spray is not None and packet.spray_value is not None:
                 spray.penalize(packet.spray_value, to_ns(self.env.now))

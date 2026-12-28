@@ -66,6 +66,9 @@ class WFQServer(Scheduler):
     The remaining parameters are those of `ns.scheduler.base.Scheduler`.
     """
 
+    # The clock assumes that its classes get the whole link.
+    accepts_trimming = False
+
     def __init__(
         self,
         env: simpy.Environment,

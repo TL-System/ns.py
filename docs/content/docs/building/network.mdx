@@ -62,6 +62,7 @@ The graph is a simple undirected `networkx.Graph`: at most one edge between two 
 | `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | `None` | [ECN](../queues/ecn.mdx) |
 | `pfc` | A `PFC` that pauses the sender before a long queue, and hosts too with `host_links=True`. | `None` | [PFC](../queues/pfc.mdx) |
 | `credit` | A `Credit` for every link into a switch. Not together with `pfc`. | `None` | [Credits](../queues/credits.mdx) |
+| `trim` | A `Trim` that cuts data without room down to its headers. | `None` | [Trimming](../queues/trimming.mdx) |
 | `telemetry` | Switches stamp HPCC data packets with their queue and link state. | `False` | [HPCC](../transport/hpcc.mdx) |
 
 PAUSE frames and credits take the `reverse_delay` of `pfc` or `credit` to travel back. It defaults to zero and does not follow the delay of the link, so set it to the link delay.

@@ -29,6 +29,10 @@ uv run --locked python -m tests.reference.scenarios.replay
   group does. If Days numbers them in another way, translate the numbers before comparing.
 - With `policy = "Adaptive"`, the route of a data packet is written link by link. A dropped packet has
   the links up to the output that dropped it.
+- With `[switch.trim]`, the row of `arrivals.csv` says `trimmed` where a switch trims a packet and keeps
+  it, and where a trimmed packet reaches its receiver. A trimmed packet at a later switch is
+  `admitted`. `packets.csv` has the size before trimming. The NACK has the kind `roce_selective_nack`.
+  Days must use these names, or they must be translated.
 
 | Scenario | Table | What happens |
 | --- | --- | --- |
@@ -44,3 +48,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `adaptive_rail` | `[routing] policy = "Adaptive"` | Three flows choose among four slow uplinks with short queues. The chosen queue drops packets while others have room. |
 | `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
 | `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |
+| `trim_incast` | `[switch.trim]` | Four senders, one queue of three packets at the last switch, and little room for headers, so timeouts repair the rest. One tail of 40 bytes keeps its size. |
+| `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |
+| `trim_classes` | the same, `ecn_mark = "departure"` | Two DRR classes. TCP and Go-back-N RoCE lose packets, selective RoCE has them trimmed, and all replies go first. |
+| `ecn_departure` | `ecn_mark = "departure"` in `[switch]` | DCTCP and DCQCN share a queue with a ramp of marks. |

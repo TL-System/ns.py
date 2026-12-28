@@ -64,6 +64,9 @@ class SimplePacketSwitch:
     flow_classes: function
         maps a packet to its class, used by the FIFOServer outputs only.
         Defaults to the flow ID.
+    trim: bool
+        whether to build FIFOServer outputs so that they can trim packets. Call
+        `set_trim` on each afterwards. Defaults to False.
     """
 
     def __init__(
@@ -80,11 +83,12 @@ class SimplePacketSwitch:
         credit: PortCredits = None,
         telemetry: bool = False,
         flow_classes: Classifier = by_flow,
+        trim: bool = False,
     ) -> None:
         self.env = env
 
         # Without any mechanism, the cheaper one-event `Port` does the job.
-        if ecn is None and pfc is None and credit is None and not telemetry:
+        if ecn is None and pfc is None and credit is None and not telemetry and not trim:
             self.ports = self.egress_ports = [
                 Port(
                     env, port_rate, qlimit=buffer_size, element_id=f"{element_id}_{i}", debug=debug

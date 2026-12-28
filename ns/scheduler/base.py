@@ -86,6 +86,7 @@ from ns.port.wire import Wire
 from ns.scheduler.credit import Credit, CreditReturn, refuse_loss
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC, PFCMonitor
+from ns.scheduler.trim import HIGH, HighQueue, Trim
 from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import FORGOTTEN_FLAG, RetainedStore, remove_packet
 from ns.utils.schedule import (
@@ -226,6 +227,9 @@ class Scheduler:
         whether to stamp HPCC data packets. Defaults to False.
     """
 
+    # Whether packets that skip the discipline would spoil its choices.
+    accepts_trimming = True
+
     # Keep the added link state out of the ordinary attribute dictionary.
     # Large dictionaries slow even plain DRR. Users can still add attributes.
     __slots__ = (
@@ -238,6 +242,7 @@ class Scheduler:
         "_end_ns",
         "_free_ns",
         "_has_policy",
+        "_high",
         "_monitors",
         "_paused",
         "_priorities",
@@ -246,6 +251,8 @@ class Scheduler:
         "available_credits",
         "credit",
         "ecn",
+        "last_hop",
+        "packets_trimmed",
         "pfc",
         "resident",
         "telemetry",
@@ -272,6 +279,8 @@ class Scheduler:
             raise ValueError("Choose either PFC or credits for flow control.")
         if pfc is not None and pfc.priority is None and flow_classes is not by_flow:
             raise ValueError("Give PFC priority= so that the sender pauses the same packets.")
+        if credit is not None and ecn is not None and ecn.mark_at != "arrival":
+            raise ValueError("With credits, ECN marks only at arrival.")
         if not isfinite(rate) or rate <= 0:
             raise ValueError("rate must be positive and finite.")
         if waiting_limit is not None and (not isinstance(waiting_limit, int) or waiting_limit < 0):
@@ -313,6 +322,12 @@ class Scheduler:
         self.credit = credit
         self.available_credits = credit.initial_credits if credit else 0
         self._returns: dict[object, CreditReturn] = {}
+
+        # Trimming (see `set_trim`): the queue of trimmed and control packets,
+        # whether our link ends at a host, and how many packets we trimmed.
+        self._high: HighQueue | None = None
+        self.last_hop = False
+        self.packets_trimmed = 0
 
         # Where packets go next.
         self.debug = debug
@@ -367,6 +382,23 @@ class Scheduler:
         self.resident = _Buffer(self.env, limit, name, self.debug, out=self)
         return self.resident
 
+    def set_trim(self, trim: Trim, *, last_hop: bool = False) -> None:
+        """Trim packets that find no room, instead of dropping them.
+
+        Call this before the first arrival. `last_hop` says that the link ends at
+        a host. See `ns.scheduler.trim`.
+        """
+        if self.pfc is not None or self.credit is not None:
+            raise ValueError("Trimming and flow control exclude each other: PFC loses no packet.")
+        if not self.accepts_trimming:
+            raise ValueError("Trimming does not work with WFQ, whose clock assumes the whole link.")
+        if not self.waiting_limit and self.ecn is None:
+            raise ValueError("Trimming needs a waiting_limit or an ECN ramp as the limit of data.")
+        if self.resident is not None and self.resident.qlimit is not None:
+            raise ValueError("Trimming needs a waiting_limit, not a buffer size.")
+        self._high = HighQueue(trim)
+        self.last_hop = last_hop
+
     def size(self, queue_id: Hashable) -> int:
         """Return packets waiting in a class."""
         self._retire(to_ns(self.env.now))
@@ -385,7 +417,7 @@ class Scheduler:
     def total_packets(self) -> int:
         """Return the number of packets waiting for local service."""
         self._retire(to_ns(self.env.now))
-        return self._waiting.packet_count
+        return self._waiting.packet_count + (self._high.packet_count if self._high else 0)
 
     def _retire(self, now: int) -> None:
         """Retire a transmission that ended without an event of its own.
@@ -573,10 +605,8 @@ class Scheduler:
 
         # Class validation must precede any marking or PAUSE side effects.
         self._enqueue(packet, class_id, now)
-        if self.ecn is not None:
-            # A switch can receive its numbered origins when the links are wired.
-            port = None if self.origin is self._default_origin else self.origin.number
-            self.ecn.mark(packet, depth, port)
+        if self.ecn is not None and self.ecn.mark_at == "arrival":
+            self._mark(packet, depth)
 
         # Count the bytes on the incoming link, which may send a PAUSE.
         if self.pfc is not None:
@@ -588,6 +618,43 @@ class Scheduler:
         self._waiting.admit(packet.size)
 
         return True
+
+    def _mark(self, packet: Packet, depth: float) -> None:
+        """Let the ramp decide about a mark, from `depth` waiting bytes."""
+
+        # A switch can receive its numbered origins when the links are wired.
+        assert self.ecn is not None
+        port = None if self.origin is self._default_origin else self.origin.number
+        self.ecn.mark(packet, depth, port)
+
+    def _admit_or_trim(self, packet: Packet, now: int, upstream: Any) -> tuple[Hashable, bool]:
+        """Admit a packet with trimming (Ultra Ethernet 1.1, section 4.1, `OnRX`).
+
+        Returns the class of the packet, and False if it must be dropped.
+        """
+        high = self._high
+        assert high is not None
+
+        # Packets without data and trimmed ones wait in the high queue. They are
+        # never marked here, and never trimmed again.
+        if packet.trimmed or packet.ack is not None or packet.is_roce_control:
+            return HIGH, high.admit_packet(packet, now)
+
+        # Data meets the usual limits, which count data only.
+        if self.ecn is not None and packet.size > self.ecn.capacity:
+            raise ValueError("This packet would not even fit into an empty queue.")
+        class_id = self.flow_classes(packet)
+        if self._admit(packet, class_id, now, upstream):
+            return class_id, True
+        if not packet.trimmable:
+            return class_id, False
+
+        # Cut it down. It keeps its mark, and says whether we are its last switch.
+        packet.size = min(packet.size, high.trim.size)
+        packet.trimmed = 2 if self.last_hop else 1
+        kept = high.admit_packet(packet, now)
+        self.packets_trimmed += kept
+        return HIGH, kept
 
     def put(
         self,
@@ -612,6 +679,8 @@ class Scheduler:
         retained = upstream_update is not None and upstream_store is not None
         if retained and not self.zero_buffer:
             raise ValueError(FORGOTTEN_FLAG)
+        if retained and self._high is not None:
+            raise ValueError("No earlier stage can hold the place of a packet that may be trimmed.")
 
         # The switch's buffer is checked first, unless an earlier stage holds
         # the packet's place already.
@@ -621,9 +690,12 @@ class Scheduler:
             return None
 
         # Classify once, then apply the limits of the waiting queue.
-        class_id = self.flow_classes(packet)
         upstream = getattr(packet, "upstream", None)
-        accepted = self._admit(packet, class_id, now, upstream)
+        if self._high is None:
+            class_id = self.flow_classes(packet)
+            accepted = self._admit(packet, class_id, now, upstream)
+        else:
+            class_id, accepted = self._admit_or_trim(packet, now, upstream)
         self.packets_received += 1
         if retained:
             self.retain(packet, upstream_update, upstream_store)
@@ -728,9 +800,14 @@ class Scheduler:
 
         self._retire(now)
 
-        # Ask the discipline for the winner and put it on the link.
+        # Ask the discipline for the winner and put it on the link. Trimmed and
+        # control packets go first, without asking it.
         self._choice = None
-        winner = self._dequeue()
+        high = self._high
+        if high is not None and high.packets:
+            winner = HIGH, high.packets.popleft()
+        else:
+            winner = self._dequeue()
         assert winner is not None
         class_id, packet = winner
         self._current = winner
@@ -744,8 +821,14 @@ class Scheduler:
             self.byte_sizes[class_id] = 0
 
         # Keep the totals the same way `_admit` counted them.
-        if self._has_policy or self.waiting_limit:
+        if class_id is HIGH and high is not None:
+            high.depart(packet.size, now)
+        elif self._has_policy or self.waiting_limit:
             self._waiting.depart(packet.size, now)
+
+            # The mark at departure looks at the bytes left behind in the queue.
+            if self.ecn is not None and self.ecn.mark_at == "departure":
+                self._mark(packet, self._waiting.byte_size)
         else:
             self._waiting._packets -= 1
 
@@ -784,7 +867,7 @@ class Scheduler:
             out.carry(packet, end)
 
             # No departure event will ask for the next choice, so ask now.
-            if self._waiting._packets:
+            if self._waiting._packets or (high is not None and high.packets):
                 self._schedule_choice(end)
         else:
             # Ordinary way: `_depart` runs when the last bit has left.
@@ -813,7 +896,7 @@ class Scheduler:
             out.put(packet)
 
         # `out.put` may have handed us a new packet, which already asked.
-        if self._waiting._packets:
+        if self._waiting._packets or (self._high is not None and self._high.packets):
             self._schedule_choice(end)
 
     def retain(

@@ -34,7 +34,7 @@ from ns.utils.splitmix import mix
 
 
 class ECNRamp:
-    """Mark on admission using the instantaneous waiting depth in bytes.
+    """Mark by the instantaneous waiting depth in bytes, by default on admission.
 
     The probability rises from zero at kmin towards pmax, then jumps to one
     at kmax. Equal thresholds give a step. Above capacity, drop instead.
@@ -55,6 +55,11 @@ class ECNRamp:
         most waiting bytes the queue holds.
     seed: int
         chooses the sequence of random draws. Defaults to 0.
+    mark_at: str
+        "arrival" (the default) decides when a packet joins the queue, from the
+        waiting bytes with this packet. "departure" decides when its transmission
+        starts, from the bytes that it leaves behind. The capacity is always
+        tested at arrival.
     """
 
     def __init__(
@@ -64,6 +69,8 @@ class ECNRamp:
         pmax: float | Fraction | str,
         capacity: int,
         seed: int = 0,
+        *,
+        mark_at: str = "arrival",
     ) -> None:
         if not 1 <= kmin <= kmax <= capacity:
             raise ValueError("ECN needs 1 <= kmin <= kmax <= capacity in bytes.")
@@ -79,6 +86,9 @@ class ECNRamp:
             raise ValueError("ECN needs 0 < pmax <= 1.")
         if kmin == kmax and self.pmax != 1:
             raise ValueError("An ECN step needs pmax = 1.")
+        if mark_at not in ("arrival", "departure"):
+            raise ValueError('mark_at must be "arrival" or "departure".')
+        self.mark_at = mark_at
 
         # The seed, and a counter for ports that have no number of their own.
         self.seed = seed
@@ -87,8 +97,8 @@ class ECNRamp:
     def mark(self, packet: Packet, depth: float, port: int | None = None) -> None:
         """Keep any earlier CE mark and draw only inside the ramp.
 
-        `depth` is in bytes and includes this packet. `port` is the number of
-        the port's origin, or None.
+        `depth` is in bytes. It includes this packet at arrival, but not at
+        departure. `port` is the number of the port's origin, or None.
 
         A numbered port draws by port and transmission ID, as in Days. Any
         other port takes the next number, since its IDs can repeat.

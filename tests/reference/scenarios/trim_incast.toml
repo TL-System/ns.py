@@ -1,0 +1,88 @@
+# Four senders fill the queue of one host. The last switch trims what finds no room, and few
+# headers fit too, so timeouts repair the rest. A trimmed tail of 40 bytes keeps its size.
+seed = 3
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 8
+gpus_per_server = 1
+nics_per_asw = 8
+psws = 1
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 3
+discipline = "FIFO"
+drop = "TailDrop"
+[switch.trim]
+trimmed_capacity_bytes = 192
+control_capacity_bytes = 256
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 24040
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 24000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[2, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 24000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 7]]
+[flow.traffic]
+initial_delay = 0.000003
+size = 20000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 8
+retry_limit = 1000
+retransmit_timeout_ns = 100000

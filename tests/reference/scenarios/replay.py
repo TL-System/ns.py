@@ -11,10 +11,10 @@ and review the difference before committing it.
 
 import json
 import tomllib
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import networkx as nx
 import simpy
@@ -34,6 +34,8 @@ from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink, SwiftSink
 from ns.packet.swift import SwiftRoCE
 from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.trim import Trim
 from ns.topos import rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, spray_flow_key
@@ -132,10 +134,15 @@ class Trace:
             if host is not None:
                 delivered = packet.flow_id in host.receivers
                 row[2] = "delivered" if delivered else "feedback"
+                if packet.trimmed:
+                    row[2] = "trimmed"
                 row[3] = self.departures[packet.uid, link][4] = host.origin.number
+            before = packet.trimmed
             result = out.put(packet)
             if host is None and result is None:
                 row[2] = "dropped"
+            elif packet.trimmed and not before:
+                row[2] = "trimmed"
             record.marked |= packet.ce or (packet.ece and not packet.is_roce_control)
             return result
 
@@ -217,15 +224,39 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
     )
 
 
-def route_flow(net: Network, router: rail.ECMP | None, fid: int, key: FlowKey, seed: int) -> None:
-    """Route a flow by its hosts and number on a rail fabric, or by the load of the switches."""
+def route_flow(
+    net: Network,
+    router: rail.ECMP | None,
+    fid: int,
+    key: FlowKey,
+    seed: int,
+    spray: tuple[Table, int] | None,
+) -> None:
+    """Route a flow by its hosts and number on a rail fabric, by the load of the switches, or spray it.
+
+    `spray` has the table `[routing]` and the number of the flow in the hashes.
+    """
     if router is not None:
         net.route(fid, *router.routes(key.source, key.target))
         return
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
-    net.route_adaptive(fid, all_shortest_paths(net.graph, a, b), seed=seed)
+    paths = all_shortest_paths(net.graph, a, b)
+    if spray is None:
+        net.route_adaptive(fid, paths, seed=seed)
+        return
+    policy, flow_seed = spray
+    net.spray(
+        fid,
+        paths,
+        mode=policy["spray"],
+        seed=seed,
+        flow_key=flow_seed,
+        entropy_count=policy["entropy_count"],
+        hold=seconds(policy["hold_ns"]),
+        saturated_pct=policy["saturated_pct"],
+    )
 
 
 def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool) -> None:
@@ -235,8 +266,9 @@ def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool) -> None:
     src, dst = net.hosts[a], net.hosts[b]
     size = key.termination[1]
     stream = Flow(fid, a, b, size=size, start_time=seconds(key.start_ns))
-    if (pair := key.roce) is not None:
-        assert pair.reorder_packets
+    if (pair := key.roce) is not None and not pair.reorder_packets:
+        roce_pair(stream, src, dst, key)
+    elif pair is not None:
         sink = SelectiveRoCESink(
             dst.env,
             host=dst,
@@ -316,6 +348,27 @@ def collective(net: Network, config: Table, job: Exchange, table: Table | None) 
     )
 
 
+def trimming(config: Table) -> Callable[..., Network]:
+    """Take the new keys out of `[switch]`, and return what makes a network with them."""
+    switch = config["switch"]
+    table, mark_at = switch.pop("trim", None), switch.pop("ecn_mark", "arrival")
+    trim = None
+    if table is not None:
+        trim = Trim(
+            table.pop("trimmed_capacity_bytes"),
+            size=table.pop("size_bytes", 64),
+            control_capacity=table.pop("control_capacity_bytes", None),
+        )
+        assert not table
+
+    def network(*args: Any, ecn: ECNRamp | None, **options: Any) -> Network:
+        if ecn is not None:
+            ecn = ECNRamp(ecn.kmin, ecn.kmax, ecn.pmax, ecn.capacity, ecn.seed, mark_at=mark_at)
+        return Network(*args, ecn=ecn, trim=trim, **options)
+
+    return network
+
+
 def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -> Trace:
     """Run the scenario to its end. `flow_seeds` stand for the flows in the hashes.
 
@@ -345,19 +398,26 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     rendezvous = [spec.pop("rendezvous", None) for spec in config.get("collective", [])]
     jobs = exchanges(config, flows)
 
-    adaptive = config.get("routing", {}).get("policy") == "Adaptive"
-    net = build(env, config, flows, graph=star(config) if "edges" in config else None)
+    policy = config.get("routing", {}).get("policy")
+    net = build(
+        env,
+        config,
+        flows,
+        network_type=cast(type[Network], trimming(config)),
+        graph=star(config) if "edges" in config else None,
+    )
     trace = Trace(net, env)
     router = None
-    if "spectrum_x" in config.get("topology", {}) and not adaptive:
+    if "spectrum_x" in config.get("topology", {}) and policy not in ("Adaptive", "Spray"):
         router = rail.ECMP(net.graph)
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
+        flow_seed = fid if flow_seeds is None else flow_seeds[fid]
         if table["plb"] is None:
-            route_flow(net, router, fid, key, config["seed"])
+            spray = (config["routing"], flow_seed) if policy == "Spray" else None
+            route_flow(net, router, fid, key, config["seed"], spray)
             attach_flow(net, fid, key, table["sack"])
         else:
-            flow_seed = fid if flow_seeds is None else flow_seeds[fid]
             swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
 
     for job, table in zip(jobs, rendezvous, strict=True):

@@ -74,6 +74,15 @@ class Packet:
     # The bytes of `size` reserved for those stamps, on top of the payload.
     int_bytes: int = 0
 
+    # Whether a switch may cut this packet down to its headers instead of dropping it
+    # (`ns.scheduler.trim`), and whether one has: 0 is no, 1 at some switch, 2 at the last one before
+    # the receiver.
+    trimmable = False
+    trimmed = 0
+
+    # Whether a RoCE sender sent this data before. A NACK for it repeats the flag.
+    retransmission = False
+
     # Swift replies report the buffer fill at data arrival. The card adds
     # the time spent waiting for a turn once it chooses the reply.
     rx_level: int = 0  # Smoothed fill, from 0 to 31.
@@ -90,6 +99,7 @@ class Packet:
             "roce_ack",
             "roce_nack",
             "roce_selective_ack",
+            "roce_selective_nack",
             "dcqcn_cnp",
             "hpcc_ack",
             "hpcc_nack",

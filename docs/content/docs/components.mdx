@@ -24,6 +24,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `uid` | Number of this transmission, different for every retry, or `None`. | A `Host` if it is still `None`; `ConstantSource`, RoCE senders and `DCQCNSource` set their own. |
 | `ect` | The sender supports ECN (explicit congestion notification: a mark instead of a drop). | A TCP sender with DCTCP, RoCE senders, `DCQCNSource`. |
 | `ce` | A queue marked the packet. | A scheduler or switch with an `ECNRamp`. |
+| `trimmable`, `trimmed` | Whether a switch may cut the packet down to its headers, and whether one has (1, or 2 at the last switch). | `SelectiveRoCE`; a switch with [`Trim`](queues/trimming.mdx). |
 | `ece` | A reply reports a mark back. | `TCPSink` for DCTCP data, `RoCESink`, `SelectiveRoCESink`. |
 | `color` | `"green"`, `"yellow"` or `"red"`, or `None`. | `TrTCM`, `TwoRateTokenBucketShaper`. |
 | `prio` | The priority at each `SPServer`, by its element ID. | `SPServer`. |
@@ -105,6 +106,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `TwoRateTokenBucketShaper` | [`shaper/two_rate_token_bucket.py`](../../../ns/shaper/two_rate_token_bucket.py) | Shapes with a committed and a peak rate, and colors packets. | [Shapers and markers](queues/shapers.mdx) |
 | `TrTCM` | [`utils/misc.py`](../../../ns/utils/misc.py) | Colors packets green, yellow or red without delaying them. | [Shapers and markers](queues/shapers.mdx) |
 | `ECNRamp` | [`scheduler/ecn.py`](../../../ns/scheduler/ecn.py) | Marks packets that find a long queue. | [ECN marking](queues/ecn.mdx) |
+| `Trim` | [`scheduler/trim.py`](../../../ns/scheduler/trim.py) | Cuts packets without room down to their headers instead of dropping them. | [Packet trimming](queues/trimming.mdx) |
 | `PFC` | [`scheduler/pfc.py`](../../../ns/scheduler/pfc.py) | Priority flow control: a long queue pauses the sender before it. | [Priority flow control](queues/pfc.mdx) |
 | `Credit` | [`scheduler/credit.py`](../../../ns/scheduler/credit.py) | A sender sends only what the receiver has room for. | [Link credits](queues/credits.mdx) |
 

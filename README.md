@@ -241,6 +241,7 @@ schedulers of a switch.
 * `TwoRateTokenBucketShaper` ([`ns/shaper/two_rate_token_bucket.py`](ns/shaper/two_rate_token_bucket.py)): a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
 * `TrTCM` ([`ns/utils/misc.py`](ns/utils/misc.py)): a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
 * `ECNRamp` ([`ns/scheduler/ecn.py`](ns/scheduler/ecn.py)): the setting with which a scheduler or switch marks packets that find a long queue.
+* `Trim` ([`ns/scheduler/trim.py`](ns/scheduler/trim.py)): the setting with which the switches of a `Network` cut packets that find no room down to their headers, instead of dropping them.
 * `Delayer` and `StackDelayer` ([`ns/utils/delayer.py`](ns/utils/delayer.py)): hold packets for a random time, or for the time to process them one by one, without reordering them.
 
 ### Monitors and traces
@@ -292,6 +293,7 @@ every protocol.
 ### Marking and link control
 
 * [`ecn.py`](examples/ecn.py): which packets of a burst are marked by an ECN step and by an ECN ramp. It showcases `ECNRamp`.
+* [`trimming.py`](examples/trimming.py): eight hosts send to one through a short queue, with and without packet trimming. It showcases `Trim` and `SelectiveRoCE`.
 * [`pfc.py`](examples/pfc.py): a fast link feeds a slow queue, which drops packets without priority flow control and pauses the sender with it. It showcases `PFC` and `FIFOServer`.
 * [`credits.py`](examples/credits.py): hop-by-hop credits prevent loss, and a small pool limits the speed of a long link. It showcases `Credit`.
 
