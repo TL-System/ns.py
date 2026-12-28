@@ -1,5 +1,7 @@
 """The recorded packets of each scenario must come out again, byte for byte."""
 
+import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -12,3 +14,11 @@ from tests.reference.scenarios.replay import FOLDER, NAMES, flow_seeds, load, si
 def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     simulate(load(name), tmp_path, flow_seeds(name))
     assert first_difference(FOLDER / name, tmp_path) is None
+
+
+def test_the_recorder_agrees_with_a_reference_of_days(tmp_path: Path) -> None:
+    """Without a new protocol, the same code writes the records of Days (plain TCP, rail ECMP)."""
+    days = FOLDER.parent / "days"
+    text = (days / "ecmp_rail.json").read_text(encoding="utf-8")
+    simulate(json.loads(text, parse_float=Decimal)["scenario"], tmp_path)
+    assert first_difference(days / "ecmp_rail", tmp_path) is None

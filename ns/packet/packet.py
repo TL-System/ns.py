@@ -63,6 +63,9 @@ class Packet:
     # A reply has the label of the packet that it answers.
     flow_label: int | None = None
 
+    # The blocks of data beyond a gap that a `SackSink` reports, as (first byte, end) pairs.
+    sack_blocks: tuple[tuple[int, int], ...] = ()
+
     # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
     # about its output queue into the packet. Switches append to HPCC data. Its
     # reply carries the same immutable stamps.

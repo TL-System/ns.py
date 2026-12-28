@@ -6,7 +6,9 @@ or not in the revision of [`../days`](../days). The folder `<name>/` holds the p
 Days. No record here comes from Days, so they say nothing yet about equal results. They keep ns.py
 from changing unnoticed, and they are ready to be compared.
 
-[`test_replay.py`](test_replay.py) runs every scenario and compares it with its records.
+[`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
+runs a scenario of Days without a new protocol through the same code, and compares that with the
+records of Days.
 [`replay.py`](replay.py) reads the TOML and writes the records again:
 
 ```sh
@@ -27,3 +29,6 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `plb_fat_tree` | `[flow.traffic.swift.plb]` | Two flows share an uplink. Both move, and Go-back-N takes the overtaken frames for lost. |
 | `plb_short_queue` | the same | A rail fabric with short queues: losses, NACKs, timeouts, and repeats that carry the new label. |
 | `plb_slow_receiver` | the same | Resource NACKs, which are in no round, and a target that depends on the window. |
+| `sack_incast` | `sack = true` in `[flow.traffic.tcp]` | Reno, CUBIC and DCTCP lose bursts of packets at one link. ACKs carry up to three blocks, and two timers expire. |
+| `sack_marks` | the same | Three DCTCP flows: marks and losses, once in the same window of data, and timeouts in and outside a recovery. |
+| `sack_timeouts` | the same | A queue of two packets loses a segment that was sent again, so its timer expires in the recovery. |

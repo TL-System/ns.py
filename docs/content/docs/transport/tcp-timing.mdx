@@ -51,7 +51,7 @@ The sink saw 246 bytes arrive and delivered 123.
 
 ## What the models leave out
 
-This transport model omits connection handshakes, TCP timestamps, SACK (selective acknowledgment), receive-window limits and delayed ACKs.
+This transport model omits connection handshakes, TCP timestamps, receive-window limits and delayed ACKs. `TCPPacketGenerator` also omits SACK (selective acknowledgment), which has [a sender of its own](sack.mdx).
 
 ## Units and segments
 

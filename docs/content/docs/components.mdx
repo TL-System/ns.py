@@ -34,6 +34,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `rx_level` | Buffer fill of a Swift receiver, from 0 to 31. | `SwiftSink`. |
 | `turnaround_ns` | Nanoseconds that a Swift reply waited at the receiving host. `None` otherwise. | The receiving `Host`. |
 | `flow_label` | The flow label that switches hash for a flow from `Network.route_by_label`. `None` otherwise. | `SwiftRoCE`; `SwiftSink` echoes it. |
+| `sack_blocks` | The blocks of data that arrived beyond the first missing byte. Empty otherwise. | `SackSink`. |
 
 `is_roce_control` is a property: it is true for RoCE replies and congestion notifications, which a host sends ahead of data.
 
@@ -114,6 +115,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `TCPPacketGenerator` | [`packet/tcp_generator.py`](../../../ns/packet/tcp_generator.py) | A TCP sender with the congestion control you give it. | [TCP](transport/tcp.mdx), [TCP in detail](transport/tcp-timing.mdx) |
+| `SackTCP` | [`packet/tcp_sack.py`](../../../ns/packet/tcp_sack.py) | A TCP sender that repairs several losses at once from what the receiver reports. | [TCP with SACK](transport/sack.mdx) |
 | `TCPReno` | [`flow/cc.py`](../../../ns/flow/cc.py) | Reno congestion control. | [TCP](transport/tcp.mdx#reno) |
 | `TCPCubic` | [`flow/cubic.py`](../../../ns/flow/cubic.py) | CUBIC congestion control. | [TCP](transport/tcp.mdx#cubic) |
 | `DCTCP` | [`flow/dctcp.py`](../../../ns/flow/dctcp.py) | DCTCP, which reacts to ECN marks. | [TCP](transport/tcp.mdx#dctcp) |
@@ -131,6 +133,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `TCPSink` | [`packet/tcp_sink.py`](../../../ns/packet/tcp_sink.py) | Receives TCP data and returns ACKs. | [TCP in detail](transport/tcp-timing.mdx#what-the-receiver-acknowledges) |
+| `SackSink` | [`packet/tcp_sack.py`](../../../ns/packet/tcp_sack.py) | Receives TCP data and reports in each ACK what arrived beyond a gap. | [TCP with SACK](transport/sack.mdx#what-the-receiver-reports) |
 | `RoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Accepts bytes in order, and reports progress and gaps. | [RoCE](transport/roce.mdx#sink) |
 | `SelectiveRoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Keeps out-of-order frames for a `SelectiveRoCE` sender. | [Selective recovery](transport/selective-recovery.mdx#sink) |
 | `SwiftSink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | The receiver of a `SwiftRoCE` sender. | [Swift](transport/swift.mdx#sink) |

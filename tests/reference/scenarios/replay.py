@@ -20,18 +20,23 @@ import simpy
 
 from ns.demux.fib_demux import SprayPorts
 from ns.demux.flow_label import LabelPorts
+from ns.flow.cc import TCPReno
+from ns.flow.cubic import TCPCubic
+from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
 from ns.flow.plb import PLB
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import SwiftSink
 from ns.packet.swift import SwiftRoCE
+from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.topos import rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, spray_flow_key
 from ns.utils.recorder import Recorder, Tap, _Record
 from ns.utils.schedule import seconds, to_ns
 from scripts.compare_days import Flow as FlowKey
-from scripts.compare_days import Table, flow_key
-from tests.exact.random_rail import build
+from scripts.compare_days import Table, Transport, flow_key
+from tests.exact.random_rail import build, tcp_pair
 
 FOLDER = Path(__file__).parent
 NAMES = sorted(path.stem for path in FOLDER.glob("*.toml"))
@@ -205,6 +210,27 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
     )
 
 
+def tcp_flow(net: Network, router: rail.ECMP, fid: int, key: FlowKey, sack: bool) -> None:
+    """Connect one TCP flow of a rail fabric, whose route depends only on its hosts and number."""
+    net.route(fid, *router.routes(key.source, key.target))
+    src, dst = net.hosts[key.source], net.hosts[key.target]
+    stream = Flow(
+        fid, key.source, key.target, size=key.termination[1], start_time=seconds(key.start_ns)
+    )
+    if sack:
+        # Days opens Reno and DCTCP with two segments, and CUBIC with one.
+        mss = key.packet_size
+        cc = {
+            Transport.RENO: TCPReno(mss=mss, cwnd=2 * mss),
+            Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
+            Transport.DCTCP: DCTCP(mss=mss),
+        }[Transport(key.transport)]
+        SackTCP(src.env, stream, cc, host=src)
+        dst.receivers[fid] = SackSink(dst.env, host=dst)
+    else:
+        _, dst.receivers[fid] = tcp_pair(stream, src, dst, key)
+
+
 def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -> Trace:
     """Run the scenario to its end. `flow_seeds` stand for the flows in the hashes.
 
@@ -215,8 +241,13 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     # Take out the new tables, so that the readers of the comparison with Days see what they know.
     tables: list[Table] = []
     for flow in config["flow"]:
-        options = flow["traffic"].get("swift", {})
-        tables.append({"plb": options.pop("plb", None)})
+        traffic = flow["traffic"]
+        tables.append(
+            {
+                "plb": traffic.get("swift", {}).pop("plb", None),
+                "sack": traffic.get("tcp", {}).pop("sack", False),
+            }
+        )
 
     # Days numbers the flows in the order of their settings. The new tables do not take part, so
     # no scenario may have two flows that differ only there.
@@ -227,11 +258,16 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
 
     net = build(env, config, flows)
     trace = Trace(net, env, {fid for fid, key in enumerate(flows) if 1 <= key.transport <= 3})
+    router = rail.ECMP(net.graph) if "spectrum_x" in config["topology"] else None
     for fid, i in enumerate(order):
-        flow_seed = fid if flow_seeds is None else flow_seeds[fid]
-        plb = tables[i]["plb"]
-        assert plb is not None
-        swift_flow(net, fid, flows[fid], plb, config["seed"], flow_seed)
+        key, table = flows[fid], tables[i]
+        if fid in trace.tcp:
+            assert router is not None
+            tcp_flow(net, router, fid, key, table["sack"])
+        else:
+            flow_seed = fid if flow_seeds is None else flow_seeds[fid]
+            assert table["plb"] is not None
+            swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)

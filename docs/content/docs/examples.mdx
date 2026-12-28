@@ -77,6 +77,7 @@ See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](t
 | [`tcp.py`](../../../examples/tcp.py) | A TCP Reno sender and receiver joined by a switch and wires, with the congestion window printed as it changes. |
 | [`cubic.py`](../../../examples/cubic.py) | One segment is lost on a long path, and CUBIC and Reno win back their windows. |
 | [`dctcp.py`](../../../examples/dctcp.py) | DCTCP with ECN marking keeps a queue short where Reno with tail drop fills it. |
+| [`sack.py`](../../../examples/sack.py) | Ten lost segments, repaired one per round trip by plain TCP and nearly all at once with SACK. |
 | [`roce.py`](../../../examples/roce.py) | Eight Go-back-N flows to one receiver through a shared output with ECN and PFC. |
 | [`selective_roce.py`](../../../examples/selective_roce.py) | After three lost frames, selective recovery sends far less again than Go-back-N. |
 | [`dcqcn.py`](../../../examples/dcqcn.py) | DCQCN lowers and recovers the rates of two RoCE senders that share a link. |

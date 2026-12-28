@@ -156,6 +156,7 @@ print(sink.bytes_delivered, port.packets_dropped)
 
 ## More
 
+- [TCP with SACK](sack.mdx) repairs several losses of one window at once.
 - [TCP in detail](tcp-timing.mdx) explains when a sender transmits, what the receiver acknowledges, loss recovery, RTT and RTO, and what the models leave out.
 - The [reference tests](../../../../tests/flow/test_days_tcp_reference.py) compare TCP in ns.py with seven recorded runs of Days (a network simulator written in Rust), including loss recovery. Every value must be equal.
 - Examples: [`tcp.py`](../../../../examples/tcp.py), [`cubic.py`](../../../../examples/cubic.py), [`dctcp.py`](../../../../examples/dctcp.py).

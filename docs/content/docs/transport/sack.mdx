@@ -1,0 +1,71 @@
+---
+title: TCP with SACK
+description: Repair several losses of one window at once with selective acknowledgments.
+---
+
+A plain TCP acknowledgment (ACK) names only the first byte that is missing. If a window loses several segments, the sender learns of one hole per round trip. With SACK (selective acknowledgment) the receiver also reports which data has arrived beyond the hole. The sender then fills all holes in about one round trip, and does not repeat data that has arrived.
+
+[`SackTCP`](../../../../ns/packet/tcp_sack.py) and `SackSink` take the places of `TCPPacketGenerator` and `TCPSink`. Here seven segments of the first window are lost at a short queue, and three more later. The program prints when all data has arrived:
+
+```python title="sack.py"
+import simpy
+
+from ns.flow.cc import TCPReno
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
+from ns.port.wire import Wire
+
+for sender_class, sink_class in ((TCPPacketGenerator, TCPSink), (SackTCP, SackSink)):
+    env = simpy.Environment()
+
+    # 1 ms of wire each way, and a slower port with room for 20 packets.
+    a, b = Host(env, 8e9), Host(env, 8e9)
+    port, there, back = Port(env, 1e9, qlimit=20), Wire(env, 1e-3), Wire(env, 1e-3)
+    a.out, port.out, there.out, b.out, back.out = port, there, b, back, a
+
+    b.receivers[0] = sink = sink_class(env, host=b)
+    sender_class(env, Flow(0, "a", "b", size=200_000), TCPReno(mss=1000, cwnd=30_000), host=a)
+
+    while sink.bytes_delivered < 200_000:
+        env.step()
+    print(f"{sender_class.__name__}: {env.now * 1000:.2f} ms, {port.packets_dropped} dropped")
+```
+
+```text title="Output"
+TCPPacketGenerator: 23.12 ms, 10 dropped
+SackTCP: 15.09 ms, 10 dropped
+```
+
+The congestion control is a `TCPReno`, `TCPCubic` or `DCTCP` as for [plain TCP](tcp.mdx), with the same `mss` and `cwnd`. Another controller raises a `TypeError`. The flow needs a `size`, and all its data is ready at the start: `arrival_dist`, `size_dist` and `finish_time` raise a `ValueError`. In a [collective](../collectives/index.mdx), return `SackTCP` and `SackSink` from the function that you pass as `tcp`.
+
+## What the receiver reports
+
+The receiver follows [RFC 2018](https://www.rfc-editor.org/rfc/rfc2018). It answers every segment at once. `ack.sack_blocks` holds up to four blocks, each a pair of the first byte and the byte after the last. The first block contains the segment that caused the ACK, and the others follow by how recently they were the first. An ACK of 40 bytes grows by 12, 20, 28 or 36 bytes for one to four blocks. Without a gap there are no blocks.
+
+## What the sender sends again
+
+The [rules](../../../../ns/flow/sack.py) are those of [RFC 6675](https://www.rfc-editor.org/rfc/rfc6675):
+
+- A byte counts as **lost** if three separate blocks, or more than two segments of data, have arrived beyond it. A recovery starts with that, or with the third ACK that reports new data.
+- The sender estimates how much data is still in the network, which the RFC calls **pipe**. It sends whenever pipe is at least one segment below the window: first the lost holes in order, then new data, then holes that are not known to be lost.
+- The recovery cuts the window to the new threshold of the congestion control, and the window stays there until everything that was sent before the recovery is acknowledged. There is no extra window for duplicate ACKs, because pipe already leaves out what has arrived.
+- A segment that is lost again waits for the retransmission timer. After a timeout the sender forgets the reports and starts from one segment. Later ACKs report the blocks again, and only the holes are sent.
+
+The RFCs leave some choices open. ns.py makes these:
+
+- A segment that is sent again ends at the next byte that has arrived, so it may be shorter than `mss`. It never mixes old and new data.
+- After a timeout in a recovery, or before the end of an earlier one, the threshold does not rise.
+- DCTCP cuts its window once per window of data, by marks or by a loss, whichever comes first (RFC 8257 section 3.5).
+
+## What the model leaves out
+
+There is no negotiation of SACK at the start, no report of data that arrived twice (D-SACK), no proportional rate reduction (RFC 6937) and no RACK. The other limits are those of [TCP in ns.py](tcp-timing.mdx#what-the-models-leave-out).
+
+## More
+
+- [`sack.py`](../../../../examples/sack.py) is the program above with a count of the segments that were sent again.
+- The tests contain [cases worked out by hand](../../../../tests/flow/test_sack.py) from both RFCs, and [whole runs](../../../../tests/packet/test_tcp_sack.py) with lost segments, lost ACKs and full queues.
