@@ -248,6 +248,9 @@ class SwiftSink(RoCESink):
     The others are those of `RoCESink`.
     """
 
+    # The frames that it accepts. FalconSink has its own.
+    _data_kind = "swift_data"
+
     def __init__(
         self,
         env: simpy.Environment,
@@ -349,7 +352,7 @@ class SwiftSink(RoCESink):
         """An arrival needs room in both pools before Go-back-N inspects it."""
 
         # A SwiftRoCE sender must have set up this sink.
-        if packet.kind != "swift_data" or packet.sent_time is None or not self._weight:
+        if packet.kind != self._data_kind or packet.sent_time is None or not self._weight:
             raise ValueError("Connect a SwiftRoCE sender to this SwiftSink with sink=.")
 
         # Free what has been read, then check both limits. A refused frame takes

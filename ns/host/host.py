@@ -466,6 +466,10 @@ class _TransmitQueue:
                 # leaves this wait out of the fabric delay. The time to send the
                 # reply itself still counts, so the stamp is taken at the start.
                 packet.turnaround_ns = start - to_ns(packet.time)
+            elif packet.kind.startswith("falcon_"):
+                # Falcon counts from the last arrival, which can be earlier than the reply.
+                assert packet.turnaround_ns is not None
+                packet.turnaround_ns += start - to_ns(packet.time)
         else:
             # A sender's turn: move the round past it, then let it build the
             # frame. It learns when the card is free again, and may leave the

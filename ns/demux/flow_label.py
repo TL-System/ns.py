@@ -62,7 +62,7 @@ class LabelPorts(SprayPorts):
         if label is None:
             raise ValueError(
                 f"Flow {packet.flow_id!r} is routed by label, but its packet has none. "
-                "Only SwiftRoCE sets flow labels."
+                "Only SwiftRoCE and FalconRoCE set flow labels."
             )
         draw = mix(self.seed ^ int.from_bytes(b"SPRAY_HP"), self.key, label, self.switch, self.hop)
         return self.outputs[draw % len(self.outputs)]

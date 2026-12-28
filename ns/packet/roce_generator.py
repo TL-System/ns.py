@@ -245,9 +245,10 @@ class RoCEPacketGenerator:
             if isinstance(sink, SelectiveRoCESink):
                 raise ValueError("Go-back-N cannot use a SelectiveRoCESink.")
 
-            # A SwiftSink accepts only the frames of a SwiftRoCE sender.
-            if isinstance(sink, SwiftSink) and self._data_kind != "swift_data":
-                raise ValueError("Use SwiftRoCE with a SwiftSink.")
+            # A SwiftSink accepts only the frames of a SwiftRoCE sender, and a
+            # FalconSink only those of a FalconRoCE sender.
+            if isinstance(sink, SwiftSink) and self._data_kind != sink._data_kind:
+                raise ValueError("Use SwiftRoCE with a SwiftSink, FalconRoCE with a FalconSink.")
             if sink.size != flow.size:
                 raise ValueError("Both ends must agree on the flow size.")
             if rto and not sink.duplicate_ack:

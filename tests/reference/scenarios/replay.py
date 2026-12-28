@@ -26,10 +26,12 @@ from ns.demux.flow_label import LabelPorts
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
+from ns.flow.falcon import Falcon
 from ns.flow.flow import Flow
 from ns.flow.nscc import NSCC
 from ns.flow.plb import PLB
 from ns.host.host import Host
+from ns.packet.falcon import FalconRoCE, FalconSink
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink, SwiftSink
@@ -49,6 +51,9 @@ from tests.exact.random_rail import build, roce_pair, tcp_pair
 
 FOLDER = Path(__file__).parent
 NAMES = sorted(path.stem for path in FOLDER.glob("*.toml"))
+
+# The name of a new congestion control and its table.
+type Controls = tuple[str, Table]
 
 
 class Trace:
@@ -175,8 +180,8 @@ class Trace:
         self.rec.write(output)
 
 
-def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow_seed: int) -> None:
-    """Connect one Swift flow with PLB, routed by label."""
+def route_label(net: Network, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
+    """Route a flow by its label. `flow_seed` stands for the flow in the hashes."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
@@ -186,6 +191,26 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
     )
     net.route_by_label(fid, all_shortest_paths(net.graph, a, b), seed=seed, keys=keys)
 
+
+def plb_of(table: Table) -> PLB:
+    """Read a table `plb` of Swift or Falcon."""
+    if unknown := table.keys() - {
+        "target_delay_multiplier",
+        "congestion_threshold",
+        "attempt_threshold",
+    }:
+        raise ValueError(f"Unknown PLB option {min(unknown)!r}.")
+    return PLB(
+        target_multiplier=str(table.get("target_delay_multiplier", "1.01")),
+        congestion_threshold=str(table.get("congestion_threshold", "0.5")),
+        attempt_threshold=table.get("attempt_threshold", 5),
+    )
+
+
+def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table) -> None:
+    """Connect one Swift flow with PLB, which is routed by label."""
+    hosts = list(net.hosts)
+    a, b = hosts[key.source], hosts[key.target]
     pair = key.roce
     assert pair is not None and pair.swift is not None
     size, swift = key.termination[1], pair.swift
@@ -202,12 +227,6 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
         duplicate_ack=pair.duplicate_ack,
         ack_size=pair.ack_size_bytes,
     )
-    if unknown := plb.keys() - {
-        "target_delay_multiplier",
-        "congestion_threshold",
-        "attempt_threshold",
-    }:
-        raise ValueError(f"Unknown PLB option {min(unknown)!r}.")
     SwiftRoCE(
         env,
         Flow(fid, a, b, size=size, start_time=seconds(key.start_ns)),
@@ -217,11 +236,7 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table, seed: int, flow
         cc=swift.cc,
         sink=sink,
         priority=key.priority,
-        plb=PLB(
-            target_multiplier=str(plb.get("target_delay_multiplier", "1.01")),
-            congestion_threshold=str(plb.get("congestion_threshold", "0.5")),
-            attempt_threshold=plb.get("attempt_threshold", 5),
-        ),
+        plb=plb_of(plb),
     )
 
 
@@ -289,17 +304,63 @@ def selective_pair(
     return sender, sink
 
 
-def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool, nscc: Table | None) -> None:
+def falcon_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey, table: Table
+) -> tuple[FalconRoCE, FalconSink]:
+    """Connect a Falcon pair with the options of its table."""
+    options = table.copy()
+    plb = options.pop("plb", None)
+    pair, size = key.roce, stream.size
+    assert pair is not None and size is not None
+
+    # The receiver's half of the table.
+    receiver = {name: options.pop(name) for name in ("rx_packets", "rx_bytes") if name in options}
+    if "rx_window_packets" in options:
+        receiver["rx_window"] = options.pop("rx_window_packets")
+    if "ack_timeout_ns" in options:
+        receiver["ack_timeout"] = seconds(options.pop("ack_timeout_ns"))
+    if "rx_service_gbps" in options:
+        receiver["rx_service_rate"] = int(options.pop("rx_service_gbps") * 1_000_000_000)
+
+    # ns.py names the windows without "_packets".
+    settings = {name.removesuffix("_packets"): value for name, value in options.items()}
+    sink = FalconSink(dst.env, host=dst, size=int(size), **receiver)
+    sender = FalconRoCE(
+        src.env,
+        stream,
+        host=src,
+        mtu=key.packet_size,
+        rto=seconds(pair.retransmit_timeout_ns),
+        cc=Falcon(**settings),
+        sink=sink,
+        priority=key.priority,
+        plb=None if plb is None else plb_of(plb),
+    )
+    return sender, sink
+
+
+def new_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey, controls: Controls | None
+) -> tuple[Any, Any]:
+    """Connect a RoCE pair of any kind."""
+    if controls is not None and controls[0] == "falcon":
+        return falcon_pair(stream, src, dst, key, controls[1])
+    if key.roce is not None and key.roce.reorder_packets:
+        return selective_pair(stream, src, dst, key, None if controls is None else controls[1])
+    return roce_pair(stream, src, dst, key)
+
+
+def attach_flow(
+    net: Network, fid: int, key: FlowKey, sack: bool, controls: Controls | None
+) -> None:
     """Connect the two ends of a TCP flow or of a RoCE flow."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     src, dst = net.hosts[a], net.hosts[b]
     size = key.termination[1]
     stream = Flow(fid, a, b, size=size, start_time=seconds(key.start_ns))
-    if (pair := key.roce) is not None and not pair.reorder_packets:
-        roce_pair(stream, src, dst, key)
-    elif pair is not None:
-        selective_pair(stream, src, dst, key, nscc)
+    if key.roce is not None:
+        new_pair(stream, src, dst, key, controls)
     elif sack:
         # Days opens Reno and DCTCP with two segments, and CUBIC with one.
         mss = key.packet_size
@@ -326,17 +387,18 @@ def star(config: Table) -> nx.Graph:
     return graph
 
 
-def controller(traffic: Table, name: str) -> Table | None:
+def controller(traffic: Table) -> Controls | None:
     """Take the table of a new congestion control out of the traffic of a flow or a collective."""
     roce = traffic.get("roce", {})
-    if roce.get("congestion_control") != name:
+    name = roce.get("congestion_control")
+    if name not in ("nscc", "falcon"):
         return None
     roce["congestion_control"] = "none"
-    return traffic.pop(name)
+    return name, traffic.pop(name)
 
 
 def collective(
-    net: Network, config: Table, job: Exchange, table: Table | None, nscc: Table | None
+    net: Network, config: Table, job: Exchange, table: Table | None, controls: Controls | None
 ) -> None:
     """Start one collective after its compute groups, with clear-to-send if it has the table."""
     env = next(iter(net.hosts.values())).env
@@ -346,9 +408,7 @@ def collective(
         return tcp_pair(flow, src, dst, job.key)
 
     def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
-        if nscc is not None:
-            return selective_pair(flow, src, dst, job.key, nscc)
-        return roce_pair(flow, src, dst, job.key)
+        return new_pair(flow, src, dst, job.key, controls)
 
     # The compute groups that it follows: one duration for each rank.
     after = job.spec["after"]
@@ -408,11 +468,15 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     tables: list[Table] = []
     for flow in config.get("flow", []):
         traffic = flow["traffic"]
+        controls = controller(traffic)
+        swift = controls[1] if controls else traffic.get("swift", {})
+        label = "plb" in swift
         tables.append(
             {
                 "plb": traffic.get("swift", {}).pop("plb", None),
                 "sack": traffic.get("tcp", {}).pop("sack", False),
-                "nscc": controller(traffic, "nscc"),
+                "controls": controls,
+                "label": label,
             }
         )
 
@@ -426,7 +490,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     # The messages of a collective are flows after the others.
     collectives = config.get("collective", [])
     rendezvous = [spec.pop("rendezvous", None) for spec in collectives]
-    nscc = [controller(spec["traffic"], "nscc") for spec in collectives]
+    controls = [controller(spec["traffic"]) for spec in collectives]
     jobs = exchanges(config, flows)
 
     policy = config.get("routing", {}).get("policy")
@@ -444,15 +508,18 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
         flow_seed = fid if flow_seeds is None else flow_seeds[fid]
-        if table["plb"] is None:
+        if table["label"]:
+            route_label(net, fid, key, config["seed"], flow_seed)
+        else:
             spray = (config["routing"], flow_seed) if policy == "Spray" else None
             route_flow(net, router, fid, key, config["seed"], spray)
-            attach_flow(net, fid, key, table["sack"], table["nscc"])
+        if table["plb"] is not None:
+            swift_flow(net, fid, key, table["plb"])
         else:
-            swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
+            attach_flow(net, fid, key, table["sack"], table["controls"])
 
-    for job, table, controls in zip(jobs, rendezvous, nscc, strict=True):
-        collective(net, config, job, table, controls)
+    for job, table, control in zip(jobs, rendezvous, controls, strict=True):
+        collective(net, config, job, table, control)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)

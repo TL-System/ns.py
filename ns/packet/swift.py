@@ -39,6 +39,7 @@ from typing import Literal, cast
 
 import simpy
 
+from ns.flow.falcon import Falcon
 from ns.flow.flow import Flow
 from ns.flow.plb import PLB
 from ns.flow.swift import Swift
@@ -98,6 +99,8 @@ class SwiftRoCE(RoCEPacketGenerator):
         # A bound controller has `_bound` set, and a bound sink has a gain.
         if not isinstance(cc, Swift) or not isinstance(sink, SwiftSink):
             raise ValueError("SwiftRoCE needs cc=Swift(...) and sink=SwiftSink(...).")
+        if isinstance(cc, Falcon) and self._data_kind == "swift_data":
+            raise ValueError("Use FalconRoCE for cc=Falcon(...).")
         if cc._bound or sink._weight:
             raise ValueError("Use a fresh Swift controller and SwiftSink for each flow.")
 

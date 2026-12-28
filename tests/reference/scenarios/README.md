@@ -52,6 +52,10 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |
 | `trim_classes` | the same, `ecn_mark = "departure"` | Two DRR classes. TCP and Go-back-N RoCE lose packets, selective RoCE has them trimmed, and all replies go first. |
 | `ecn_departure` | `ecn_mark = "departure"` in `[switch]` | DCTCP and DCQCN share a queue with a ramp of marks. |
+| `falcon_incast` | `[flow.traffic.falcon]` | Four flows over a short queue. Losses are found by RACK, by a probe, by distance and by timeouts. |
+| `falcon_slow_receiver` | the same | A receive buffer that is read slowly refuses packets, and a small window at the receiver drops some. One flow has a window below one packet. |
+| `falcon_plb` | `[flow.traffic.falcon.plb]` | Three flows of one edge switch of a fat tree, two of which move. |
+| `falcon_alltoall` | `[collective.traffic.falcon]` | An all-to-all whose steps wait for each other, and one more flow, over a short queue. |
 | `nscc_trim` | `[flow.traffic.nscc]` | Seven flows to one host with trimming and marks at departure. Quick adapt sets some windows, and trimmed packets lower the base round trip. |
 | `nscc_drops` | the same | Slow uplinks without trimming: timeouts, ACKs for packets that were taken for lost, and quick adapt after a long delay. |
 | `nscc_allreduce` | `[collective.traffic.nscc]` | A ring all-reduce. The controller of each step starts when the step does. |

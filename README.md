@@ -144,6 +144,7 @@ says where to read about each.
 * `HPCC` ([`ns/flow/hpcc.py`](ns/flow/hpcc.py)): sets the window and pace of a RoCE sender from switch telemetry.
 * `SwiftRoCE` ([`ns/packet/swift.py`](ns/packet/swift.py)), with its controller `Swift` ([`ns/flow/swift.py`](ns/flow/swift.py)): a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
 * `PLB` ([`ns/flow/plb.py`](ns/flow/plb.py)): moves a `SwiftRoCE` flow off a congested path by changing its flow label.
+* `FalconRoCE` and `FalconSink` ([`ns/packet/falcon.py`](ns/packet/falcon.py)), with the rules in `Falcon` ([`ns/flow/falcon.py`](ns/flow/falcon.py)): both ends of Falcon, which repeats only lost packets.
 * `NSCC` ([`ns/flow/nscc.py`](ns/flow/nscc.py)): sets the window of a `SelectiveRoCE` sender from ECN marks and queueing delay.
 
 ### Sinks
@@ -312,6 +313,7 @@ every protocol.
 * [`hpcc.py`](examples/hpcc.py): four senders share one link, and HPCC uses switch telemetry to keep the queue short. It showcases `HPCC` and `Network` with `telemetry=True`.
 * [`swift.py`](examples/swift.py): the Swift window follows a delay target while other traffic comes and goes. It showcases `Swift`, `SwiftRoCE` and `SwiftSink`.
 * [`plb.py`](examples/plb.py): two flows share a congested uplink until PLB moves one of them. It showcases `PLB`, `SwiftRoCE` and `Network.route_by_label`.
+* [`falcon.py`](examples/falcon.py): sixteen hosts send to one over a short queue, with Go-back-N and with Falcon. It showcases `Falcon`, `FalconRoCE` and `FalconSink`.
 * [`nscc.py`](examples/nscc.py): eight hosts send to one with packet trimming, at a fixed rate and with NSCC. It showcases `NSCC`, `Trim` and `ECNRamp`.
 * [`adaptive_routing.py`](examples/adaptive_routing.py): four flows cross four spines with ECMP, spraying and adaptive routing. It showcases `Network.route_adaptive` and `SelectiveRoCE`.
 
