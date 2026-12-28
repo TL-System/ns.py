@@ -1,0 +1,53 @@
+---
+title: ns.py
+description: ns.py, a discrete-event network simulator in Python. A simulation is one file, and its results are identical to those of Days, byte for byte.
+icon: Network
+---
+
+ns.py simulates packet networks in pure Python. You put a network together from small components, or let `Network` build it from a graph, and run it. A simulation is one Python file. There is nothing to compile and no configuration file.
+
+Its results are identical to those of [Days](https://days.sh), byte for byte. Days is a network simulator written in Rust by the same author. For all 34 protocols that both have, the same scenario gives the same record of every packet: when it left and reached each link, in which order, and whether it was marked or dropped. So you can study a protocol in readable Python and check the run against a second simulator.
+
+<Cards>
+  <Card title="Installation" href="install.mdx" />
+  <Card title="Quickstart" href="quickstart.mdx" />
+</Cards>
+
+## What ns.py models
+
+- **Topologies:** any NetworkX graph, and builders for fat trees, leaf-spine networks, rail fabrics, tori and Dragonfly networks.
+- **Transport:** TCP with Reno, CUBIC or DCTCP, and RoCE with Go-back-N or selective recovery, controlled by DCQCN, HPCC or Swift.
+- **Queues:** FIFO, static priority, DRR, WRR, WFQ and Virtual Clock scheduling, with tail drop, RED or ECN marking, and token bucket shapers.
+- **Lossless links:** priority flow control (PFC) and hop-by-hop credits.
+- **Routing:** shortest paths, ECMP on fat trees and rail fabrics, and per-packet spraying.
+- **Collectives:** AllReduce in five forms, AllGather, ReduceScatter, broadcast, all-to-all, and send and receive, over TCP or RoCE, with NVLink inside a server.
+
+The models leave out some mechanisms of production protocols, such as the TCP handshake.
+
+## A first look
+
+A source sends a packet of 1000 bytes every second. A port sends it on at 8000 bit/s, which takes one second:
+
+```python title="look.py"
+import simpy
+
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+
+env = simpy.Environment()
+
+source = DistPacketGenerator(env, "source", lambda: 1.0, lambda: 1000, finish=3)
+port = Port(env, rate=8000)
+sink = PacketSink(env)
+source.out, port.out = port, sink
+
+env.run()
+print(sink.arrivals[0])
+```
+
+```text title="Output"
+[1.0, 2.0, 3.0]
+```
+
+Each component takes packets through `put(packet)` and passes them on to its `out`. Times are in seconds, link rates in bits per second and sizes in bytes. The [quickstart](quickstart.mdx) builds a network with TCP.

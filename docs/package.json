@@ -1,0 +1,44 @@
+{
+  "name": "ns-py-docs",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "start": "node .output/server/index.mjs",
+    "preview": "vite preview",
+    "types:check": "fumadocs-mdx && tsc --noEmit",
+    "postinstall": "fumadocs-mdx",
+    "lint": "biome check",
+    "format": "biome format --write",
+    "fonts": "mkdir -p public/docs/fonts && cp ${DAYS_DIR:-../../days}/docs/public/docs/fonts/*.woff2 public/docs/fonts/"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "1.159.5",
+    "@tanstack/react-router-devtools": "1.159.5",
+    "@tanstack/react-start": "1.159.5",
+    "fumadocs-core": "16.6.1",
+    "fumadocs-mdx": "14.2.7",
+    "fumadocs-ui": "16.6.1",
+    "lucide-react": "^0.563.0",
+    "mermaid": "^11.12.3",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "vite": "^7.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/mdx": "^2.0.13",
+    "@types/node": "^25.2.3",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.4",
+    "nitro": "npm:nitro-nightly@3.0.1-20260128-211656-ae83c97e",
+    "srvx": "^0.11.4",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
+    "vite-tsconfig-paths": "^6.1.1",
+    "@biomejs/biome": "^2.3.15"
+  }
+}

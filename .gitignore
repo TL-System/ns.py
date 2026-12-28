@@ -134,3 +134,14 @@ dmypy.json
 .DS_Store
 
 .claude/
+
+# The documentation website. These rules are here and not in docs/, because
+# `uv build` reads only this file, and would put the rest into the package.
+node_modules/
+docs/.output/
+docs/.source/
+docs/.nitro/
+docs/.tanstack/
+!docs/src/lib/
+# The fonts of days.sh are licensed: `bun run fonts` copies them from a checkout of Days.
+docs/public/docs/fonts/

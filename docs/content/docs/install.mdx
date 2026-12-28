@@ -1,0 +1,35 @@
+---
+title: Installation
+description: Install ns.py from PyPI, or set up the repository for development.
+---
+
+ns.py needs Python 3.14 or later, except 3.14.1, which NetworkX does not support.
+
+## From PyPI
+
+```bash
+pip install ns.py
+```
+
+This installs the latest release with SimPy, NetworkX, NumPy, PyYAML and Matplotlib.
+
+## The current code
+
+```bash
+pip install git+https://github.com/TL-System/ns.py
+```
+
+## From a checkout
+
+The examples and tests are in the repository, not in the package. To run them, clone it and install [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```bash
+git clone https://github.com/TL-System/ns.py
+cd ns.py
+uv sync --locked
+uv run --locked python examples/basic.py
+```
+
+`uv sync --locked` creates a Python 3.15 environment with the versions in the lockfile, and installs ns.py in editable mode with pytest, ruff and ty. Run commands through `uv run --locked`, so that they use this environment.
+
+To build the wheel and the source distribution, run `uv build`.

@@ -1,0 +1,125 @@
+---
+title: Quickstart
+description: Send data with TCP through a switch, then change the network and see what happens.
+---
+
+A client sends 1 MB to a server with TCP CUBIC, through one switch. The link behind the switch is ten times slower than the one before it, so a queue builds up there.
+
+```mermaid
+flowchart LR
+  client -->|1 Gbit/s| switch
+  switch -->|100 Mbit/s| server
+```
+
+[Install ns.py](install.mdx), and save this as `first.py`:
+
+```python title="first.py"
+import networkx as nx
+import simpy
+
+from ns.flow.cubic import TCPCubic
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos.network import Network
+
+# Two hosts and a switch between them. The second link is ten times slower.
+env = simpy.Environment()
+graph = nx.Graph()
+graph.add_nodes_from(["client", "server"], type="host")
+graph.add_node("switch", type="switch")
+graph.add_edge("client", "switch")
+graph.add_edge("switch", "server", rate=100e6)
+
+# 1 Gbit/s unless the edge says otherwise, 10 µs of delay per link, and room for
+# 100 packets per switch output.
+net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=100)
+net.route(0, ["client", "switch", "server"])
+
+# One TCP CUBIC flow that sends 1 MB.
+flow = Flow(0, "client", "server", size=1_000_000, start_time=0)
+sink = net.hosts["server"].receivers[0] = TCPSink(env, host=net.hosts["server"])
+sender = TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts["client"])
+
+env.run()
+
+queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
+print(f"Delivered {sink.bytes_delivered} bytes in {sink.arrivals[0][-1] * 1000:.1f} ms")
+print(f"The switch dropped {queue.packets_dropped} packets")
+```
+
+Run it with `python first.py`:
+
+```text title="Output"
+Delivered 1000000 bytes in 80.2 ms
+The switch dropped 27 packets
+```
+
+## Read the program
+
+1. **The environment.** `simpy.Environment()` holds the simulated clock and the events. `env.run()` runs them until none is left.
+2. **The graph.** A node is a host or a switch. `Network` turns the graph into hosts, switches and links, in both directions. An edge can have its own `rate` and `delay`.
+3. **The route.** `net.route(0, path)` sends flow 0 along this path, and its ACKs back along the same one. The `0` in `route`, `Flow`, `receivers` and `arrivals` is the flow ID.
+4. **The flow.** `Flow` says who sends how much and when. `TCPPacketGenerator` sends it from the client's host, and `TCPSink` receives it and returns the ACKs. `TCPCubic()` is the congestion control.
+5. **The results.** Every component keeps its own counters. `net.port_numbers["switch", "server"]` is the number of the output of the switch that leads to the server.
+
+Sending 1 MB at 100 Mbit/s takes 80 ms, so TCP kept the slow link busy almost all the time. It still sent too fast at first: 27 packets found the queue full, and TCP sent them again.
+
+## Change the network
+
+Two clients now share the slow link, and the second one starts 20 ms after the first. The function runs the same traffic with room for 10, 100 and 1000 packets at each switch output:
+
+```python title="two_flows.py"
+import networkx as nx
+import simpy
+
+from ns.flow.cubic import TCPCubic
+from ns.flow.flow import Flow
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.topos.network import Network
+
+
+def run(buffer_size):
+    """Send 1 MB from each of two clients, and print when it has arrived."""
+    env = simpy.Environment()
+    graph = nx.Graph()
+    graph.add_nodes_from(["client 0", "client 1", "server"], type="host")
+    graph.add_node("switch", type="switch")
+    graph.add_edge("client 0", "switch")
+    graph.add_edge("client 1", "switch")
+    graph.add_edge("switch", "server", rate=100e6)
+    net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=buffer_size)
+
+    server = net.hosts["server"]
+    for flow_id in range(2):
+        client = f"client {flow_id}"
+        net.route(flow_id, [client, "switch", "server"])
+        flow = Flow(flow_id, client, "server", size=1_000_000, start_time=0.02 * flow_id)
+        server.receivers[flow_id] = TCPSink(env, host=server)
+        TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts[client])
+
+    env.run()
+
+    queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
+    done = [server.receivers[flow_id].arrivals[flow_id][-1] for flow_id in range(2)]
+    print(f"Room for {buffer_size}: {queue.packets_dropped} dropped,", end=" ")
+    print(f"done at {done[0] * 1000:.0f} and {done[1] * 1000:.0f} ms")
+
+
+for buffer_size in (10, 100, 1000):
+    run(buffer_size)
+```
+
+```text title="Output"
+Room for 10: 1277 dropped, done at 4099 and 3120 ms
+Room for 100: 391 dropped, done at 1096 and 174 ms
+Room for 1000: 0 dropped, done at 101 and 160 ms
+```
+
+With room for 1000 packets nothing is lost, and both flows are done after the 160 ms that 2 MB need on this link. With less room, some flows take seconds. When so many packets are lost that too few ACKs come back to report the loss, TCP waits for its retransmission timeout, which is at least one second.
+
+## Where to go next
+
+- Swap `TCPCubic()` for `TCPReno()` from `ns.flow.cc`, or give the flows different start times.
+- Look through the [examples](../../../examples/): each is one file, and the text at its top explains the network and what the example shows.
