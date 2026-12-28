@@ -99,6 +99,6 @@ Run the six commands of the table above. CI runs them on Python 3.14 and 3.15, t
 uv run --isolated --no-project --with dist/*.whl python -I scripts/check_wheel.py
 ```
 
-For a change of pages only, `uv run --locked pytest -q tests/docs` is the quick check. [`docs/README.md`](../../README.md) says how to preview and build the website. A new example needs no entry anywhere: the script finds it.
+For a change of pages only, `uv run --locked pytest -q tests/docs` is the quick check. [`docs/README.md`](../../README.md) says how to preview and build the website. CI checks and builds it for every pull request. A new example needs no entry anywhere: the script finds it.
 
 A change that adds a scheduler, a source or another primitive gets a test file under `tests/<module>/test_<feature>.py`.

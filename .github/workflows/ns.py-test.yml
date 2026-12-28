@@ -54,12 +54,37 @@ jobs:
       - name: Import every module from the built wheel
         run: uv run --isolated --no-project --with dist/*.whl python -I scripts/check_wheel.py
 
+  website:
+    name: Documentation website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.2.23"
+
+      - name: Install the locked packages
+        run: bun install --frozen-lockfile
+
+      - name: Check types
+        run: bun run types:check
+
+      - name: Check the formatting and lint the code
+        run: bun run lint
+
+      - name: Build every page
+        run: bun run build
+
   # One stable name to require before merging, whatever the matrix holds.
   passed:
     name: CI passed
     if: always()
-    needs: checks
+    needs: [checks, website]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - run: test "${{ needs.checks.result }}" = success
+      - run: test "${{ needs.checks.result }} ${{ needs.website.result }}" = "success success"
