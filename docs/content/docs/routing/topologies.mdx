@@ -68,7 +68,7 @@ You can also pass your own graph, if each node has a `type` and each host has on
 
 The hash of `ecmp` is not that of Days. To compare with Days, use `fat_tree_ecmp` or [`rail.ECMP`](rail-ecmp.mdx).
 
-`fat_tree_flow_hash(src, dst, packet_size=..., ...)` computes the hash from the traffic of a flow, not from its flow ID. `src` and `dst` are the host's numbers in the network, `net.hosts[node].origin.number`. Give either `size` (bytes) or `duration` (seconds), and for a `transport` of `"constant"` (the default) also the `interval` in seconds. The other transports are `"reno"`, `"cubic"` and `"dctcp"`, which need `size`.
+`fat_tree_flow_hash(src, dst, packet_size=..., ...)` computes the hash from the traffic of a flow, not from its flow ID. `src` and `dst` are the host's numbers in the network, `net.hosts[node].origin.number`. Give either `size` (bytes) or `duration` (seconds), and for a `transport` of `"constant"` (the default) also the `interval` in seconds. The other transports are `"reno"`, `"cubic"` and `"dctcp"`, which need `size`. Also pass `initial_delay` (seconds before the flow starts), `priority` and the `seed` of the scenario if they are not 0, and number flows that agree in everything with `duplicate=0`, `1` and so on: all of these change the hash.
 
 To choose a path for every packet instead of every flow, use [spraying](spraying.mdx).
 

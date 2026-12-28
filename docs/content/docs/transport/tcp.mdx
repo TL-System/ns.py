@@ -54,7 +54,7 @@ TCPCubic: 100000 bytes, 21 dropped
 | `mss` | Segment size in bytes. A positive integer. | 512 |
 | `cwnd` | Initial window in bytes. | Reno: 512. CUBIC: 512, raised to `mss` if smaller. DCTCP: `None`, which is `2 * mss`. |
 | `ssthresh` | Initial slow-start threshold in bytes. Below it the window grows fast (slow start), from it on slowly. | 65535 |
-| `beta` | CUBIC only: the fraction of the window that a loss keeps, between 0 and 1. | 0.7 |
+| `beta` | CUBIC only: the fraction of the bytes in flight that a loss keeps, between 0 and 1. | 0.7 |
 | `cubic_constant` | CUBIC only: the constant C of its curve, in segments/s³. Positive. | 0.4 |
 | `debug` | Print debug information. | `False` |
 
@@ -96,7 +96,7 @@ Subclass `CongestionControl` from [`ns/flow/cc.py`](../../../../ns/flow/cc.py). 
 | Method | When the sender calls it |
 | --- | --- |
 | `ack_received(rtt, current_time)` | New data is acknowledged outside fast recovery (the repair after three duplicate ACKs). Times are in seconds. |
-| `consecutive_dupacks_received()` | The third duplicate ACK. |
+| `consecutive_dupacks_received()` | The third duplicate ACK, unless an earlier loss is still being repaired. |
 | `more_dupacks_received()` | Each duplicate ACK after the third. |
 | `dupack_over()` | Fast recovery ends. |
 | `timer_expired()` | A retransmission timeout. |

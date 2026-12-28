@@ -104,6 +104,8 @@ With `pir`, only green packets use committed tokens: yellow and red ones leave t
 
 Without `pir`, the committed rate limits all traffic, and no packet is red.
 
+A packet larger than the bucket that delays it (the peak bucket with `pir`, else the committed one) waits for the missing tokens and leaves that bucket empty. The usual limit on bursts does not hold for that packet.
+
 ## Shaper or meter
 
 The color-blind `TrTCM` colors each packet at once, on arrival. It overwrites any earlier color, keeps the flow ID, and neither waits nor drops. So its colors differ from those of the two rate shaper.

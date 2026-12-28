@@ -41,7 +41,7 @@ Resident, PortMonitor:  [2, 1, 1, 0, 0]
 
 ## The two monitors
 
-Both take `(env, target, dist, pkt_in_service_included=False)`. `dist` is a function without arguments that returns the next sampling interval in seconds. It must be finite and round to at least one nanosecond.
+`PortMonitor` takes `(env, port, dist, pkt_in_service_included=False)`, and `ServerMonitor` takes `server` in place of `port`. `dist` is a function without arguments that returns the next sampling interval in seconds. It must be finite and round to at least one nanosecond.
 
 | | [`PortMonitor`](../../../../ns/port/monitor.py) | [`ServerMonitor`](../../../../ns/scheduler/monitor.py) |
 | --- | --- | --- |

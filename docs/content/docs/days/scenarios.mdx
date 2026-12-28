@@ -9,7 +9,7 @@ A scenario is the TOML file that Days reads. The script [`compare_days.py`](../.
 uv run --locked python scripts/compare_days.py scenario.toml --days /path/to/days
 ```
 
-The recorded scenarios in [`tests/reference/days/`](../../../../tests/reference/days/) are JSON files with the same field names, one for each section below. The script supports explicit flows on a custom graph (`edges` and `hosts`) with shortest path routing, TailDrop queues and constant packet sizes and intervals. Times in names ending in `_ns` are in nanoseconds, `_bps` rates in bits/s and sizes in bytes.
+The 34 recorded scenarios in [`tests/reference/days/`](../../../../tests/reference/days/) are JSON files with the same field names. The script runs 18 of them, and the tests run the rest. The script supports explicit flows on a custom graph (`edges` and `hosts`) with shortest path routing, TailDrop queues and constant packet sizes and intervals. Times in names ending in `_ns` are in nanoseconds, `_bps` rates in bits/s and sizes in bytes.
 
 Days numbers flows in sorted order, and ns.py must number them the same way. Each section below names the transport's tie breaks.
 

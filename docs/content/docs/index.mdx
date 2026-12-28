@@ -25,7 +25,7 @@ Its results are identical to those of [Days](https://days.sh), byte for byte. Da
 - **Routing:** shortest paths, ECMP on [fat trees](routing/topologies.mdx) and [rail fabrics](routing/rail-ecmp.mdx), and per-packet [spraying](routing/spraying.mdx).
 - **[Collectives](collectives/index.mdx):** AllReduce in five forms, AllGather, ReduceScatter, broadcast, all-to-all, and send and receive, over TCP or RoCE, with [NVLink](collectives/nvlink.mdx) inside a server.
 
-The models leave out some mechanisms of production protocols, such as the TCP handshake. The page of each protocol says what.
+The models leave out some mechanisms of production protocols, such as the TCP handshake. The pages say so where it matters, for example [TCP in detail](transport/tcp-timing.mdx#what-the-models-leave-out).
 
 ns.py can also put a simulated network [between a real client and a real server](emulation.mdx).
 
