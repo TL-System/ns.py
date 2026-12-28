@@ -166,7 +166,8 @@ class Task(NamedTuple):
     """What a message of the expanded schedule is.
 
     The fields are in the order in which tasks go that start on one host at the same nanosecond:
-    first CTS messages, then data. Within each kind, one chunk of every connection in turn.
+    first messages inside a server, then CTS messages, then data. Within the last two, one chunk of
+    every connection in turn. A copy sends nothing and comes last.
     """
 
     kind: int
@@ -174,7 +175,7 @@ class Task(NamedTuple):
     connection: int
 
 
-CTS, DATA, COPY, LOCAL = range(4)
+LOCAL, CTS, DATA, COPY = range(4)
 
 
 class Waits(NamedTuple):
@@ -197,6 +198,10 @@ class Plan:
     `enters[i]`, until its rank enters the collective. A copy is named by its task.
 
     `delivery(m)` and `completion(m)` say what stands for message m of the original schedule.
+
+    The numbers are those of the flows in Days: messages inside a server in the order of the schedule,
+    then every CTS, every chunk and, if `consume_ns` is not 0, every copy. Each of these three goes by
+    chunk and then by connection. `count` is how many numbers that makes, copies included.
 
     Parameters
     ----------
@@ -235,15 +240,18 @@ class Plan:
         # Where each routed message is: its connection and its place there.
         self._place = {m.id: (c, i) for c, g in enumerate(self._groups) for i, m in enumerate(g)}
 
-        # Number the messages by their order in ties. Messages inside a server come last.
-        self.tasks = sorted(
+        # Number the messages by their order in ties. Messages inside a server come first.
+        routed = sorted(
             Task(kind, i, c)
             for c, connection in enumerate(self.connections)
             for i in range(len(connection.chunks))
             for kind in (CTS, DATA)
         )
+        self.tasks = [Task(LOCAL, i, 0) for i in range(len(local))] + routed
         self.number = {task: i for i, task in enumerate(self.tasks)}
-        self._local_number = {m.id: len(self.tasks) + i for i, m in enumerate(local)}
+        self._local_number = {m.id: i for i, m in enumerate(local)}
+        copies = len(routed) // 2 if config.consume_ns else 0
+        self.count = len(self.tasks) + copies
 
         # Keep the settings that NVLink reads from the schedule.
         self.messages = Schedule()
@@ -253,11 +261,10 @@ class Plan:
         self.enters: list[bool] = []
         self.copies: list[tuple[Task, ...]] = []
 
-        for task in self.tasks:
-            self._add_routed(task)
-        for i, m in enumerate(local):
-            self.tasks.append(Task(LOCAL, i, 0))
+        for m in local:
             self._add(m, not m.after, self._predecessors(m))
+        for task in routed:
+            self._add_routed(task)
 
     def _add_routed(self, task: Task) -> None:
         """Append one CTS or chunk."""
@@ -320,8 +327,8 @@ class RendezvousCollective(Collective):
     """A collective in which the receivers send a clear-to-send for each chunk.
 
     Every chunk and every CTS is a flow of its own, with the transport of the collective. Its flow
-    ID is `first_flow` plus its number in `plan.messages`, and there are `len(plan.messages)` of
-    them. The attributes `started`, `received` and `acked` of `Collective` count these messages.
+    ID is `first_flow` plus its number in `plan.messages`. As in Days, a copy takes a number too, so the
+    next collective starts at `first_flow + plan.count`. The attributes `started`, `received` and `acked` of `Collective` count these messages.
     For the messages of the schedule that you passed, use `message_received` and `message_acked`:
 
     * `message_received[m]` fires when the receiver has consumed the whole message m.
@@ -338,6 +345,9 @@ class RendezvousCollective(Collective):
     enter: sequence of simpy.Event or None
         for each rank the event at which it enters the collective. Before that it sends nothing, and
         no CTS either. Defaults to None: when its compute is over. Not with `compute`.
+    finish: float or None
+        absolute, exclusive stop time in seconds, as for `ConstantSource`. As in Days, a copy that would
+        end later does not start, and takes no packet ID. Defaults to None.
     """
 
     def __init__(
@@ -352,6 +362,7 @@ class RendezvousCollective(Collective):
         nvlink: NVLink | None = None,
         first_flow: int = 0,
         compute: float = 0,
+        finish: float | None = None,
     ) -> None:
         self.rendezvous = config = Rendezvous() if rendezvous is None else rendezvous
         if enter is not None and (compute or len(enter) != len(hosts)):
@@ -366,6 +377,7 @@ class RendezvousCollective(Collective):
 
         self.plan = Plan(messages, config, crosses)
         self._enter = enter
+        self._finish_ns = None if finish is None else to_ns(finish)
 
         # The flows that carry a CTS, for the functions with which queues classify packets.
         self.cts_flows = {first_flow + i for i, t in enumerate(self.plan.tasks) if t.kind == CTS}
@@ -466,10 +478,13 @@ class RendezvousCollective(Collective):
         before = [self._copied[task._replace(chunk=i)] for i in needs.copied]
         yield env.all_of([self.received[chunk], *before])
 
+        end = to_ns(env.now) + self.rendezvous.consume_ns
+        if self._finish_ns is not None and end >= self._finish_ns:
+            return
+
         # A delay at the receiver, like a compute: it takes a packet ID and an event key.
         host = self._hosts[self._messages[chunk].dst]
         host.next_packet_id()
-        end = to_ns(env.now) + self.rendezvous.consume_ns
         yield ScheduledEvent(env, end, TIMER, host.origin.draw())
         self._last_completion = max(self._last_completion, seconds(end))
         self._copied[task].succeed(env.now)

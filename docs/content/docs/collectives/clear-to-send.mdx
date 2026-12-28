@@ -71,7 +71,7 @@ A connection is one channel from one rank to another. Its chunks are numbered ov
 - The sender starts chunk i when its data is there, the CTS has arrived, the chunks before it have started, and all chunks before i + 1 - k are acknowledged. The sender has as many buffers as the receiver.
 - A later step at the receiver waits until the whole message is out of the buffers. A later step at the sender waits for the last acknowledgment, as in `Collective`.
 
-If several of them start on one host at the same time, the CTS messages go first, and then the data. In each group every connection has a turn before any has a second one.
+If several messages start on one host at the same time, those inside a server go first, then the CTS messages, and then the data. In the last two groups every connection has a turn before any has a second one.
 
 ## Flows and results
 
@@ -81,10 +81,26 @@ Every chunk and every CTS is a flow of its own with the transport of the collect
 | --- | --- |
 | `run.message_received[m]` | Event: the receiver has emptied the buffers of the whole message m of your schedule. |
 | `run.message_acked[m]` | Event: the sender has the last ACK of message m. |
-| `run.plan.messages` | The chunks and CTS messages. The flow IDs go from `first_flow` to `first_flow + len(run.plan.messages) - 1`. |
+| `run.plan.messages` | The messages inside a server, the CTS messages and the chunks. Message i has the flow ID `first_flow + i`. |
+| `run.plan.count` | How many flow numbers the collective takes. Give the next one `first_flow + run.plan.count`. |
 | `run.cts_flows` | The flow IDs that carry a CTS. |
 
 Switch queues take their classes from the flow ID, so use `run.cts_flows` in the `flow_classes` or `priority` function of the network to give clear-to-send messages a class of their own.
+
+### The numbers in Days
+
+The flow IDs are those of Days. They are given out in this order:
+
+1. The messages inside a server, in the order of the schedule.
+2. All CTS messages.
+3. All chunks.
+4. With `consume_ns`, each time to empty a buffer. It is no flow, but it takes a number.
+
+Groups 2 to 4 go by the number of the chunk and then by the connection. The connections go by their first message in the schedule.
+
+A time to empty a buffer also takes a packet ID and an event key of the receiving host when it starts. If it would end after the run, Days starts none. To get the same packet IDs, pass the [stop time](../days/index.mdx#where-a-run-stops) as `finish`.
+
+ns.py sends each flow over one shortest path. The [recorder of the scenarios](../../../../tests/reference/scenarios/replay.py) shows how to choose the paths by the ECMP hash of Days. In this hash a CTS, a chunk and a time to empty a buffer are phases 6, 7 and 8 of the collective, with channel 0, the connection as the rank and the chunk as the step.
 
 ## Differences from NCCL
 

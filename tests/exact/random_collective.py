@@ -452,14 +452,22 @@ def position(spec: Table, m: Message) -> tuple[int, int]:
     return (0 if m.reduce else 1), m.id % steps + 1
 
 
-def stage_hash(seed: int, exchange: Exchange, m: Message) -> int:
+def stage_hash(
+    seed: int, exchange: Exchange, m: Message, place: tuple[int, int, int, int] | None = None
+) -> int:
     """Mix the input words of Days' generator_seed for a collective, before routing.
 
     The key uses the whole vector's traffic, even for a one-byte message. Named
     collectives are distinct, so the duplicate ordinal before the phase is zero.
+
+    `place` is the phase, channel, rank and step of a stage that is no message of the schedule.
     """
     key = exchange.key
-    phase, step = position(exchange.spec, m)
+    channel, rank = m.channel, m.src
+    if place is None:
+        phase, step = position(exchange.spec, m)
+    else:
+        phase, channel, rank, step = place
     words = [
         seed ^ int.from_bytes(b"ECMP_HAS") ^ 0x6A09E667F3BCC909,
         int.from_bytes(b"COLLECTI"),
@@ -467,11 +475,11 @@ def stage_hash(seed: int, exchange: Exchange, m: Message) -> int:
         0,
         phase,
     ]
-    if m.channel:
-        words.append(m.channel << 32)
+    if channel:
+        words.append(channel << 32)
     words.extend(
         [
-            m.src,
+            rank,
             step,
             key.start_ns,
             key.interval_ns,

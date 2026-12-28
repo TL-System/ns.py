@@ -11,7 +11,13 @@ import networkx as nx
 import pytest
 import simpy
 
-from ns.collectives import all_to_all, ring_all_reduce, ring_broadcast, send_recv
+from ns.collectives import (
+    all_to_all,
+    double_tree_all_reduce,
+    ring_all_reduce,
+    ring_broadcast,
+    send_recv,
+)
 from ns.collectives.message import Message
 from ns.collectives.nvlink import NVLink
 from ns.collectives.rendezvous import (
@@ -304,6 +310,34 @@ def test_the_order_in_ties() -> None:
     assert plan.tasks[:5] == first
 
 
+def test_messages_inside_a_server_have_the_first_numbers() -> None:
+    """Ranks 0 and 1 share a server, and so do 2 and 3. The order is that of the flows in Days."""
+    schedule = ring_all_reduce(4, 8000)
+    config = Rendezvous(slots=2, chunk_bytes=1000, consume_ns=5)
+    plan = Plan(schedule, config, lambda src, dst: src // 2 != dst // 2)
+    local = [m for m in schedule if m.src // 2 == m.dst // 2]
+    assert [(m.src, m.dst, m.offset) for m in plan.messages[:12]] == [
+        (m.src, m.dst, m.offset) for m in local
+    ]
+    # Connection 0 goes from rank 1 to 2 and connection 1 from rank 3 to 0. Each has 12 chunks.
+    pairs = [(i, c) for i in range(12) for c in range(2)]
+    assert plan.tasks[12:] == [Task(kind, *pair) for kind in (CTS, DATA) for pair in pairs]
+    assert [(m.src, m.dst) for m in plan.messages[12:14]] == [(2, 1), (0, 3)]
+    # The copies take the last 24 numbers. Without a time to empty a buffer there are none.
+    assert (len(plan.messages), plan.count) == (60, 84)
+    assert Plan(schedule, TWO).count == len(Plan(schedule, TWO).messages)
+
+
+def test_the_connections_of_a_tree_go_by_channel_and_rank() -> None:
+    """First the reductions, by channel and rank, and then what is new in the broadcasts."""
+    plan = Plan(double_tree_all_reduce(4, 8000), FOUR)
+    firsts = [plan.messages[plan.number[Task(DATA, 0, c)]] for c in range(12)]
+    assert [(m.channel, m.src, m.dst) for m in firsts] == [
+        *[(0, 1, 2), (0, 2, 0), (0, 3, 2), (1, 0, 1), (1, 1, 3), (1, 2, 1)],
+        *[(0, 0, 2), (0, 2, 3), (0, 2, 1), (1, 1, 2), (1, 1, 0), (1, 3, 1)],
+    ]
+
+
 # Whole runs
 
 
@@ -418,6 +452,41 @@ def test_a_slow_receiver_holds_the_next_cts_back() -> None:
     assert to_ns(run.completion_time) == last
 
 
+def test_a_copy_takes_a_packet_id_after_the_ack_unless_it_ends_too_late() -> None:
+    """The last packet of a chunk is acknowledged first. Then the copy takes the next ID, or none."""
+
+    def replies(finish_ns: int | None) -> tuple[list[int], int]:
+        env = simpy.Environment()
+        net = star(env, "ab")
+        port = net.ports["b", "switch"]
+        wire, ids = port.out, []
+
+        def put(packet: Packet):
+            ids.append(packet.uid)
+            return wire.put(packet)
+
+        port.out = Tap(put)
+        finish = None if finish_ns is None else seconds(finish_ns)
+        options: dict = {"rendezvous": SLOW, "finish": finish}
+        run = RendezvousCollective(net, send_recv(2, 1000), ["a", "b"], **options)
+        env.run()
+        ends = [event.triggered for event in run._copied.values()]
+        assert ends == [finish_ns != arrived + 50]
+        # The IDs of a host go up in steps of the number of hosts and ports.
+        first, second = (net.hosts["b"].next_packet_id() for _ in range(2))
+        return ids, (first - ids[-1]) // (second - first)
+
+    env = simpy.Environment()
+    run = RendezvousCollective(star(env, "ab"), send_recv(2, 1000), ["a", "b"], rendezvous=SLOW)
+    env.run()
+    arrived = fired(run.received[1])
+    ids, steps = replies(None)
+    assert steps == 2
+    assert replies(arrived + 51) == (ids, 2)
+    # The stop time is exclusive, so a copy that ends then does not start.
+    assert replies(arrived + 50) == (ids, 1)
+
+
 @pytest.mark.parametrize("consume_ns", [0, 700])
 @pytest.mark.parametrize("slots", [1, 2, 4])
 @pytest.mark.parametrize("kind", ["ring", "broadcast", "all_to_all"])
@@ -442,9 +511,9 @@ def test_every_start_agrees_with_the_counters(kind: str, slots: int, consume_ns:
     )
     env.run()
     check(run, gates)
-    assert sum(m.size for m, t in zip(run.plan.messages, run.plan.tasks, strict=True) if t[0]) == (
-        sum(m.size for m in schedule)
-    )
+    assert sum(
+        m.size for m, t in zip(run.plan.messages, run.plan.tasks, strict=True) if t.kind == DATA
+    ) == (sum(m.size for m in schedule))
 
 
 def test_a_lost_cts_is_sent_again_by_its_transport() -> None:

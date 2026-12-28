@@ -23,10 +23,13 @@ uv run --locked python -m tests.reference.scenarios.replay
 - In the hashes, a flow is represented by a number that Days derives from all its settings, the new
   ones included. ns.py takes the flow ID unless `<name>.json` lists other numbers, one per flow in the
   order of the flow IDs. Put the numbers of Days there and write the records again before comparing.
-- With `[collective.rendezvous]`, every clear-to-send and every chunk is a flow. ns.py numbers first the
-  clear-to-send messages and then the chunks, each by the number of the chunk and then by the
-  connection. The time to empty a buffer takes a packet ID and a timer at the receiver, as a compute
-  group does. If Days numbers them in another way, translate the numbers before comparing.
+- With `[collective.rendezvous]`, every clear-to-send, every chunk and every time to empty a buffer has
+  a flow number, as Days has decided: first the messages inside a server, then the clear-to-send
+  messages, the chunks and the times to empty a buffer, each by the number of the chunk and then by the
+  connection. The connections go by their first message. The time to empty a buffer takes a packet ID
+  and a timer of the receiver when it starts, and neither if it would end after the run. In the ECMP
+  hash these three count as phases 6, 7 and 8 of the collective, with channel 0, the connection as the
+  rank and the chunk as the step.
 - With `policy = "Adaptive"`, the route of a data packet is written link by link. A dropped packet has
   the links up to the output that dropped it.
 - With `[switch.trim]`, the row of `arrivals.csv` says `trimmed` where a switch trims a packet and keeps
@@ -45,6 +48,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
 | `cts_late_receiver` | the same | The receiver enters 50 µs late and needs 3 µs to empty a buffer. |
 | `cts_losses` | the same | An all-to-all over RoCE drops data and clear-to-send messages. |
+| `cts_fat_tree` | the same, `policy = "FatTreeEcmp"` | A double tree and then a ring, both with a time to empty a buffer, on a fat tree. The hash picks the path of each clear-to-send and chunk. |
 | `adaptive_rail` | `[routing] policy = "Adaptive"` | Three flows choose among four slow uplinks with short queues. The chosen queue drops packets while others have room. |
 | `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
 | `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |

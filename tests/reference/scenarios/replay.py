@@ -11,7 +11,7 @@ and review the difference before committing it.
 
 import json
 import tomllib
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
@@ -19,7 +19,8 @@ from typing import Any, cast
 import networkx as nx
 import simpy
 
-from ns.collectives.rendezvous import Rendezvous, RendezvousCollective
+from ns.collectives.message import Message
+from ns.collectives.rendezvous import CTS, Plan, Rendezvous, RendezvousCollective
 from ns.collectives.runner import Collective
 from ns.demux.fib_demux import SprayPorts
 from ns.demux.flow_label import LabelPorts
@@ -41,12 +42,12 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.trim import Trim
 from ns.topos import rail
 from ns.topos.network import Network
-from ns.topos.routing import all_shortest_paths, spray_flow_key
+from ns.topos.routing import all_shortest_paths, fat_tree_ecmp, spray_flow_key
 from ns.utils.recorder import Recorder, Tap, _Record
 from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, to_ns
 from scripts.compare_days import Flow as FlowKey
 from scripts.compare_days import Table, Transport, flow_key
-from tests.exact.random_collective import Exchange, exchanges
+from tests.exact.random_collective import Exchange, exchanges, stage_hash
 from tests.exact.random_rail import build, roce_pair, tcp_pair
 
 FOLDER = Path(__file__).parent
@@ -397,12 +398,66 @@ def controller(traffic: Table) -> Controls | None:
     return name, traffic.pop(name)
 
 
-def collective(
-    net: Network, config: Table, job: Exchange, table: Table | None, controls: Controls | None
+class HashedNetwork(Network):
+    """Send the flows in `chosen` over their own paths, not over the one that a collective asks for."""
+
+    def __init__(self, *args: Any, **options: Any) -> None:
+        super().__init__(*args, **options)
+        self.chosen: dict[Hashable, list[int]] = {}
+
+    def route(
+        self,
+        flow_id: Hashable,
+        path: Sequence[Hashable],
+        reply_path: Sequence[Hashable] | None = None,
+    ) -> None:
+        super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
+
+
+def hash_stages(
+    net: Network, seed: int, job: Exchange, first: int, rendezvous: Rendezvous | None
 ) -> None:
-    """Start one collective after its compute groups, with clear-to-send if it has the table."""
+    """Choose the path of each flow of a collective on a fat tree by its hash.
+
+    A clear-to-send counts as phase 6 and a chunk as phase 7, with channel 0, the connection as the
+    rank and the chunk as the step. (Phase 8 is the time to empty a buffer, which has no path.)
+    """
+    assert isinstance(net, HashedNetwork)
+    names = list(net.hosts)
+
+    def choose(i: int, m: Message, place: tuple[int, int, int, int] | None = None) -> None:
+        a, b = (names[job.spec["sources"][rank]] for rank in (m.src, m.dst))
+        assert isinstance(a, int) and isinstance(b, int)
+        value = stage_hash(seed, job, m, place)
+        net.chosen[first + i] = fat_tree_ecmp(all_shortest_paths(net.graph, a, b), value)
+
+    if rendezvous is None:
+        for i, m in enumerate(job.messages):
+            choose(i, m)
+        return
+    plan = Plan(job.messages, rendezvous)
+    for i, (task, m) in enumerate(zip(plan.tasks, plan.messages, strict=True)):
+        choose(i, m, (6 if task.kind == CTS else 7, 0, task.connection, task.chunk))
+
+
+def collective(
+    net: Network,
+    config: Table,
+    job: Exchange,
+    first: int,
+    table: Table | None,
+    controls: Controls | None,
+    computes: dict[tuple[str, int], ScheduledEvent],
+) -> int:
+    """Start one collective after its compute groups, with clear-to-send if it has the table.
+
+    `first` is its first flow number. `computes` has the timers that earlier collectives have started, by
+    group and host. Return how many numbers it takes more than it has messages.
+    """
     env = next(iter(net.hosts.values())).env
-    hosts = job.spec["sources"]
+    names = list(net.hosts)
+    ranks = job.spec["sources"]
+    hosts = [names[h] for h in ranks]
 
     def tcp(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
         return tcp_pair(flow, src, dst, job.key)
@@ -410,30 +465,38 @@ def collective(
     def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
         return new_pair(flow, src, dst, job.key, controls)
 
-    # The compute groups that it follows: one duration for each rank.
+    # The compute groups that it follows: one group with its duration for each rank.
     after = job.spec["after"]
-    durations = {
-        host: group["duration_ns"]
+    groups = {
+        host: (group["name"], group["duration_ns"])
         for group in config["compute"]
         if group["name"] in ([after] if isinstance(after, str) else after)
         for host in group["hosts"]
     }
-    options: dict[str, Any] = {"first_flow": job.first, "roce": roce if job.key.roce else None}
-    if table is None:
-        (duration,) = set(durations.values())
+    options: dict[str, Any] = {"first_flow": first, "roce": roce if job.key.roce else None}
+    rendezvous = None if table is None else Rendezvous(**table)
+    if config.get("routing", {}).get("policy") == "FatTreeEcmp":
+        hash_stages(net, config["seed"], job, first, rendezvous)
+    if rendezvous is None:
+        # `Collective` starts timers of its own, so no other collective may follow the same group.
+        assert sum(spec["after"] == after for spec in config["collective"]) == 1
+        ((_, duration),) = set(groups.values())
         Collective(net, job.messages, hosts, tcp, compute=seconds(duration), **options)
-        return
+        return 0
 
-    # As in `Collective`, each compute timer takes a packet ID after the first sends.
+    # As in `Collective`, each compute timer takes a packet ID after the first sends. All collectives
+    # after one group share its timers.
     enter = []
-    for h in hosts:
-        host = net.hosts[h]
-        call_at(env, 0, Host.next_packet_id, host)
-        enter.append(ScheduledEvent(env, durations[h], TIMER, host.origin.draw()))
-    rendezvous = Rendezvous(**table)
-    RendezvousCollective(
-        net, job.messages, hosts, tcp, rendezvous=rendezvous, enter=enter, **options
-    )
+    for h in ranks:
+        name, duration = groups[h]
+        if (name, h) not in computes:
+            host = net.hosts[names[h]]
+            call_at(env, 0, Host.next_packet_id, host)
+            computes[name, h] = ScheduledEvent(env, duration, TIMER, host.origin.draw())
+        enter.append(computes[name, h])
+    options |= {"enter": enter, "finish": seconds(to_ns(config["duration"]) + 1)}
+    run = RendezvousCollective(net, job.messages, hosts, tcp, rendezvous=rendezvous, **options)
+    return run.plan.count - len(job.messages)
 
 
 def trimming(config: Table) -> Callable[..., Network]:
@@ -452,7 +515,7 @@ def trimming(config: Table) -> Callable[..., Network]:
     def network(*args: Any, ecn: ECNRamp | None, **options: Any) -> Network:
         if ecn is not None:
             ecn = ECNRamp(ecn.kmin, ecn.kmax, ecn.pmax, ecn.capacity, ecn.seed, mark_at=mark_at)
-        return Network(*args, ecn=ecn, trim=trim, **options)
+        return HashedNetwork(*args, ecn=ecn, trim=trim, **options)
 
     return network
 
@@ -518,8 +581,10 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         else:
             attach_flow(net, fid, key, table["sack"], table["controls"])
 
+    more = 0
+    computes: dict[tuple[str, int], ScheduledEvent] = {}
     for job, table, control in zip(jobs, rendezvous, controls, strict=True):
-        collective(net, config, job, table, control)
+        more += collective(net, config, job, job.first + more, table, control, computes)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)
