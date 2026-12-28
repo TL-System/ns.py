@@ -16,9 +16,10 @@ def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     assert first_difference(FOLDER / name, tmp_path) is None
 
 
-def test_the_recorder_agrees_with_a_reference_of_days(tmp_path: Path) -> None:
-    """Without a new protocol, the same code writes the records of Days (plain TCP, rail ECMP)."""
+@pytest.mark.parametrize("name", ["ecmp_rail", "ring_allreduce"])
+def test_the_recorder_agrees_with_a_reference_of_days(name: str, tmp_path: Path) -> None:
+    """Without a new protocol, the same code writes the records of Days."""
     days = FOLDER.parent / "days"
-    text = (days / "ecmp_rail.json").read_text(encoding="utf-8")
+    text = (days / f"{name}.json").read_text(encoding="utf-8")
     simulate(json.loads(text, parse_float=Decimal)["scenario"], tmp_path)
-    assert first_difference(days / "ecmp_rail", tmp_path) is None
+    assert first_difference(days / name, tmp_path) is None

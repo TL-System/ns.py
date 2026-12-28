@@ -1,0 +1,40 @@
+# A ring all-reduce with two slots per connection. Each step is three chunks.
+seed = 7
+duration = 1.0
+edges = [[0, 4], [1, 4], [2, 4], [3, 4]]
+hosts = [0, 1, 2, 3]
+
+[switch]
+port_rate = 8000000000
+capacity = 64
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 500
+
+[[compute]]
+name = "start"
+hosts = [0, 1, 2, 3]
+duration_ns = 1
+
+[[collective]]
+name = "exchange"
+after = "start"
+collective_type = "RingAllReduce"
+flow_type = "TCP"
+flow_count = 4
+sources = [0, 1, 2, 3]
+sinks = [1, 2, 3, 0]
+
+[collective.rendezvous]
+slots = 2
+chunk_bytes = 4096
+
+[collective.traffic]
+initial_delay = 0.0
+size = 48000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.tcp]
+cc_algorithm = "TCPReno"

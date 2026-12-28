@@ -172,6 +172,7 @@ A collective is a data exchange among a group of hosts. A schedule is the list o
 | `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [Collectives](collectives/index.mdx#details) |
 | `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Collectives](collectives/index.mdx#run-a-schedule) |
 | `NVLink` | [`collectives/nvlink.py`](../../../ns/collectives/nvlink.py) | Times the messages inside a server, over NVLink (the link between its GPUs). | [NVLink](collectives/nvlink.mdx) |
+| `RendezvousCollective`, `Rendezvous` | [`collectives/rendezvous.py`](../../../ns/collectives/rendezvous.py) | Runs a schedule in which receivers send a clear-to-send for each free buffer. | [Clear-to-send](collectives/clear-to-send.mdx) |
 
 ## Emulation
 

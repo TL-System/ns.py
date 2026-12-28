@@ -23,6 +23,10 @@ uv run --locked python -m tests.reference.scenarios.replay
 - In the hashes, a flow is represented by a number that Days derives from all its settings, the new
   ones included. ns.py takes the flow ID unless `<name>.json` lists other numbers, one per flow in the
   order of the flow IDs. Put the numbers of Days there and write the records again before comparing.
+- With `[collective.rendezvous]`, every clear-to-send and every chunk is a flow. ns.py numbers first the
+  clear-to-send messages and then the chunks, each by the number of the chunk and then by the
+  connection. The time to empty a buffer takes a packet ID and a timer at the receiver, as a compute
+  group does. If Days numbers them in another way, translate the numbers before comparing.
 
 | Scenario | Table | What happens |
 | --- | --- | --- |
@@ -32,3 +36,6 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `sack_incast` | `sack = true` in `[flow.traffic.tcp]` | Reno, CUBIC and DCTCP lose bursts of packets at one link. ACKs carry up to three blocks, and two timers expire. |
 | `sack_marks` | the same | Three DCTCP flows: marks and losses, once in the same window of data, and timeouts in and outside a recovery. |
 | `sack_timeouts` | the same | A queue of two packets loses a segment that was sent again, so its timer expires in the recovery. |
+| `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
+| `cts_late_receiver` | the same | The receiver enters 50 µs late and needs 3 µs to empty a buffer. |
+| `cts_losses` | the same | An all-to-all over RoCE drops data and clear-to-send messages. |

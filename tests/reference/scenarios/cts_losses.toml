@@ -1,0 +1,41 @@
+# An all-to-all over RoCE. A short queue drops data and clear-to-send messages.
+seed = 7
+duration = 1.0
+edges = [[0, 4], [1, 4], [2, 4], [3, 4]]
+hosts = [0, 1, 2, 3]
+
+[switch]
+port_rate = 8000000000
+capacity = 3
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 500
+
+[[compute]]
+name = "start"
+hosts = [0, 1, 2, 3]
+duration_ns = 1
+
+[[collective]]
+name = "exchange"
+after = "start"
+collective_type = "AllToAll"
+flow_type = "RoCE"
+flow_count = 4
+sources = [0, 1, 2, 3]
+
+[collective.rendezvous]
+slots = 2
+chunk_bytes = 3000
+cts_bytes = 256
+
+[collective.traffic]
+initial_delay = 0.0
+size = 96000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.roce]
+congestion_control = "none"
+retransmit_timeout_ns = 50000

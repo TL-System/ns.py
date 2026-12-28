@@ -232,6 +232,7 @@ schedulers of a switch.
 * `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [Collectives](docs/content/docs/collectives/index.mdx) explains them all.
 * `Collective` ([`ns/collectives/runner.py`](ns/collectives/runner.py)): runs a schedule over TCP or RoCE on a `Network`.
 * `NVLink` ([`ns/collectives/nvlink.py`](ns/collectives/nvlink.py)): times the messages that stay inside one server.
+* `RendezvousCollective` ([`ns/collectives/rendezvous.py`](ns/collectives/rendezvous.py)): runs a schedule in which each receiver sends a clear-to-send for every free buffer, as in NCCL.
 
 ### Shapers and markers
 
@@ -333,6 +334,7 @@ every protocol.
 * [`collectives/hierarchical.py`](examples/collectives/hierarchical.py): keeps traffic inside servers and counts the bytes that cross between them.
 * [`collectives/nvls.py`](examples/collectives/nvls.py): times AllReduce inside the NVLink switch with one head and with four.
 * [`collectives/nvlink.py`](examples/collectives/nvlink.py): compares messages timed by NVLink with messages that cross the network.
+* [`clear_to_send.py`](examples/clear_to_send.py): one large message that waits for the free buffers of its receiver. It showcases `RendezvousCollective` and `Rendezvous`.
 
 ### Real traffic
 

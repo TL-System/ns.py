@@ -16,8 +16,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
 import simpy
 
+from ns.collectives.rendezvous import Rendezvous, RendezvousCollective
+from ns.collectives.runner import Collective
 from ns.demux.fib_demux import SprayPorts
 from ns.demux.flow_label import LabelPorts
 from ns.flow.cc import TCPReno
@@ -25,6 +28,7 @@ from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
 from ns.flow.plb import PLB
+from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.packet.roce_sink import SwiftSink
 from ns.packet.swift import SwiftRoCE
@@ -33,10 +37,11 @@ from ns.topos import rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, spray_flow_key
 from ns.utils.recorder import Recorder, Tap, _Record
-from ns.utils.schedule import seconds, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, to_ns
 from scripts.compare_days import Flow as FlowKey
 from scripts.compare_days import Table, Transport, flow_key
-from tests.exact.random_rail import build, tcp_pair
+from tests.exact.random_collective import Exchange, exchanges
+from tests.exact.random_rail import build, roce_pair, tcp_pair
 
 FOLDER = Path(__file__).parent
 NAMES = sorted(path.stem for path in FOLDER.glob("*.toml"))
@@ -49,8 +54,8 @@ class Trace:
     that chooses by its queues decides only on arrival, so there the route grows link by link.
     """
 
-    def __init__(self, net: Network, env: simpy.Environment, tcp: set[int]) -> None:
-        self.net, self.env, self.tcp = net, env, tcp
+    def __init__(self, net: Network, env: simpy.Environment) -> None:
+        self.net, self.env = net, env
         self.rec = Recorder(env)
 
         # Rows as lists, because the output that takes a packet is known only after its arrival.
@@ -100,8 +105,9 @@ class Trace:
         def put(packet: Packet) -> Any:
             assert packet.uid is not None
             if source_is_host:
+                # RoCE and Swift packets name their kind, and TCP packets do not.
                 kind = packet.kind
-                if packet.flow_id in self.tcp:
+                if kind == "data":
                     kind = "tcp_data" if packet.ack is None else "tcp_ack"
                 record = _Record(packet.flow_id, int(packet.size), kind)
                 record.route = self._route(packet, link, far_end)
@@ -231,6 +237,55 @@ def tcp_flow(net: Network, router: rail.ECMP, fid: int, key: FlowKey, sack: bool
         _, dst.receivers[fid] = tcp_pair(stream, src, dst, key)
 
 
+def star(config: Table) -> nx.Graph:
+    """Days' explicit edges: every host has a switch of its own, and `edges` join the switches."""
+    hosts = config["hosts"]
+    graph = nx.Graph()
+    graph.add_nodes_from(hosts, type="host")
+    first = len(hosts)
+    graph.add_nodes_from({first + s for edge in config["edges"] for s in edge}, type="switch")
+    graph.add_edges_from((h, first + h) for h in hosts)
+    graph.add_edges_from((first + a, first + b) for a, b in config["edges"])
+    return graph
+
+
+def collective(net: Network, config: Table, job: Exchange, table: Table | None) -> None:
+    """Start one collective after its compute groups, with clear-to-send if it has the table."""
+    env = next(iter(net.hosts.values())).env
+    hosts = job.spec["sources"]
+
+    def tcp(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
+        return tcp_pair(flow, src, dst, job.key)
+
+    def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
+        return roce_pair(flow, src, dst, job.key)
+
+    # The compute groups that it follows: one duration for each rank.
+    after = job.spec["after"]
+    durations = {
+        host: group["duration_ns"]
+        for group in config["compute"]
+        if group["name"] in ([after] if isinstance(after, str) else after)
+        for host in group["hosts"]
+    }
+    options: dict[str, Any] = {"first_flow": job.first, "roce": roce if job.key.roce else None}
+    if table is None:
+        (duration,) = set(durations.values())
+        Collective(net, job.messages, hosts, tcp, compute=seconds(duration), **options)
+        return
+
+    # As in `Collective`, each compute timer takes a packet ID after the first sends.
+    enter = []
+    for h in hosts:
+        host = net.hosts[h]
+        call_at(env, 0, Host.next_packet_id, host)
+        enter.append(ScheduledEvent(env, durations[h], TIMER, host.origin.draw()))
+    rendezvous = Rendezvous(**table)
+    RendezvousCollective(
+        net, job.messages, hosts, tcp, rendezvous=rendezvous, enter=enter, **options
+    )
+
+
 def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -> Trace:
     """Run the scenario to its end. `flow_seeds` stand for the flows in the hashes.
 
@@ -240,7 +295,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
 
     # Take out the new tables, so that the readers of the comparison with Days see what they know.
     tables: list[Table] = []
-    for flow in config["flow"]:
+    for flow in config.get("flow", []):
         traffic = flow["traffic"]
         tables.append(
             {
@@ -251,23 +306,30 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
 
     # Days numbers the flows in the order of their settings. The new tables do not take part, so
     # no scenario may have two flows that differ only there.
-    keys = [flow_key(flow) for flow in config["flow"]]
+    keys = [flow_key(flow) for flow in config.get("flow", [])]
     order = sorted(range(len(keys)), key=lambda i: keys[i])
     flows = [keys[i] for i in order]
     assert len(set(flows)) == len(flows)
 
-    net = build(env, config, flows)
-    trace = Trace(net, env, {fid for fid, key in enumerate(flows) if 1 <= key.transport <= 3})
-    router = rail.ECMP(net.graph) if "spectrum_x" in config["topology"] else None
+    # The messages of a collective are flows after the others.
+    rendezvous = [spec.pop("rendezvous", None) for spec in config.get("collective", [])]
+    jobs = exchanges(config, flows)
+
+    net = build(env, config, flows, graph=star(config) if "edges" in config else None)
+    trace = Trace(net, env)
+    router = rail.ECMP(net.graph) if "spectrum_x" in config.get("topology", {}) else None
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
-        if fid in trace.tcp:
+        if 1 <= key.transport <= 3:
             assert router is not None
             tcp_flow(net, router, fid, key, table["sack"])
         else:
             flow_seed = fid if flow_seeds is None else flow_seeds[fid]
             assert table["plb"] is not None
             swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
+
+    for job, table in zip(jobs, rendezvous, strict=True):
+        collective(net, config, job, table)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)

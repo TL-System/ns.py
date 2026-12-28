@@ -21,6 +21,7 @@ The modules, in the order to read them:
   `all_to_all` and `expert_all_to_all`.
 - `runner`: `Collective` turns a schedule into flows on a `Network`.
 - `nvlink`: `NVLink` times the messages that stay inside one server.
+- `rendezvous`: `RendezvousCollective` makes senders wait for a free buffer of the receiver.
 
 The words used for what a collective achieves:
 

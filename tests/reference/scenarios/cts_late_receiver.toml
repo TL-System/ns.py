@@ -1,0 +1,45 @@
+# The receiver enters 50 us after the sender, and needs 3 us to empty a buffer.
+seed = 7
+duration = 1.0
+edges = [[0, 2], [1, 2]]
+hosts = [0, 1]
+
+[switch]
+port_rate = 8000000000
+capacity = 64
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 500
+
+[[compute]]
+name = "early"
+hosts = [0]
+duration_ns = 1
+
+[[compute]]
+name = "late"
+hosts = [1]
+duration_ns = 50000
+
+[[collective]]
+name = "exchange"
+after = ["early", "late"]
+collective_type = "SendRecv"
+flow_type = "TCP"
+flow_count = 2
+sources = [0, 1]
+
+[collective.rendezvous]
+slots = 2
+chunk_bytes = 4000
+consume_ns = 3000
+
+[collective.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.tcp]
+cc_algorithm = "TCPReno"

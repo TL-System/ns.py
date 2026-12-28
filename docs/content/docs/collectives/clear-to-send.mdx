@@ -1,0 +1,99 @@
+---
+title: Clear-to-send
+description: Let the receivers of a collective hold data back until they have a free buffer, as NCCL does.
+---
+
+In NCCL, the collective library of NVIDIA, a receiver has a few buffers for each connection. For each free buffer it sends a small message, the **clear-to-send** (CTS), and the sender waits for it before it sends the data. So every message costs an extra trip, and a rank that is late or slow holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.
+
+[`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](index.mdx) and adds these messages to any schedule. Here rank 1 enters 50 µs after rank 0:
+
+```python title="clear_to_send.py"
+import networkx as nx
+import simpy
+
+from ns.collectives import send_recv
+from ns.collectives.rendezvous import Rendezvous, RendezvousCollective
+from ns.collectives.runner import Collective
+from ns.topos.network import Network
+
+
+def network():
+    graph = nx.star_graph(["switch", "a", "b"])
+    graph.add_node("switch", type="switch")
+    graph.add_nodes_from("ab", type="host")
+    return Network(simpy.Environment(), graph, rate=8e9, delay=1e-6)
+
+
+# 40,000 bytes from rank 0 to rank 1, without clear-to-send.
+net = network()
+run = Collective(net, send_recv(2, 40_000), ["a", "b"])
+run.done.env.run(until=run.done)
+print(f"Without: {run.completion_time * 1e6:.1f} us")
+
+# Two buffers of 10,000 bytes at the receiver, which enters 50 us late.
+net = network()
+env = net.hosts["a"].env
+run = RendezvousCollective(
+    net,
+    send_recv(2, 40_000),
+    ["a", "b"],
+    rendezvous=Rendezvous(slots=2, chunk_bytes=10_000),
+    enter=[env.timeout(0), env.timeout(50e-6)],
+)
+env.run(until=run.done)
+print(f"With:    {run.completion_time * 1e6:.1f} us")
+```
+
+```text title="Output"
+Without: 51.2 us
+With:    102.6 us
+```
+
+## Settings
+
+| Parameter of `Rendezvous` | Meaning | Default |
+| --- | --- | --- |
+| `slots` | Buffers of a connection at each of its two ends, 1 to 32. | 4 |
+| `chunk_bytes` | Bytes of a buffer. Messages are cut into chunks of this size. | 1,048,576 |
+| `cts_bytes` | Bytes of a clear-to-send. | 64 |
+| `cts_priority` | Priority of the clear-to-send with RoCE and PFC, 0 to 7. | `None`: that of the data |
+| `consume_ns` | Nanoseconds in which the receiver empties one buffer, one after the other. | 0 |
+
+The defaults are those of NCCL's ring all-reduce, all-gather and reduce-scatter. For a ring broadcast or a tree, set `slots=8` and `chunk_bytes=524_288`.
+
+`RendezvousCollective` takes the arguments of `Collective` as well, and `enter`: for each rank an event at which it enters the collective. Before that it sends neither data nor a clear-to-send. Without `enter`, all ranks enter when their `compute` is over.
+
+## When a chunk starts
+
+A connection is one channel from one rank to another. Its chunks are numbered over all its messages. With `slots=k`:
+
+- The receiver sends the CTS of chunk i when it has entered, and has emptied the buffers of all chunks before i + 1 - k.
+- The sender starts chunk i when its data is there, the CTS has arrived, the chunks before it have started, and all chunks before i + 1 - k are acknowledged. The sender has as many buffers as the receiver.
+- A later step at the receiver waits until the whole message is out of the buffers. A later step at the sender waits for the last acknowledgment, as in `Collective`.
+
+If several of them start on one host at the same time, the CTS messages go first, and then the data. In each group every connection has a turn before any has a second one.
+
+## Flows and results
+
+Every chunk and every CTS is a flow of its own with the transport of the collective. A lost CTS is sent again by that transport. The numbers of `run.started`, `run.received` and `run.acked` count these flows, which `run.plan.tasks` describes.
+
+| Attribute | Meaning |
+| --- | --- |
+| `run.message_received[m]` | Event: the receiver has emptied the buffers of the whole message m of your schedule. |
+| `run.message_acked[m]` | Event: the sender has the last ACK of message m. |
+| `run.plan.messages` | The chunks and CTS messages. The flow IDs go from `first_flow` to `first_flow + len(run.plan.messages) - 1`. |
+| `run.cts_flows` | The flow IDs that carry a CTS. |
+
+Switch queues take their classes from the flow ID, so use `run.cts_flows` in the `flow_classes` or `priority` function of the network to give clear-to-send messages a class of their own.
+
+## Differences from NCCL
+
+- NCCL sends the chunks of a connection one after the other on one queue pair by default. Here the chunks that have a CTS share the link and arrive together, so the next CTS messages leave in groups. A message of more than `slots` chunks can take longer than in NCCL, the more the longer the round trip. If NCCL puts each message on another queue pair in turn, as Meta does, its chunks interleave as here.
+- The receiver sends its first CTS when the rank enters the collective. This is what NCCL does for registered buffers. With its own buffers it can send them earlier.
+- Two collectives do not share buffers, and the threads of NCCL that move the data take no time.
+- With [NVLink](nvlink.mdx), messages inside a server use no CTS. A collective without any message on the network is refused.
+
+## More
+
+- [`clear_to_send.py`](../../../../examples/clear_to_send.py) varies the number of buffers.
+- The [tests](../../../../tests/collectives/test_rendezvous.py) compare every start in rings, broadcasts and all-to-all exchanges with a [second form of the rule](../../../../tests/collectives/rendezvous_counters.py), the counters in NCCL's source.
