@@ -1,0 +1,104 @@
+---
+title: Testing
+description: Run the tests of ns.py, know what each group of them checks, and test a simulation of your own.
+---
+
+A simulation is deterministic when its random draws are seeded, so tests of ns.py compare exact counts and times. This page is for contributors who change ns.py, and for users who want tests of their own models.
+
+## Test a simulation of your own
+
+Give the sources a finite amount of data, call `env.run()` so that the network drains, and then compare counters and arrival times exactly:
+
+```python title="test_queue.py"
+import simpy
+
+from ns.packet.dist_generator import DistPacketGenerator
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.utils.schedule import to_ns
+
+
+def test_a_full_port_drops():
+    env = simpy.Environment()
+
+    # A finite source: 8 packets of 1000 bytes, one every 0.5 ms.
+    source = DistPacketGenerator(env, "source", lambda: 0.5e-3, lambda: 1000, size=8000)
+    port = Port(env, rate=8e6, qlimit=3)
+    sink = PacketSink(env)
+    source.out, port.out = port, sink
+
+    # Run until nothing is left to do.
+    env.run()
+
+    # Compare every counter and every arrival time, to the nanosecond.
+    assert source.packets_sent == 8
+    assert (port.packets_received, port.packets_dropped, port.packet_count) == (8, 2, 0)
+    assert sink.bytes_received[0] == 6000
+    assert [to_ns(t) // 1000 for t in sink.arrivals[0]] == [1000, 2000, 3000, 4000, 5000, 6000]
+    assert [to_ns(t) % 1000 for t in sink.arrivals[0]] == [0] * 6
+
+
+if __name__ == "__main__":
+    test_a_full_port_drops()
+    print("passed")
+```
+
+```text title="Output"
+passed
+```
+
+Run it with `pytest test_queue.py`. Some advice:
+
+- `env.run()` returns only if no source or monitor runs forever. Otherwise use `env.run(until=t)`, and remember that [events at `t` do not run](building/index.mdx#when-a-run-ends).
+- Arrival times are floats. Round them to whole nanoseconds with `to_ns` before you compare.
+- Call `random.seed` if anything draws random numbers, and `numpy.random.seed` too if you use `BMAP_generator` or NumPy's own functions.
+- Check what was dropped and what is still in the queues, not only what arrived.
+
+## Run the tests of ns.py
+
+Install the locked dependencies once with `uv sync --locked`. Then, from the repository root:
+
+| Command | What it checks |
+| --- | --- |
+| `uv run --locked ruff format` | Formats the code. CI runs it with `--check`. |
+| `uv run --locked ruff check` | Lints the code. `--fix` applies the safe fixes. |
+| `uv run --locked ty check` | Types of the package, scripts, examples and tests. |
+| `uv run --locked pytest -q` | The tests. |
+| `uv run --locked python scripts/run_examples.py` | Every example. |
+| `uv build` | That the package builds. |
+
+To run one file, name it: `uv run --locked pytest -q tests/port/test_wire.py`.
+
+## What is in tests
+
+| Folder in [`tests/`](../../../tests) | What it checks |
+| --- | --- |
+| `port`, `scheduler`, `shaper`, `demux` | Admission, service order and timing of each queueing component, with marking, flow control and monitors. |
+| `packet`, `flow` | Sources, sinks, TCP and RoCE transports, and congestion controllers. |
+| `host`, `topos`, `collectives` | The host's card, topologies and routing, and collective schedules and runs. |
+| `utils` | Timers, the nanosecond clock and other helpers. |
+| `integration` | Small networks of several components, including chains that share one buffer. |
+| `golden` | Runs of ns.py 0.5.0 that must replay with the same results. |
+| `exact` | Scenarios and transports compared with Days, a network simulator written in Rust by the same author, and the hosts, sources and trace recorder that these comparisons rest on. The `random_*.py` scripts run fresh comparisons by hand, and `pytest` does not collect them. |
+| `reference` | Recorded Days data that other tests read, and how to regenerate it. |
+| `docs` | The programs, links and menus of this website. |
+
+[What the comparison covers](days/coverage.mdx) says which recorded Days runs check what.
+
+## Examples and documentation programs
+
+[`scripts/run_examples.py`](../../../scripts/run_examples.py) runs every file in `examples/` and `examples/collectives/`, several at a time, with Matplotlib's `Agg` backend (no window) and a limit of 90 seconds each. If a docstring shows output below a line `Output:`, the program must still print it. It leaves out `examples/real_traffic/`, whose programs need each other, and `examples/benchmarks/`, which take long.
+
+[`tests/docs`](../../../tests/docs/test_pages.py) runs every Python block of this website that has a title, and compares what it prints with the Output block that follows it. It also checks that relative links and anchors exist and that each menu names every page.
+
+## Before a pull request
+
+Run the six commands of the table above. CI runs them on Python 3.14 and 3.15, then imports every module from the built wheel:
+
+```sh
+uv run --isolated --no-project --with dist/*.whl python -I scripts/check_wheel.py
+```
+
+For a change of pages only, `uv run --locked pytest -q tests/docs` is the quick check. [`docs/README.md`](../../README.md) says how to preview and build the website. A new example needs no entry anywhere: the script finds it.
+
+A change that adds a scheduler, a source or another primitive gets a test file under `tests/<module>/test_<feature>.py`.

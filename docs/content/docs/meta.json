@@ -4,13 +4,18 @@
     "index",
     "install",
     "quickstart",
+    "examples",
     "protocols",
+    "components",
     "building",
     "queues",
     "transport",
     "routing",
     "collectives",
     "days",
-    "emulation"
+    "emulation",
+    "architecture",
+    "speed",
+    "testing"
   ]
 }

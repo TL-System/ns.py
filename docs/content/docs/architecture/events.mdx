@@ -1,0 +1,139 @@
+---
+title: How ns.py saves events
+description: Learn which SimPy events each packet costs, how ns.py avoids the rest, and what makes a run slower than necessary.
+---
+
+SimPy runs a simulation as a queue of events. Processing one costs about the same whatever it does, so a simulation gets faster with fewer events. ns.py is built to need few of them per packet and hop. A hop is one link together with the port that sends onto it.
+
+The script below sends 1000 packets over one link in four ways and counts the events. The first way is what one writes first with SimPy: a process for the port and one for the wire, each waiting on a store (SimPy's queue of objects):
+
+```python title="events.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.port.wire import Wire
+from ns.scheduler.fifo import FIFOServer
+
+
+def processes(env, out):
+    """The same link as two processes and two stores."""
+    queue, wire = simpy.Store(env), simpy.Store(env)
+
+    def send():
+        while True:
+            packet = yield queue.get()
+            yield env.timeout(packet.size * 8 / 8e9)
+            wire.put((env.now + 5e-6, packet))
+
+    def carry():
+        while True:
+            due, packet = yield wire.get()
+            yield env.timeout(max(0, due - env.now))
+            out.put(packet)
+
+    env.process(send())
+    env.process(carry())
+    return queue
+
+
+def count(name, sender=None, delay=5e-6):
+    env = simpy.Environment()
+    sink = PacketSink(env)
+    if sender is None:
+        first = processes(env, sink)
+    else:
+        first = sender(env, 8e9)
+        first.out = Wire(env, delay, origin=first.origin)
+        first.out.out = sink
+
+    for packet_id in range(1000):
+        first.put(Packet(env.now, 1000, packet_id))
+
+    # One call of step() processes one event.
+    events = 0
+    while env.peek() < float("inf"):
+        env.step()
+        events += 1
+    print(f"{name:26}{events:5} events, {sink.packets_received[0]} delivered")
+
+
+count("Processes and stores")
+count("Port and Wire", Port)
+count("The delay as a function", Port, lambda: 5e-6)
+count("FIFOServer and Wire", FIFOServer)
+```
+
+```text title="Output"
+Processes and stores       6002 events, 1000 delivered
+Port and Wire              1000 events, 1000 delivered
+The delay as a function    2000 events, 1000 delivered
+FIFOServer and Wire        2000 events, 1000 delivered
+```
+
+## Events per packet and hop
+
+With processes and stores, the port costs three events (the store takes the packet, the process gets it, the transmission ends) and the wire three more. The two other events of the first row start the two processes. ns.py needs:
+
+| Sender, with its wire | Fixed delay, booked ahead | Otherwise |
+| --- | --- | --- |
+| `Port` | 1: the arrival | 2: the departure and the arrival |
+| `Host` or a scheduler | 2: the choice and the arrival | 3: the choice, the departure and the arrival |
+
+A sink, a demultiplexer and a switch's forwarding take no events: they act inside `put`.
+
+## How it is done
+
+### Callbacks in place of processes
+
+`Port`, `Wire`, `Host` and the schedulers are not SimPy processes. When a packet arrives, they compute what happens next and put a function call on the queue with `call_at` ([`ns/utils/schedule.py`](../../../../ns/utils/schedule.py)). There is no store and no waiting generator.
+
+When a port, a wire, a scheduler or a sink accepts a packet, its `put` returns an event that SimPy has already processed. It is one object, made once per component by `processed`. A process can `yield` it and continues at once, without a trip through the queue.
+
+### A port knows its departures
+
+A FIFO queue never reorders, so the [port](../../../../ns/port/port.py) knows when a packet leaves as soon as it admits it: the later of now and the previous departure, plus the time to send it. One event per packet does the departure, and no event starts the next transmission.
+
+### Arrivals booked ahead
+
+With a fixed delay, the sender also knows when the packet arrives. It calls [`Wire.carry`](../../../../ns/port/wire.py), which schedules the arrival, and nothing happens when the last bit leaves. The port, the [host](../../../../ns/host/host.py) and the [scheduler](../../../../ns/scheduler/base.py) each do this. The conditions are listed under [booking ahead](../building/links.mdx#booking-ahead).
+
+### One event ends a packet and starts the next
+
+A booked transmission has no departure event, but a scheduler must still free the link. If packets are waiting, the next choice is scheduled for the moment at which the link becomes free, and it first retires the finished packet (`_retire` in [`base.py`](../../../../ns/scheduler/base.py)). If none is waiting, whoever next reads the state or offers a packet retires it. A port does the same when somebody next reads its counts or offers a packet. A host schedules its next choice for the same moment.
+
+### Nothing runs while idle or paused
+
+- A scheduler or a host with nothing to send has no pending event. The next arrival schedules one.
+- When PFC pauses every waiting packet, or the credits do not cover the next one, the pending choice is cancelled. A RESUME or returned credits schedule it again.
+- A PAUSE or RESUME frame is an event only when a queue [crosses a threshold](../../../../ns/scheduler/pfc.py). A [return of credits](../../../../ns/scheduler/credit.py) is an event too: one per packet by default, and fewer with a larger `coalesce_units` if packets wait at the receiver.
+- A [RoCE sender](../../../../ns/packet/roce_generator.py) queues no frames in the host. It joins the card's round while it may send, and has a pacing event only when its next turn is later than the card's next choice.
+
+### A timer that stays where it is
+
+A TCP or RoCE sender restarts its retransmission timer at almost every ACK, and the timer rarely expires. A restart that moves the deadline later only writes the new deadline down ([`ns/utils/timer.py`](../../../../ns/utils/timer.py)). The queued event fires at the old time, sees that the deadline has not come, and schedules one event for the rest of the wait. Only a deadline at or before the queued time moves the event at once.
+
+## What makes a run slower than necessary
+
+Each of these costs events that the same model can do without:
+
+| What you wrote | What it costs | Instead |
+| --- | --- | --- |
+| `Wire(env, lambda: 5e-6)` for a constant delay | One event per packet and hop. | `Wire(env, 5e-6, origin=port.origin)` |
+| `Wire(env, 5e-6)` without `origin` | The same, because the wire is not known to be the port's own. | Pass the sender's `origin`. |
+| A tap or your own component between a sender and its wire | The same, on that hop. | Keep it only while you need what it records. |
+| `loss_dist` or `debug=True` on a wire | The same. | Set them on the wires that need them. |
+| A `FIFOServer` where nothing marks or pauses | One choice per packet. | A `Port`. |
+| Stages that [share one buffer](../building/shared-buffers.mdx), or [credits](../queues/credits.mdx) on a scheduler's link | A departure event per packet. Credits add an event for each return. | Nothing, if the model needs them. |
+| A monitor with a short interval | One event per sample. Every 1 µs for 1 s of simulated time is a million events. | A longer interval. |
+
+## Count the events of your own run
+
+Use the loop of the script above, or override `step` in a subclass of `simpy.Environment`, as [`scripts/benchmark.py`](../../../../scripts/benchmark.py) does. It prints events per delivered packet and per hop for a chain and a fat tree:
+
+```sh
+uv run --locked python scripts/benchmark.py
+```
+
+[`scripts/compare_days.py`](../../../../scripts/compare_days.py) also prints the number of events of the scenario that it runs. [How a simulation runs](index.mdx) shows how to print each event.

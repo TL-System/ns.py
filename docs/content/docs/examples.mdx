@@ -1,0 +1,139 @@
+---
+title: Examples
+description: Find a runnable program for what you want to learn, and run it from a clone of the repository.
+---
+
+Each example is one Python file, and the text at its top explains the network and what the run shows. The examples are in the repository and not in the installed package, so [clone it first](install.mdx#from-a-checkout).
+
+## Run an example
+
+Run every command from the root of the clone:
+
+```sh
+uv run python examples/pfc.py
+```
+
+These examples draw a chart with Matplotlib, which is installed with ns.py, and open it in a window: `bursty_traffic_generation.py`, `drr.py`, `drr_jumbo.py`, `mm1.py` (three charts, one after another), `token_bucket.py`, `two_rate_token_bucket.py`, `virtual_clock.py` and `wfq.py`. All of them except `bursty_traffic_generation.py` also save their charts as PNG files in the current directory. To run one without a window, set Matplotlib's `Agg` backend, which draws in memory:
+
+```sh
+MPLBACKEND=Agg uv run python examples/wfq.py
+```
+
+The [real traffic programs](#real-traffic) talk to each other over real sockets, so each one needs a terminal of its own: three in all, for a server, the proxy and a client. [Testing](testing.mdx) explains how the other examples are run as checks.
+
+## Sources, links and measurements
+
+See [connecting components](building/components.mdx), [sources](building/sources.mdx), [links](building/links.mdx) and [monitors](building/monitors.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`basic.py`](../../../examples/basic.py) | Two packet generators, each with its own wire and propagation delay, feed one packet sink. |
+| [`overloaded_switch.py`](../../../examples/overloaded_switch.py) | A source sends faster than a port can, and the port drops the packets that do not fit. |
+| [`constant_rate.py`](../../../examples/constant_rate.py) | A constant rate source at four rates sends into a slower link with a short queue. |
+| [`composed_network.py`](../../../examples/composed_network.py) | A finite TCP Reno flow recovers its losses through a shaper, a small port and two wires. |
+| [`trace.py`](../../../examples/trace.py) | Writes a short packet trace to a file and replays it through a port. |
+| [`bursty_traffic_generation.py`](../../../examples/bursty_traffic_generation.py) | Plots bursty traffic from a Markovian arrival process. |
+| [`lossy_wire.py`](../../../examples/lossy_wire.py) | A wire loses packets at random and delays them by a random time, without reordering them. |
+| [`mm1.py`](../../../examples/mm1.py) | The M/M/1 queue (random arrivals and sizes at one FIFO port), with a port monitor. |
+| [`parallel_sweep.py`](../../../examples/parallel_sweep.py) | Runs the M/M/1 queue for several loads and seeds in parallel processes and compares the delays with theory. |
+
+## Schedulers and shared buffers
+
+See [schedulers](queues/schedulers.mdx), [RED](queues/red.mdx) and [sharing one buffer](building/shared-buffers.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`static_priority.py`](../../../examples/static_priority.py) | A static priority scheduler always sends the more important of two flows first. |
+| [`drr.py`](../../../examples/drr.py) | Deficit round robin shares one link between two flows with weights 1 and 2. |
+| [`drr_jumbo.py`](../../../examples/drr_jumbo.py) | Deficit round robin with jumbo frames of 9000 bytes next to packets of 1500 bytes. |
+| [`wrr.py`](../../../examples/wrr.py) | Weighted round robin shares packets, so large packets get more bytes, while deficit round robin shares bytes. |
+| [`wfq.py`](../../../examples/wfq.py) | Weighted fair queueing shares one link between two flows, watched by a server monitor. |
+| [`virtual_clock.py`](../../../examples/virtual_clock.py) | Virtual Clock holds back a flow that used an idle link before. |
+| [`fair_packet_switch.py`](../../../examples/fair_packet_switch.py) | Tail drop at a DRR switch whose buffer holds barely one packet. |
+| [`two_level_drr.py`](../../../examples/two_level_drr.py) | Groups of flows share a link through two levels of DRR servers. |
+| [`two_level_wfq.py`](../../../examples/two_level_wfq.py) | The same two levels with WFQ servers. |
+| [`two_level_sp.py`](../../../examples/two_level_sp.py) | The same two levels with static priority servers. |
+| [`red_wfq.py`](../../../examples/red_wfq.py) | Tail drop and RED buffers in front of WFQ servers: RED loses about as many packets, but keeps the delays shorter. |
+
+## Shapers, marking and flow control
+
+See [shapers](queues/shapers.mdx), [ECN](queues/ecn.mdx), [priority flow control](queues/pfc.mdx) and [link credits](queues/credits.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`token_bucket.py`](../../../examples/token_bucket.py) | A token bucket shaper slows a stream to half of its rate. |
+| [`two_rate_token_bucket.py`](../../../examples/two_rate_token_bucket.py) | A two-rate shaper delays a stream and colors each packet. |
+| [`trtcm.py`](../../../examples/trtcm.py) | A two rate three color marker labels a burst of packets green, yellow or red. |
+| [`ecn.py`](../../../examples/ecn.py) | Which packets of a burst an ECN step and an ECN ramp mark. |
+| [`pfc.py`](../../../examples/pfc.py) | A fast link into a slow queue drops packets without priority flow control, and pauses the sender with it. |
+| [`credits.py`](../../../examples/credits.py) | Link credits prevent loss, and a small pool limits the speed of a long link. |
+
+## Transport
+
+See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](transport/selective-recovery.mdx), [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx) and [Swift](transport/swift.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`tcp.py`](../../../examples/tcp.py) | A TCP Reno sender and receiver joined by a switch and wires, with the congestion window printed as it changes. |
+| [`cubic.py`](../../../examples/cubic.py) | One segment is lost on a long path, and CUBIC and Reno win back their windows. |
+| [`dctcp.py`](../../../examples/dctcp.py) | DCTCP with ECN marking keeps a queue short where Reno with tail drop fills it. |
+| [`roce.py`](../../../examples/roce.py) | Eight Go-back-N flows to one receiver through a shared output with ECN and PFC. |
+| [`selective_roce.py`](../../../examples/selective_roce.py) | After three lost frames, selective recovery sends far less again than Go-back-N. |
+| [`dcqcn.py`](../../../examples/dcqcn.py) | DCQCN lowers and recovers the rates of two RoCE senders that share a link. |
+| [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | A paced `DCQCNSource` slows down on congestion notifications. |
+| [`hpcc.py`](../../../examples/hpcc.py) | Four senders share a link, and HPCC uses switch telemetry to keep the queue short. |
+| [`swift.py`](../../../examples/swift.py) | The Swift window follows a delay target while other traffic comes and goes. |
+
+## Topologies and routing
+
+See [topologies and paths](routing/topologies.mdx), [ECMP on rail fabrics](routing/rail-ecmp.mdx) and [spraying](routing/spraying.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`fattree.py`](../../../examples/fattree.py) | Routes ten random flows through a k=4 fat tree with DRR on every link. |
+| [`shortest_path.py`](../../../examples/shortest_path.py) | The path with the fewest links is not always the fastest. |
+| [`flow_ecmp.py`](../../../examples/flow_ecmp.py) | A hash puts each flow on one spine of a leaf-spine network, and flows can collide. |
+| [`fat_tree_ecmp.py`](../../../examples/fat_tree_ecmp.py) | The two choices that ECMP makes on the way up a fat tree, and what an unlucky hash costs. |
+| [`rail_ecmp.py`](../../../examples/rail_ecmp.py) | ECMP on a rail fabric picks a path for each message, and separately one for its replies. |
+| [`spraying.py`](../../../examples/spraying.py) | The four modes of `Network.spray` over four paths, one of them slow. |
+| [`round_robin_spraying.py`](../../../examples/round_robin_spraying.py) | `routing.spray` gives each packet of a flow the next path in turn. |
+
+## Collectives
+
+A collective is a data exchange among a group of hosts, each of which is called a rank. See [collectives](collectives/index.mdx) and [NVLink](collectives/nvlink.mdx).
+
+| Example | What it shows |
+| --- | --- |
+| [`allreduce.py`](../../../examples/allreduce.py) | Times a four-rank ring AllReduce over TCP through one switch. |
+| [`collectives/send_recv.py`](../../../examples/collectives/send_recv.py) | When one message has arrived and when its sender is done, from 1 kB to 1 MB. |
+| [`collectives/broadcast.py`](../../../examples/collectives/broadcast.py) | A vector is handed around a ring hop by hop, on 2, 4 and 8 ranks. |
+| [`collectives/reduce_scatter.py`](../../../examples/collectives/reduce_scatter.py) | Follows each rank's contributions until every block is summed on one rank. |
+| [`collectives/all_gather.py`](../../../examples/collectives/all_gather.py) | Passes blocks around a ring, and compares that with a direct exchange and with AllReduce. |
+| [`collectives/all_to_all.py`](../../../examples/collectives/all_to_all.py) | Compares all-to-all with ring AllReduce on one switch and across a shared link. |
+| [`collectives/expert_all_to_all.py`](../../../examples/collectives/expert_all_to_all.py) | The uneven traffic of a mixture of experts, and how long it takes. |
+| [`collectives/double_tree.py`](../../../examples/collectives/double_tree.py) | Compares the double tree AllReduce with the ring for small and large vectors. |
+| [`collectives/halving_doubling.py`](../../../examples/collectives/halving_doubling.py) | Compares halving and doubling with the ring on 4, 8 and 16 ranks. |
+| [`collectives/hierarchical.py`](../../../examples/collectives/hierarchical.py) | Adds up inside each server first, and counts the bytes that cross between servers. |
+| [`collectives/nvlink.py`](../../../examples/collectives/nvlink.py) | Compares messages timed by NVLink with messages that cross the network. |
+| [`collectives/nvls.py`](../../../examples/collectives/nvls.py) | Times an AllReduce inside the NVLink switch with one head and with four. |
+
+## Real traffic
+
+Real clients and servers talk through a simulated network. [Emulation mode](emulation.mdx) gives the commands and their order.
+
+| Program | What it does |
+| --- | --- |
+| [`real_traffic/proxy.py`](../../../examples/real_traffic/proxy.py) | Relays TCP or UDP between a client and a server through two wires of 0.1 s. |
+| [`real_traffic/tcp_echo_server.py`](../../../examples/real_traffic/tcp_echo_server.py) | Sends back what a TCP client sends. |
+| [`real_traffic/tcp_echo_client.py`](../../../examples/real_traffic/tcp_echo_client.py) | Sends one message over TCP and prints the echo. |
+| [`real_traffic/udp_echo_server.py`](../../../examples/real_traffic/udp_echo_server.py) | Sends the text of each datagram back to its sender. |
+| [`real_traffic/udp_echo_client.py`](../../../examples/real_traffic/udp_echo_client.py) | Sends one datagram and prints the reply. |
+| [`real_traffic/https_server.py`](../../../examples/real_traffic/https_server.py) | Serves the files of the current directory over HTTPS, to use with `curl`. |
+
+## Benchmarks
+
+This program takes several seconds and prints nothing. [Speed](speed.mdx) is about how fast ns.py runs.
+
+| Program | What it does |
+| --- | --- |
+| [`benchmarks/fattree_tcp.py`](../../../examples/benchmarks/fattree_tcp.py) | Ten TCP CUBIC flows in a k=4 fat tree, a larger workload for timing the simulator. |
