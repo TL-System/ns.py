@@ -15,16 +15,22 @@ buffer, `zero_buffer` on the server).
 
 Each source sends 100 packets of 1000 bytes, one a second (8000 bit/s). The WFQ
 server also sends 8000 bit/s, half of what the two flows offer, and its equal
-weights give each flow one packet every 2 s. The buffers fill up: about 43 of
-each flow's 100 packets are dropped, and the delay settles at 15 s.
+weights give each flow one packet every 2 s, so the buffers grow.
 
-The two halves print the same numbers. RED drops by the average queue length,
-which by default moves only 1/512 of the way to each new sample. In this short
-run it reaches about 1.25 packets, below `min_threshold` = 2, so RED never drops
-at random: every drop is a full buffer, as with tail drop.
+Both halves lose about the same number of packets, 43 to 45 of each flow, because
+the link is the same. The delays differ. Tail drop drops only when a buffer is
+full, so the buffer stays full and the delay settles at 15 s. RED drops at random
+once the average queue exceeds `min_threshold` = 2 packets, so the queue stays
+shorter, and most packets are delayed by 6 to 12 s.
+
+RED uses the average of the queue, not its length at the moment. By default the
+average moves only 1/512 of the way to each new sample, which is too slow for a
+run of 100 packets. `weight_factor=2` makes it move 1/4 of the way.
 
     uv run python examples/red_wfq.py
 """
+
+import random
 
 import simpy
 
@@ -45,6 +51,9 @@ def packet_size():
     """Constant packet size of 1000 bytes."""
     return 1000
 
+
+# RED draws random numbers. The seed makes every run print the same.
+random.seed(1)
 
 env = simpy.Environment()
 
@@ -71,6 +80,7 @@ red_buffer_1 = REDPort(
     max_threshold=6,
     min_threshold=2,
     max_probability=0.8,
+    weight_factor=2,
     zero_downstream_buffer=True,
 )
 red_buffer_2 = REDPort(
@@ -80,6 +90,7 @@ red_buffer_2 = REDPort(
     max_threshold=6,
     min_threshold=2,
     max_probability=0.8,
+    weight_factor=2,
     zero_downstream_buffer=True,
 )
 
