@@ -16,6 +16,7 @@ from typing import Any
 
 import simpy
 
+from ns.flow.nscc import received_units
 from ns.flow.swift import Q16
 from ns.host.host import Host
 from ns.packet.packet import Packet
@@ -388,6 +389,9 @@ class SelectiveAck(Packet):
     kind = "roce_selective_ack"
     sack: frozenset[int] = frozenset()
 
+    # For NSCC: the bytes of all frames that the receiver has accepted, in units of 256, rounded up.
+    received_units = 0
+
 
 class SelectiveNack(Packet):
     """Say that one frame arrived trimmed. Its byte PSN is packet_id.
@@ -463,6 +467,9 @@ class SelectiveRoCESink(PacketSink):
         self.bytes_delivered = 0
         self._buffered: set[int] = set()
 
+        # The bytes of all accepted frames, also of those beyond a gap. A second copy does not count.
+        self.bytes_accepted = 0
+
         # Set by the sender that takes this sink: one flow per sink.
         self._bound = False
 
@@ -504,6 +511,8 @@ class SelectiveRoCESink(PacketSink):
         # Keep a new frame, then move the frontier over all frames that are now
         # contiguous. A duplicate from behind changes nothing.
         if psn >= self.bytes_delivered:
+            if psn not in self._buffered:
+                self.bytes_accepted += int(packet.size)
             self._buffered.add(psn)
             while self.bytes_delivered in self._buffered:
                 self._buffered.remove(self.bytes_delivered)
@@ -521,6 +530,8 @@ class SelectiveRoCESink(PacketSink):
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
         reply.spray_value = packet.spray_value
+        reply.received_units = received_units(self.bytes_accepted)
+        reply.retransmission = packet.retransmission
 
         # Report 64 frame positions, from the first missing byte on. If this
         # frame lies further ahead, slide the range so that it ends with it.

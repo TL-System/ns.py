@@ -33,7 +33,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `spray_index`, `spray_value` | The path number that switches read, and the entropy value (a number that picks a path) of a sprayed packet. `None` otherwise. | The sending host and switches. `TCPSink`, `SelectiveRoCESink` and `DCQCNSink` echo `spray_value`. |
 | `hops`, `int_bytes` | HPCC telemetry stamps of the switches, and the bytes of `size` reserved for them. | RoCE sender (`int_bytes`), switches (`hops`); replies copy both. |
 | `rx_level` | Buffer fill of a Swift receiver, from 0 to 31. | `SwiftSink`. |
-| `turnaround_ns` | Nanoseconds that a Swift reply waited at the receiving host. `None` otherwise. | The receiving `Host`. |
+| `turnaround_ns` | Nanoseconds that a Swift reply or a selective ACK waited at the receiving host. `None` otherwise. | The receiving `Host`. |
 | `flow_label` | The flow label that switches hash for a flow from `Network.route_by_label`. `None` otherwise. | `SwiftRoCE`; `SwiftSink` echoes it. |
 | `sack_blocks` | The blocks of data that arrived beyond the first missing byte. Empty otherwise. | `SackSink`. |
 
@@ -129,6 +129,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `HPCC` | [`flow/hpcc.py`](../../../ns/flow/hpcc.py) | Sets window and pace of a RoCE sender from switch telemetry. | [HPCC](transport/hpcc.mdx) |
 | `SwiftRoCE`, `Swift` | [`packet/swift.py`](../../../ns/packet/swift.py), [`flow/swift.py`](../../../ns/flow/swift.py) | A RoCE sender and its controller, which react to delay. | [Swift](transport/swift.mdx) |
 | `PLB` | [`flow/plb.py`](../../../ns/flow/plb.py) | Moves a Swift flow off a congested path. | [PLB](transport/plb.mdx) |
+| `NSCC` | [`flow/nscc.py`](../../../ns/flow/nscc.py) | Sets the window of a `SelectiveRoCE` sender from ECN marks and delay. | [NSCC](transport/nscc.mdx) |
 
 ### Sinks
 

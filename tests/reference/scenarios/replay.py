@@ -27,6 +27,7 @@ from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
+from ns.flow.nscc import NSCC
 from ns.flow.plb import PLB
 from ns.host.host import Host
 from ns.packet.packet import Packet
@@ -243,6 +244,9 @@ def route_flow(
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
     paths = all_shortest_paths(net.graph, a, b)
+    if len(paths) == 1:
+        net.route(fid, paths[0])
+        return
     if spray is None:
         net.route_adaptive(fid, paths, seed=seed)
         return
@@ -259,8 +263,34 @@ def route_flow(
     )
 
 
-def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool) -> None:
-    """Connect the two ends of a TCP flow or of a RoCE flow with selective recovery."""
+def selective_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey, nscc: Table | None
+) -> tuple[SelectiveRoCE, SelectiveRoCESink]:
+    """Connect a RoCE pair with selective recovery, with NSCC if it has the table."""
+    pair = key.roce
+    assert pair is not None and pair.reorder_packets and stream.size is not None
+    sink = SelectiveRoCESink(
+        dst.env,
+        host=dst,
+        size=int(stream.size),
+        mtu=key.packet_size,
+        reorder_packets=pair.reorder_packets,
+    )
+    sender = SelectiveRoCE(
+        src.env,
+        stream,
+        host=src,
+        sink=sink,
+        rto=seconds(pair.retransmit_timeout_ns),
+        priority=key.priority,
+        retry_limit=pair.retry_limit,
+        cc=None if nscc is None else NSCC(**nscc),
+    )
+    return sender, sink
+
+
+def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool, nscc: Table | None) -> None:
+    """Connect the two ends of a TCP flow or of a RoCE flow."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     src, dst = net.hosts[a], net.hosts[b]
@@ -269,22 +299,7 @@ def attach_flow(net: Network, fid: int, key: FlowKey, sack: bool) -> None:
     if (pair := key.roce) is not None and not pair.reorder_packets:
         roce_pair(stream, src, dst, key)
     elif pair is not None:
-        sink = SelectiveRoCESink(
-            dst.env,
-            host=dst,
-            size=size,
-            mtu=key.packet_size,
-            reorder_packets=pair.reorder_packets,
-        )
-        SelectiveRoCE(
-            src.env,
-            stream,
-            host=src,
-            sink=sink,
-            rto=seconds(pair.retransmit_timeout_ns),
-            priority=key.priority,
-            retry_limit=pair.retry_limit,
-        )
+        selective_pair(stream, src, dst, key, nscc)
     elif sack:
         # Days opens Reno and DCTCP with two segments, and CUBIC with one.
         mss = key.packet_size
@@ -311,7 +326,18 @@ def star(config: Table) -> nx.Graph:
     return graph
 
 
-def collective(net: Network, config: Table, job: Exchange, table: Table | None) -> None:
+def controller(traffic: Table, name: str) -> Table | None:
+    """Take the table of a new congestion control out of the traffic of a flow or a collective."""
+    roce = traffic.get("roce", {})
+    if roce.get("congestion_control") != name:
+        return None
+    roce["congestion_control"] = "none"
+    return traffic.pop(name)
+
+
+def collective(
+    net: Network, config: Table, job: Exchange, table: Table | None, nscc: Table | None
+) -> None:
     """Start one collective after its compute groups, with clear-to-send if it has the table."""
     env = next(iter(net.hosts.values())).env
     hosts = job.spec["sources"]
@@ -320,6 +346,8 @@ def collective(net: Network, config: Table, job: Exchange, table: Table | None) 
         return tcp_pair(flow, src, dst, job.key)
 
     def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
+        if nscc is not None:
+            return selective_pair(flow, src, dst, job.key, nscc)
         return roce_pair(flow, src, dst, job.key)
 
     # The compute groups that it follows: one duration for each rank.
@@ -384,6 +412,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
             {
                 "plb": traffic.get("swift", {}).pop("plb", None),
                 "sack": traffic.get("tcp", {}).pop("sack", False),
+                "nscc": controller(traffic, "nscc"),
             }
         )
 
@@ -395,7 +424,9 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     assert len(set(flows)) == len(flows)
 
     # The messages of a collective are flows after the others.
-    rendezvous = [spec.pop("rendezvous", None) for spec in config.get("collective", [])]
+    collectives = config.get("collective", [])
+    rendezvous = [spec.pop("rendezvous", None) for spec in collectives]
+    nscc = [controller(spec["traffic"], "nscc") for spec in collectives]
     jobs = exchanges(config, flows)
 
     policy = config.get("routing", {}).get("policy")
@@ -416,12 +447,12 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         if table["plb"] is None:
             spray = (config["routing"], flow_seed) if policy == "Spray" else None
             route_flow(net, router, fid, key, config["seed"], spray)
-            attach_flow(net, fid, key, table["sack"])
+            attach_flow(net, fid, key, table["sack"], table["nscc"])
         else:
             swift_flow(net, fid, key, table["plb"], config["seed"], flow_seed)
 
-    for job, table in zip(jobs, rendezvous, strict=True):
-        collective(net, config, job, table)
+    for job, table, controls in zip(jobs, rendezvous, nscc, strict=True):
+        collective(net, config, job, table, controls)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)

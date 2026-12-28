@@ -459,8 +459,8 @@ class _TransmitQueue:
             # The queue had the last place, so the round starts over.
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
-            elif packet.kind.startswith("swift_"):
-                # A Swift reply says how long it waited at this host for its
+            elif packet.kind.startswith("swift_") or packet.kind == "roce_selective_ack":
+                # A reply for Swift or NSCC says how long it waited at this host for its
                 # turn: from its creation when the data arrived (`packet.time`)
                 # to now, when the card starts to send it, in ns. The sender
                 # leaves this wait out of the fabric delay. The time to send the

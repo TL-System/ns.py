@@ -52,3 +52,6 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |
 | `trim_classes` | the same, `ecn_mark = "departure"` | Two DRR classes. TCP and Go-back-N RoCE lose packets, selective RoCE has them trimmed, and all replies go first. |
 | `ecn_departure` | `ecn_mark = "departure"` in `[switch]` | DCTCP and DCQCN share a queue with a ramp of marks. |
+| `nscc_trim` | `[flow.traffic.nscc]` | Seven flows to one host with trimming and marks at departure. Quick adapt sets some windows, and trimmed packets lower the base round trip. |
+| `nscc_drops` | the same | Slow uplinks without trimming: timeouts, ACKs for packets that were taken for lost, and quick adapt after a long delay. |
+| `nscc_allreduce` | `[collective.traffic.nscc]` | A ring all-reduce. The controller of each step starts when the step does. |

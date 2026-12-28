@@ -1,0 +1,95 @@
+# NSCC over slow uplinks without trimming: a loss is found by the timeout, and long delays start
+# quick adapt.
+seed = 7
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 2
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 3000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 7
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 60000
+[flow.traffic.nscc]
+base_rtt_ns = 9100
+qa_threshold_ns = 9000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 13]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 60000
+[flow.traffic.nscc]
+base_rtt_ns = 9100
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 13]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 50000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 60000
+[flow.traffic.nscc]
+base_rtt_ns = 9100
+qa_threshold_ns = 12000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[5, 13]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 50000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 60000
+[flow.traffic.nscc]
+base_rtt_ns = 9100

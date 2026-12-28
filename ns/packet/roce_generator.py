@@ -36,6 +36,7 @@ import simpy
 from ns.flow.dcqcn import DCQCN
 from ns.flow.flow import Flow
 from ns.flow.hpcc import HPCC
+from ns.flow.nscc import NSCC, Record
 from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.packet import Packet
@@ -233,7 +234,7 @@ class RoCEPacketGenerator:
         self._wire_mtu = mtu + self._int_bytes
 
         # The controller, the timeout in ns and the window in bytes.
-        self.congestion_control: DCQCN | HPCC | Swift | None = cc
+        self.congestion_control: DCQCN | HPCC | Swift | NSCC | None = cc
         self.rto_ns = to_ns(rto)
         self.window, self.variable_window = window, variable_window
 
@@ -314,6 +315,21 @@ class RoCEPacketGenerator:
         assert self._dcqcn is not None
         return max(1, self.window * rate // self._dcqcn.max_rate)
 
+    def _blocked(self) -> bool:
+        """Whether every byte is sent or the window is closed.
+
+        The window test looks at the bytes in flight before the frame, so a frame
+        may cross the window's edge.
+        """
+        window = self._window_at(self.rate)
+        return self.next_psn == self.size or bool(window and self.next_psn - self.snd_una >= window)
+
+    def _count_frame(self, packet: Packet) -> None:
+        """Take note of a frame that leaves now, before deciding about the next one."""
+
+    def release(self) -> None:
+        """Start the clocks of a controller. A collective calls this when a message may start."""
+
     def _check_window(self, cadence: int) -> None:
         """Without a timeout, each group must fit even after a rate cut.
 
@@ -383,10 +399,8 @@ class RoCEPacketGenerator:
             self.rate = cc.rate
 
         # Rest if every byte is sent or the window is closed. Only a reply or a
-        # timeout can change that. The window test looks at the bytes in flight
-        # before the frame, so a frame may cross the window's edge.
-        window = self._window_at(self.rate)
-        if self.next_psn == self.size or (window and self.next_psn - self.snd_una >= window):
+        # timeout can change that.
+        if self._blocked():
             waiting = False
 
         # Otherwise keep what is already arranged: a tick that is set stays, and
@@ -477,6 +491,7 @@ class RoCEPacketGenerator:
         # The tick is created before the timer: their event keys, which order
         # tied events, follow Days.
         self._last_frame_ns = to_ns(self.env.now)
+        self._count_frame(packet)
         self._decide(self._last_frame_ns, end_ns=end_ns)
         if first_outstanding:
             self._restart()
@@ -618,8 +633,10 @@ class SelectiveRoCE(RoCEPacketGenerator):
         timeouts, and NACKs for the first missing frame, that are answered with
         repairs without progress in between.
         Defaults to 3. The next one gives up.
-    cc: DCQCN or None
-        a congestion controller. Defaults to None. HPCC is not supported.
+    cc: DCQCN, NSCC or None
+        a congestion controller. Defaults to None. HPCC is not supported. NSCC
+        sets the window, which then holds repairs back too, and paces at the
+        slower link of the two hosts.
 
     The other parameters are those of `RoCEPacketGenerator`, but `rto` must be
     positive.
@@ -640,7 +657,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         rate: float | None = None,
         window: int = 0,
         priority: Hashable | None = None,
-        cc: DCQCN | None = None,
+        cc: DCQCN | NSCC | None = None,
         variable_window: bool = False,
     ) -> None:
         # Both ends must fit each other, and be unused. The checks come before
@@ -667,6 +684,13 @@ class SelectiveRoCE(RoCEPacketGenerator):
             raise ValueError("Use a fresh selective sink for each flow.")
         if host.trim is not None:
             self._check_trim(host.trim, sink, cc)
+
+        # NSCC has a window and no rate of its own.
+        nscc = cc if isinstance(cc, NSCC) else None
+        if isinstance(cc, NSCC):
+            if rate is not None or window or variable_window:
+                raise ValueError("NSCC sets its own window, and paces at the rate of the link.")
+            rate, cc = min(host.rate, sink.host.rate), None
         super().__init__(
             env,
             flow,
@@ -693,6 +717,13 @@ class SelectiveRoCE(RoCEPacketGenerator):
         self._acked: set[int] = set()  # Received beyond the first gap.
         self._repairs: deque[int] = deque()  # In increasing PSN order.
 
+        # NSCC, and what it needs to know of each frame on its way.
+        self._nscc = nscc
+        self._records: dict[int, Record] = {}
+        if nscc is not None:
+            self.congestion_control = nscc
+            nscc.start(self.rate, self.mtu, self._last_frame_ns, trimming=host.trim is not None)
+
     def _window_at(self, rate: int) -> int:
         """Repairs bypass both windows. New frames must fit both."""
         if self._repairs:
@@ -701,6 +732,27 @@ class SelectiveRoCE(RoCEPacketGenerator):
         # The tighter of the reorder window and the byte window, if there is one.
         limit = self.reorder_packets * self.mtu
         return min(limit, super()._window_at(rate) or limit)
+
+    def _blocked(self) -> bool:
+        """The window of NSCC holds back repairs and new frames alike."""
+        nscc = self._nscc
+        return super()._blocked() or (nscc is not None and not nscc.can_send())
+
+    def release(self) -> None:
+        if self._nscc is not None:
+            self._nscc.release(to_ns(self.env.now))
+
+    def _count_frame(self, packet: Packet) -> None:
+        if self._nscc is not None:
+            psn = packet.packet_id
+            record = self._records.get(psn)
+            resends = 0 if record is None else min(2, record[1] + 1)
+            self._records[psn] = self._last_frame_ns, resends
+            self._nscc.on_send(int(packet.size))
+
+    def _wire_size(self, psn: int) -> int:
+        """The bytes of the frame that starts at `psn`. The last one can be short."""
+        return min(self.mtu, self.size - psn)
 
     def _next_psn(self, retry_bytes: int = 0) -> int:
         """Remove the sent repair and skip any acknowledged while waiting.
@@ -748,7 +800,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         return self.snd_una > old
 
     @staticmethod
-    def _check_trim(trim: Trim, sink: SelectiveRoCESink, cc: DCQCN | None) -> None:
+    def _check_trim(trim: Trim, sink: SelectiveRoCESink, cc: DCQCN | NSCC | None) -> None:
         """Refuse settings with which trimming could not work."""
         if isinstance(cc, DCQCN):
             # It would not slow down, and the headers would fill the link.
@@ -827,7 +879,14 @@ class SelectiveRoCE(RoCEPacketGenerator):
 
             # Every frame that was sent and not reported is a repair.
             sent = range(self.snd_una, self.bytes_emitted, self.mtu)
+            waiting = set(self._repairs)
             self._repairs = deque(psn for psn in sent if psn not in self._acked)
+
+            # A frame that already waited to be repeated was lost before.
+            if self._nscc is not None:
+                for psn in self._repairs:
+                    if psn not in waiting:
+                        self._nscc.on_inferred_loss(self._wire_size(psn))
         self._settle(restart=True)
 
     def put(self, packet: Packet) -> None:
@@ -855,7 +914,11 @@ class SelectiveRoCE(RoCEPacketGenerator):
                 spray.penalize(value, to_ns(self.env.now))
 
             # Every NACK that queues a repair starts the timer again.
-            self._settle(self._negative(packet), packet)
+            queued = self._negative(packet)
+            if queued and self._nscc is not None:
+                now, size = to_ns(self.env.now), self._wire_size(psn)
+                self._nscc.on_nack(now, size, packet.retransmission, self._records[psn])
+            self._settle(queued, packet)
             return
 
         # The cumulative offset must be a frame boundary within the sent bytes.
@@ -869,5 +932,37 @@ class SelectiveRoCE(RoCEPacketGenerator):
         if not isinstance(packet, SelectiveAck):
             raise ValueError("Expected a selective RoCE ACK.")
 
+        # NSCC measures with the record that the frame had before this ACK.
+        old = self.snd_una
+        record = self._records.get(packet.packet_id)
+        progress = self._acknowledge(packet, ack)
+        if self._nscc is not None:
+            self._tell_nscc(self._nscc, packet, record, old)
+
         # A report without progress leaves the running timeout alone.
-        self._settle(self._acknowledge(packet, ack), packet)
+        self._settle(progress, packet)
+
+    def _tell_nscc(
+        self, nscc: NSCC, reply: SelectiveAck, record: Record | None, old_una: int
+    ) -> None:
+        """Give NSCC an ACK that has just been applied. `old_una` is the frontier before it."""
+
+        # Forget the frames that it acknowledged.
+        for psn in (reply.packet_id, *reply.sack, *range(old_una, self.snd_una, self.mtu)):
+            self._records.pop(psn, None)
+
+        # Repairs that are no longer needed were taken for lost by mistake.
+        needed = [psn for psn in self._repairs if self._outstanding(psn)]
+        if len(needed) < len(self._repairs):
+            taken = set(self._repairs).difference(needed)
+            nscc.on_unmark(sum(self._wire_size(psn) for psn in taken))
+            self._repairs = deque(needed)
+
+        nscc.on_ack(
+            to_ns(self.env.now),
+            reply.received_units,
+            reply.ece,
+            reply.retransmission,
+            reply.turnaround_ns or 0,
+            record,
+        )

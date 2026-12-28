@@ -80,11 +80,11 @@ class Packet:
     trimmable = False
     trimmed = 0
 
-    # Whether a RoCE sender sent this data before. A NACK for it repeats the flag.
+    # Whether a RoCE sender sent this data before. The reply repeats the flag.
     retransmission = False
 
     # Swift replies report the buffer fill at data arrival. The card adds
-    # the time spent waiting for a turn once it chooses the reply.
+    # the time spent waiting for a turn once it chooses the reply, also for NSCC.
     rx_level: int = 0  # Smoothed fill, from 0 to 31.
     turnaround_ns: int | None = None
 

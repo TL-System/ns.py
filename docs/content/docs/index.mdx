@@ -20,7 +20,7 @@ Its results are identical to those of [Days](https://days.sh), byte for byte. Da
 ## What ns.py models
 
 - **[Topologies](routing/topologies.mdx):** any NetworkX graph, and builders for fat trees, leaf-spine networks, rail fabrics, tori and Dragonfly networks.
-- **Transport:** [TCP](transport/tcp.mdx) with Reno, CUBIC or DCTCP, and RoCE with [Go-back-N](transport/roce.mdx) or [selective recovery](transport/selective-recovery.mdx), controlled by [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx) or [Swift](transport/swift.mdx). A Swift flow can leave a congested path with [PLB](transport/plb.mdx).
+- **Transport:** [TCP](transport/tcp.mdx) with Reno, CUBIC or DCTCP, and RoCE with [Go-back-N](transport/roce.mdx) or [selective recovery](transport/selective-recovery.mdx), controlled by [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx), [Swift](transport/swift.mdx) or [NSCC](transport/nscc.mdx). A Swift flow can leave a congested path with [PLB](transport/plb.mdx).
 - **Queues:** FIFO, static priority, DRR, WRR, WFQ and Virtual Clock [scheduling](queues/schedulers.mdx), with tail drop, [RED](queues/red.mdx), [ECN marking](queues/ecn.mdx) or [packet trimming](queues/trimming.mdx), and [token bucket shapers](queues/shapers.mdx).
 - **Shared buffers:** ports, schedulers and shapers in a row that act as one queue [with one buffer](building/shared-buffers.mdx), to make a complex queue from simple parts. Only ns.py has this.
 - **Lossless links:** [priority flow control](queues/pfc.mdx) (PFC) and hop-by-hop [credits](queues/credits.mdx).

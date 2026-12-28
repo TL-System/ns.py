@@ -53,7 +53,7 @@ Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and on
 | `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
 | `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
 | `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
-| `cc` | [`DCQCN`](dcqcn.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
+| `cc` | [`DCQCN`](dcqcn.mdx) or [`NSCC`](nscc.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
 | `variable_window` | Scale `window` with the DCQCN rate. | `False` |
 
 ## Sink
@@ -69,7 +69,7 @@ Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and on
 
 ## New data and repairs
 
-Both the packet limit (`reorder_packets`) and the optional byte `window` apply to new data. The card paces repairs like new data, also with DCQCN, but repairs can cross both limits.
+Both the packet limit (`reorder_packets`) and the optional byte `window` apply to new data. The card paces repairs like new data, also with DCQCN, but repairs can cross both limits. With [NSCC](nscc.mdx) its window holds back repairs too.
 
 ## What the sink reports
 

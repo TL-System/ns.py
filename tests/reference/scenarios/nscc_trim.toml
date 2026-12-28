@@ -1,0 +1,153 @@
+# Seven NSCC flows to one host, with trimming and marks at departure. Three of them
+# open a window that is far too large, and quick adapt sets it to what arrived.
+seed = 3
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 8
+gpus_per_server = 1
+nics_per_asw = 8
+psws = 1
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 0
+discipline = "FIFO"
+drop = "TailDrop"
+ecn_capacity_bytes = 10000
+ecn = { kmin_bytes = 1000, kmax_bytes = 3000, pmax = 1 }
+ecn_mark = "departure"
+[switch.trim]
+trimmed_capacity_bytes = 4000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 80040
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 3328
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 80000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 3328
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[2, 7]]
+[flow.traffic]
+initial_delay = 0.00002
+size = 80000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 3328
+target_qdelay_ns = 2000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 7]]
+[flow.traffic]
+initial_delay = 0.000003
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 5000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 30000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 20000
+target_qdelay_ns = 4000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[5, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 30000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 20000
+target_qdelay_ns = 4000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[6, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 30000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "nscc"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 1000000
+[flow.traffic.nscc]
+base_rtt_ns = 20000
+target_qdelay_ns = 4000
