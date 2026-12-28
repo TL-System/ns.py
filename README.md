@@ -142,6 +142,7 @@ says where to read about each.
 * `DCQCNSource` ([`ns/packet/dcqcn_source.py`](ns/packet/dcqcn_source.py)): a paced source that slows down on the congestion notifications of a `DCQCNSink`.
 * `HPCC` ([`ns/flow/hpcc.py`](ns/flow/hpcc.py)): sets the window and pace of a RoCE sender from switch telemetry.
 * `SwiftRoCE` ([`ns/packet/swift.py`](ns/packet/swift.py)), with its controller `Swift` ([`ns/flow/swift.py`](ns/flow/swift.py)): a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
+* `PLB` ([`ns/flow/plb.py`](ns/flow/plb.py)): moves a `SwiftRoCE` flow off a congested path by changing its flow label.
 
 ### Sinks
 
@@ -217,6 +218,7 @@ schedulers of a switch.
 * `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` ([`ns/topos/routing.py`](ns/topos/routing.py)): choose paths, one per flow. `fat_tree_ecmp` uses the hash from `fat_tree_flow_hash` in the same file.
 * `rail.ECMP` ([`ns/topos/rail.py`](ns/topos/rail.py)): the paths of a rail fabric, where data and replies can use different spines.
 * `Network.spray` ([`ns/topos/network.py`](ns/topos/network.py)): spreads the packets of one flow across paths.
+* `Network.route_by_label` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch choose among equal links by a hash of the flow label.
 
 ### Topologies and `Network`
 
@@ -302,6 +304,7 @@ every protocol.
 * [`dcqcn_source.py`](examples/dcqcn_source.py): a paced source with a token bucket slows down on congestion notifications. It showcases `DCQCNSource` and `DCQCNSink`.
 * [`hpcc.py`](examples/hpcc.py): four senders share one link, and HPCC uses switch telemetry to keep the queue short. It showcases `HPCC` and `Network` with `telemetry=True`.
 * [`swift.py`](examples/swift.py): the Swift window follows a delay target while other traffic comes and goes. It showcases `Swift`, `SwiftRoCE` and `SwiftSink`.
+* [`plb.py`](examples/plb.py): two flows share a congested uplink until PLB moves one of them. It showcases `PLB`, `SwiftRoCE` and `Network.route_by_label`.
 
 ### Topologies and routing
 

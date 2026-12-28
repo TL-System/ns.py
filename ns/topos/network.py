@@ -25,6 +25,7 @@ import networkx as nx
 import simpy
 
 from ns.demux.fib_demux import SprayPorts
+from ns.demux.flow_label import FlowLabels, LabelPorts
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.port.port import Port
@@ -35,7 +36,7 @@ from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
-from ns.topos.routing import SprayFeedback, entropy_paths, spray_indices
+from ns.topos.routing import SprayFeedback, entropy_paths, spray_flow_key, spray_indices
 from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
@@ -545,6 +546,83 @@ class Network:
             outputs[first[1]].choices = choices
 
         self._install(flow_id, outputs, first, reply_path)
+
+    def route_by_label(
+        self,
+        flow_id: Hashable,
+        paths: Sequence[Sequence[Hashable]],
+        *,
+        seed: int = 0,
+        keys: tuple[int, int] | None = None,
+    ) -> None:
+        """Let every switch choose among equal links by a hash of the packet's flow label.
+
+        Give all shortest paths between two hosts of a fat tree (`ns.topos.fattree`) or a rail fabric
+        (`ns.topos.rail`), in the order of `ns.topos.routing.all_shortest_paths`. Data and replies
+        choose separately: a reply carries the label of the data packet that it answers, and its
+        switches hash it with a key of its own.
+
+        Only `SwiftRoCE` sets labels. It keeps its first label, or changes it with `plb=PLB()`. Call
+        this method before creating the sender, which takes its labels from here.
+
+        The seed (default 0) fixes all choices. `keys` holds the number that stands for the flow in
+        the hashes, for data and for replies. By default both come from the seed, an integer flow ID
+        and the numbers of the two hosts, through `spray_flow_key`.
+        """
+        if not isinstance(seed, int):
+            raise ValueError("Give an integer seed for routing by label.")
+        if not paths:
+            raise ValueError("Give at least one path for routing by label.")
+
+        # Check everything first, so that a bad path leaves every switch untouched.
+        src, dst = paths[0][0], paths[0][-1]
+        for path in paths:
+            self._check_path(path)
+            if (path[0], path[-1], len(path)) != (src, dst, len(paths[0])):
+                raise ValueError("Give paths of equal length between the same pair of hosts.")
+        for leaf in (paths[0][1], paths[0][-2]):
+            if self.graph.nodes[leaf].get("layer") not in ("edge", "rail"):
+                raise ValueError("Routing by label needs a fat tree or a rail fabric.")
+
+        if keys is None:
+            if not isinstance(flow_id, int):
+                raise ValueError("Give keys= for a flow ID that is not an integer.")
+            a, b = self.hosts[src].origin.number, self.hosts[dst].origin.number
+            keys = (
+                spray_flow_key(seed, flow_id, a, b),
+                spray_flow_key(seed, flow_id, b, a, direction=1),
+            )
+
+        # One table for the data, one for the replies.
+        data = self._label_ports(paths, seed, keys[0])
+        reply = self._label_ports([path[::-1] for path in paths], seed, keys[1])
+        self._install(flow_id, data, paths[0], None)
+        for u, ports in reply.items():
+            self.switches[u].demux.feedback[flow_id] = ports
+        self.hosts[src].flow_labels[flow_id] = FlowLabels(seed, keys[0])
+
+    def _label_ports(
+        self, paths: Sequence[Sequence[Hashable]], seed: int, key: int
+    ) -> dict[Hashable, LabelPorts]:
+        """Collect the outputs of every switch on the paths, and its place on the way."""
+
+        # The hash takes the number of the switch in the network, not its name.
+        numbers = {switch: i for i, switch in enumerate(self.switches)}
+        tables: dict[Hashable, LabelPorts] = {}
+        for path in paths:
+            for hop, (u, v) in enumerate(pairwise(path[1:])):
+                if u not in tables:
+                    tables[u] = LabelPorts(seed=seed, key=key, switch=numbers[u], hop=hop)
+
+                # Several paths can share a link.
+                output = self.port_numbers[u, v]
+                if output not in tables[u].outputs:
+                    tables[u].outputs.append(output)
+
+        # Outputs are numbered in the order of the switches behind them, as in the hash.
+        for table in tables.values():
+            table.outputs.sort()
+        return tables
 
     def _install(
         self,

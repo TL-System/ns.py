@@ -1,0 +1,56 @@
+# Two Swift flows of one edge switch share an uplink of a fat tree until PLB moves one of them.
+seed = 1
+duration = 0.01
+
+[topology]
+category = "FatTree"
+[topology.fat_tree]
+k = 4
+hosts_per_edge = 2
+
+[switch]
+port_rate = 8000000000
+capacity = 0
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 150000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "swift"
+retransmit_timeout_ns = 200000
+[flow.traffic.swift]
+base_target_ns = 15000
+hop_ns = 0
+initial_cwnd_packets = 8
+ema_alpha = 0.5
+[flow.traffic.swift.plb]
+attempt_threshold = 2
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[8, 6]]
+[flow.traffic]
+initial_delay = 0.0
+size = 150000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "swift"
+retransmit_timeout_ns = 200000
+[flow.traffic.swift]
+base_target_ns = 15000
+hop_ns = 0
+initial_cwnd_packets = 8
+ema_alpha = 0.5
+[flow.traffic.swift.plb]
+attempt_threshold = 2

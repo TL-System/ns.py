@@ -61,6 +61,7 @@ from ns.utils.schedule import (
 )
 
 if TYPE_CHECKING:
+    from ns.demux.flow_label import FlowLabels
     from ns.packet.roce_generator import RoCEPacketGenerator
     from ns.topos.routing import SprayFeedback
 
@@ -145,6 +146,9 @@ class Host:
         self.senders: dict[Hashable, Any] = {}
         self.receivers: dict[Hashable, Any] = {}
         self.switch_hops: dict[Hashable, int] = {}
+
+        # The labels of the flows that start here and are routed by label.
+        self.flow_labels: dict[Hashable, FlowLabels] = {}
 
         # Only flows that avoid marked entropy values need state on this host.
         self.spray_feedback: dict[Hashable, SprayFeedback] = {}

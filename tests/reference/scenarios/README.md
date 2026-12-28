@@ -1,0 +1,29 @@
+# Scenarios for a later comparison with Days
+
+Each `<name>.toml` is a small Days scenario for a protocol that ns.py has and Days does not have yet,
+or not in the revision of [`../days`](../days). The folder `<name>/` holds the packet records of
+**ns.py**: `departures.csv`, `arrivals.csv` and `packets.csv`, in the format of the references of
+Days. No record here comes from Days, so they say nothing yet about equal results. They keep ns.py
+from changing unnoticed, and they are ready to be compared.
+
+[`test_replay.py`](test_replay.py) runs every scenario and compares it with its records.
+[`replay.py`](replay.py) reads the TOML and writes the records again:
+
+```sh
+uv run --locked python -m tests.reference.scenarios.replay
+```
+
+## What a comparison needs
+
+- The tables of the new protocols (listed below) must have the same names in Days.
+- Days numbers the flows in the order of their settings. No scenario has two flows that differ only in
+  a new table, so the numbers do not depend on where Days sorts it.
+- In the hashes, a flow is represented by a number that Days derives from all its settings, the new
+  ones included. ns.py takes the flow ID unless `<name>.json` lists other numbers, one per flow in the
+  order of the flow IDs. Put the numbers of Days there and write the records again before comparing.
+
+| Scenario | Table | What happens |
+| --- | --- | --- |
+| `plb_fat_tree` | `[flow.traffic.swift.plb]` | Two flows share an uplink. Both move, and Go-back-N takes the overtaken frames for lost. |
+| `plb_short_queue` | the same | A rail fabric with short queues: losses, NACKs, timeouts, and repeats that carry the new label. |
+| `plb_slow_receiver` | the same | Resource NACKs, which are in no round, and a target that depends on the window. |

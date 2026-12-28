@@ -141,6 +141,9 @@ class RoCEPacketGenerator:
     # The kind of the data frames. SwiftRoCE replaces it. HPCC names its own.
     _data_kind = "roce_data"
 
+    # The label of the frames from now on. SwiftRoCE sets it for a flow routed by label.
+    flow_label: int | None = None
+
     def __init__(
         self,
         env: simpy.Environment,
@@ -437,6 +440,9 @@ class RoCEPacketGenerator:
         packet.uid = self.host.next_packet_id()
         packet.sent_time = self.env.now
         packet.ect = True
+
+        # A repeat takes the present label as well, not that of the first copy.
+        packet.flow_label = self.flow_label
 
         # Advance the offsets. A frame below `bytes_emitted` is a repeat.
         first_outstanding = not self._in_flight()

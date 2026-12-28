@@ -59,6 +59,10 @@ class Packet:
     # values can choose the same path, so the index alone cannot identify it.
     spray_value: int | None = None
 
+    # The IPv6 flow label, which switches hash for a flow from `Network.route_by_label`.
+    # A reply has the label of the packet that it answers.
+    flow_label: int | None = None
+
     # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
     # about its output queue into the packet. Switches append to HPCC data. Its
     # reply carries the same immutable stamps.

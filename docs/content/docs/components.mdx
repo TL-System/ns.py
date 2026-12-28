@@ -33,6 +33,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `hops`, `int_bytes` | HPCC telemetry stamps of the switches, and the bytes of `size` reserved for them. | RoCE sender (`int_bytes`), switches (`hops`); replies copy both. |
 | `rx_level` | Buffer fill of a Swift receiver, from 0 to 31. | `SwiftSink`. |
 | `turnaround_ns` | Nanoseconds that a Swift reply waited at the receiving host. `None` otherwise. | The receiving `Host`. |
+| `flow_label` | The flow label that switches hash for a flow from `Network.route_by_label`. `None` otherwise. | `SwiftRoCE`; `SwiftSink` echoes it. |
 
 `is_roce_control` is a property: it is true for RoCE replies and congestion notifications, which a host sends ahead of data.
 
@@ -123,6 +124,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `DCQCNSource` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | A paced source that slows down on congestion notifications. | [DCQCN](transport/dcqcn.mdx#dcqcnsource) |
 | `HPCC` | [`flow/hpcc.py`](../../../ns/flow/hpcc.py) | Sets window and pace of a RoCE sender from switch telemetry. | [HPCC](transport/hpcc.mdx) |
 | `SwiftRoCE`, `Swift` | [`packet/swift.py`](../../../ns/packet/swift.py), [`flow/swift.py`](../../../ns/flow/swift.py) | A RoCE sender and its controller, which react to delay. | [Swift](transport/swift.mdx) |
+| `PLB` | [`flow/plb.py`](../../../ns/flow/plb.py) | Moves a Swift flow off a congested path. | [PLB](transport/plb.mdx) |
 
 ### Sinks
 
@@ -149,6 +151,7 @@ Each `build` function returns a NetworkX graph.
 | `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Topologies and paths](routing/topologies.mdx#paths) |
 | `rail.ECMP` | [`topos/rail.py`](../../../ns/topos/rail.py) | Data and reply paths on a rail fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
 | `Network.spray` | [`topos/network.py`](../../../ns/topos/network.py) | Spreads the packets of one flow over several paths. | [Spraying](routing/spraying.mdx) |
+| `Network.route_by_label` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/flow_label.py`](../../../ns/demux/flow_label.py) | Lets every switch choose by a hash of the flow label. | [PLB](transport/plb.mdx#routing-by-label) |
 | `spray`, `spray_flow_key` | [`topos/routing.py`](../../../ns/topos/routing.py) | Say which path packet number n takes, without a network, and give the flow key that Days would use. | [Spraying](routing/spraying.mdx#one-path-for-packet-number-n) |
 
 ## Collectives

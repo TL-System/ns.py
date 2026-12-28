@@ -90,7 +90,7 @@ class FIBDemux:
         # `fib` gives the port for data, `feedback` the port for replies, and
         # `ends` the element for a flow that stops here.
         self.fib = fib if fib is not None else {}
-        self.feedback: dict[Hashable, int] = {}
+        self.feedback: dict[Hashable, int | SprayPorts] = {}
         self.ends = ends if ends is not None else {}
 
     def put(self, packet: Packet) -> Any:

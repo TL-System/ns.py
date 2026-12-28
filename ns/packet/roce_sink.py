@@ -373,6 +373,9 @@ class SwiftSink(RoCESink):
         reply.kind = "swift_" + kind
         reply.rx_level = self.rx_level
 
+        # The reply takes the label too, so it follows a flow that PLB has moved.
+        reply.flow_label = packet.flow_label
+
 
 class SelectiveAck(Packet):
     """The triggering byte PSN is packet_id. The 64 SACK bits name byte PSNs.

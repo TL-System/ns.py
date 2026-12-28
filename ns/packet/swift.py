@@ -28,6 +28,10 @@ al., SIGCOMM 2020, and the Falcon v1.2 hardware transport). Days uses
 Go-back-N instead: after a loss the sender goes back to the first missing byte
 and sends everything from there again. One timer per flow detects the losses
 that no NACK (negative acknowledgment) reports.
+
+**Another path.** With `plb=` the sender counts how many round trips in a row
+saw long delays, and moves the flow after enough of them (see `ns.flow.plb`).
+Each frame carries the flow's present label, which the switches hash.
 """
 
 from collections.abc import Hashable
@@ -36,6 +40,7 @@ from typing import Literal, cast
 import simpy
 
 from ns.flow.flow import Flow
+from ns.flow.plb import PLB
 from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.packet import Packet
@@ -64,6 +69,10 @@ class SwiftRoCE(RoCEPacketGenerator):
         size, the MTU, the smallest timeout and the number of links.
     sink: SwiftSink
         the receiver on the other host, a new one for each flow.
+    plb: PLB or None
+        moves the flow to another path when its path stays congested, a new one for each flow. The
+        flow needs a route from `Network.route_by_label`. Defaults to None, which keeps the first
+        path.
 
     The others are those of `RoCEPacketGenerator`.
     """
@@ -83,6 +92,7 @@ class SwiftRoCE(RoCEPacketGenerator):
         cc: Swift,
         sink: SwiftSink,
         priority: Hashable | None = None,
+        plb: PLB | None = None,
     ) -> None:
         # Both halves keep state for one flow, so neither may be shared or reused.
         # A bound controller has `_bound` set, and a bound sink has a gain.
@@ -103,12 +113,24 @@ class SwiftRoCE(RoCEPacketGenerator):
         if 0 < sink.rx_bytes < min(mtu, sink.size):
             raise ValueError(f"rx_bytes={sink.rx_bytes} cannot hold a frame of {mtu} bytes.")
 
+        # PLB draws new labels, so the switches must route this flow by label.
+        labels = host.flow_labels.get(flow.fid)
+        if plb is not None and (labels is None or plb._bound):
+            raise ValueError("plb= needs a fresh PLB, and net.route_by_label for this flow first.")
+
         # A host finds its endpoints by flow ID, so the ID must be new on both.
         for endpoint in (host, sink.host):
             if flow.fid in endpoint.senders or flow.fid in endpoint.receivers:
                 raise ValueError(f"Choose an unused flow ID, {flow.fid} is already registered.")
 
         super().__init__(env, flow, host=host, mtu=mtu, rto=rto, sink=sink, priority=priority)
+
+        # The first label. PLB chooses the later ones.
+        self.plb, self._labels = plb, labels
+        if labels is not None:
+            self.flow_label = labels.after(0)
+        if plb is not None:
+            plb._bound = True
 
         # One controller supplies both windows and the receiver's smoothing.
         self.congestion_control = self._swift = cc
@@ -199,6 +221,7 @@ class SwiftRoCE(RoCEPacketGenerator):
         # A reply is a "swift_ack", "swift_nack" or "swift_resource_nack". The
         # controller gets the fabric delay, the raw RTT and the NIC level.
         kind = cast(Literal["ack", "nack", "resource_nack"], packet.kind.removeprefix("swift_"))
+        una, target, window = self.snd_una, self._swift.target_delay, self._swift.cwnd_q16
         self._swift.on_ack(
             now,
             rtt - packet.turnaround_ns,
@@ -208,6 +231,25 @@ class SwiftRoCE(RoCEPacketGenerator):
             kind=kind,
         )
 
+        # PLB sees the replies that change the fabric window: not a refusal for lack of room, not
+        # one behind the first unacknowledged byte, and not the last one of the flow.
+        if self.plb is not None and kind != "resource_nack" and una <= ack < self.size:
+            self._balance(ack - una, target, window)
+
         # Apply the new window first, so Go-back-N decides with it.
         self.window = self._swift.allowed_packets * self.mtu
         super().put(packet)
+
+    def _balance(self, acked: int, target_ns: int, window_q16: int) -> None:
+        """Let PLB count this reply, and take a new label if the flow moves (Falcon 1.2.0 §10.4).
+
+        `acked` is in bytes. The target and the window are those before Swift changed them, as
+        `ComputePlb` asks for the "old window" and compares with the target that Swift used. The
+        delay includes this reply's sample.
+        """
+        assert self.plb is not None and self._labels is not None
+        packets = (acked + self.mtu - 1) // self.mtu
+        if self.plb.on_ack(packets, self._swift.smoothed_delay_ns, target_ns, window_q16):
+            # Frames that the card sends from now on take the new path. Replies to the old frames
+            # still count, and Go-back-N may take the overtaken ones for lost.
+            self.flow_label = self._labels.after(self.plb.moves)

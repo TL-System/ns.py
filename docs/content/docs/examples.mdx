@@ -70,7 +70,7 @@ See [shapers](queues/shapers.mdx), [ECN](queues/ecn.mdx), [priority flow control
 
 ## Transport
 
-See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](transport/selective-recovery.mdx), [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx) and [Swift](transport/swift.mdx).
+See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](transport/selective-recovery.mdx), [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx), [Swift](transport/swift.mdx) and [PLB](transport/plb.mdx).
 
 | Example | What it shows |
 | --- | --- |
@@ -83,6 +83,7 @@ See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](t
 | [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | A paced `DCQCNSource` slows down on congestion notifications. |
 | [`hpcc.py`](../../../examples/hpcc.py) | Four senders share a link, and HPCC uses switch telemetry to keep the queue short. |
 | [`swift.py`](../../../examples/swift.py) | The Swift window follows a delay target while other traffic comes and goes. |
+| [`plb.py`](../../../examples/plb.py) | Two Swift flows share a congested uplink until PLB moves one of them to an idle path. |
 
 ## Topologies and routing
 

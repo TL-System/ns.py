@@ -74,6 +74,14 @@ A collective is a data exchange that a whole group of processes takes part in. E
 | NVLS AllReduce | `nvls_all_reduce` | [`nvls.py`](../../../examples/collectives/nvls.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLink delay | `NVLink` | [`nvlink.py`](../../../examples/collectives/nvlink.py) | [NVLink](collectives/nvlink.mdx) |
 
+## Not yet compared with Days
+
+These follow their published specifications, which each page names. ns.py and Days implement them separately, and their packet records have not been compared yet.
+
+| Protocol | In ns.py | Example | Read more |
+| --- | --- | --- | --- |
+| Protective load balancing (PLB) | `SwiftRoCE` with `PLB`, `Network.route_by_label` | [`plb.py`](../../../examples/plb.py) | [PLB](transport/plb.mdx) |
+
 ## Only in ns.py
 
 These have no counterpart in Days, so their results cannot be compared with it.
