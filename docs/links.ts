@@ -16,11 +16,13 @@ export function remarkLinks({ folder, base }: { folder: string; base: string }) 
     if (page.startsWith('..')) return;
 
     const address = (link: string) => {
-      // Leave links to other websites, to this website, and within the page.
-      if (/^([a-z]+:|\/|#)/i.test(link)) return link;
+      // Leave links to other websites and to addresses of this website.
+      if (/^([a-z]+:|\/)/i.test(link)) return link;
 
       const [target, anchor] = link.split('#');
-      const name = path.join(path.dirname(page), target);
+      // A link to a section of the same page gets the address of the page too: the
+      // router does nothing for a link that is only `#section`.
+      const name = target ? path.join(path.dirname(page), target) : page;
       const url =
         name.startsWith('..') || !name.endsWith('.mdx')
           ? `${GITHUB}/${path.join(PAGES, name)}`
