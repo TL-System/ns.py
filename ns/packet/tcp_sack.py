@@ -4,6 +4,9 @@
 sends again only what is missing. Use them together, in place of `TCPPacketGenerator` and `TCPSink`.
 What to report and what to send is decided in `ns/flow/sack.py`. This module turns the decisions
 into packets, measures round-trip times and runs the timer.
+
+With `BBR` as its congestion control, `SackTCP` follows `ns/flow/bbr.py` instead, which also says at
+what time each packet may leave.
 """
 
 from bisect import bisect_right
@@ -13,6 +16,7 @@ from typing import Any
 
 import simpy
 
+from ns.flow.bbr import BBR, BBRSender
 from ns.flow.flow import Flow
 from ns.flow.sack import SackReceiver, SackSender, Segment, option_bytes
 from ns.host.host import Host
@@ -20,7 +24,7 @@ from ns.packet.packet import Packet
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import SegmentState, TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
-from ns.utils.schedule import seconds, to_ns
+from ns.utils.schedule import TIMER, call_at, seconds, to_ns
 from ns.utils.timer import Timer
 
 
@@ -71,7 +75,7 @@ class SackSink(TCPSink):
 
 
 class SackTCP(TCPPacketGenerator):
-    """Send a flow of known size with TCP Reno, CUBIC or DCTCP and SACK (RFC 6675).
+    """Send a flow of known size with SACK (RFC 6675), and TCP Reno, CUBIC, DCTCP or BBR.
 
     The start, the numbering of packets, the round-trip times and the timeout are those of
     `TCPPacketGenerator`. What differs is which bytes go out, and when, after a loss.
@@ -84,7 +88,8 @@ class SackTCP(TCPPacketGenerator):
         what to send. `flow.size` is in bytes and is needed. All data is ready at the start, so
         `arrival_dist`, `size_dist` and `finish_time` are not supported.
     cc: congestion control
-        a `TCPReno`, `TCPCubic` or `DCTCP`.
+        a `TCPReno`, `TCPCubic`, `DCTCP` or `BBR`. BBR takes reordered packets for lost, so it refuses a
+        flow whose packets can take several paths.
     element_id: int, str or None
         a name used only in debug output. Defaults to None.
     debug: bool
@@ -108,13 +113,22 @@ class SackTCP(TCPPacketGenerator):
             raise ValueError("TCP with SACK needs a flow size.")
         if flow.arrival_dist or flow.size_dist or flow.finish_time is not None:
             raise ValueError("TCP with SACK sends all data of a flow from its start.")
-        self.rules = SackSender(int(flow.size), cc)
+        if isinstance(cc, BBR):
+            if host is not None and flow.fid in host.reordered_flows | host.sprayed_flows:
+                raise ValueError("BBR takes reordered packets for lost.")
+            self.accepts_reordering = self.accepts_spraying = False
+            self.rules: SackSender = BBRSender(int(flow.size), cc)
+        else:
+            self.rules = SackSender(int(flow.size), cc)
         super().__init__(env, flow, cc, element_id, debug, host=host)
 
         # When each segment of new data was first sent, by its first byte, for the delay that a
         # sink measures. Segments that are sent again may have other boundaries.
         self._first_bytes: list[int] = []
         self._first_times: list[int] = []
+
+        # When pacing lets the next packet leave, if an event waits for it (only with BBR).
+        self._departure_ns: int | None = None
 
         # ACKs that arrived while packets were being handed over.
         self._waiting: deque[Packet] = deque()
@@ -163,6 +177,19 @@ class SackTCP(TCPPacketGenerator):
         self._act(self.rules.on_timeout(to_ns(self.env.now)))
         self._answer()
 
+    def _depart(self, now: int) -> None:
+        """Pacing lets a packet leave, unless an ACK or a timeout has already sent it."""
+        self._act(self.rules.on_tick(now))
+        self._answer()
+
+    def _plan_departure(self) -> None:
+        """Wait for the next departure. Its time never moves back, so an event stays where it is."""
+        due = self.rules.departure_ns
+        if due is not None and due != self._departure_ns:
+            self._departure_ns = due
+            key = self.origin.draw() if self.origin is not None else None
+            call_at(self.env, due, self._depart, due, TIMER, key)
+
     def _act(self, segments: list[Segment]) -> None:
         """Bring the timer and the public counters up to date, then send."""
         rules, control = self.rules, self.rules.control
@@ -184,6 +211,8 @@ class SackTCP(TCPPacketGenerator):
         elif rules.timer_restarted:
             self.timer.timer_id = rules.una
             self.timer.restart(self.rto)
+
+        self._plan_departure()
 
         # Forget the times of segments that are acknowledged as a whole.
         done = bisect_right(self._first_bytes, rules.una) - 1

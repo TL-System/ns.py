@@ -152,8 +152,11 @@ class Host:
         self.flow_labels: dict[Hashable, FlowLabels] = {}
 
         # The flows that start here and whose packets can overtake each other, because switches
-        # route them by load. Senders with Go-back-N refuse them.
+        # route them by load. Senders with Go-back-N refuse them, and so does BBR.
         self.reordered_flows: set[Hashable] = set()
+
+        # The flows that start here and are sprayed. BBR refuses them too.
+        self.sprayed_flows: set[Hashable] = set()
 
         # Only flows that avoid marked entropy values need state on this host.
         self.spray_feedback: dict[Hashable, SprayFeedback] = {}

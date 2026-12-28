@@ -23,6 +23,9 @@ uv run --locked python -m tests.reference.scenarios.replay
 - In the hashes, a flow is represented by a number that Days derives from all its settings, the new
   ones included. ns.py takes the flow ID unless `<name>.json` lists other numbers, one per flow in the
   order of the flow IDs. Put the numbers of Days there and write the records again before comparing.
+- With `cc_algorithm = "BBR"`, a flow waits for the next departure with an event in the phase of the
+  timers. It takes a number of the host for its order and no packet ID. The random waits between two
+  probes use the number of the flow that spraying uses.
 - With `[collective.rendezvous]`, every clear-to-send, every chunk and every time to empty a buffer has
   a flow number, as Days has decided: first the messages inside a server, then the clear-to-send
   messages, the chunks and the times to empty a buffer, each by the number of the chunk and then by the
@@ -45,6 +48,10 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `sack_incast` | `sack = true` in `[flow.traffic.tcp]` | Reno, CUBIC and DCTCP lose bursts of packets at one link. ACKs carry up to three blocks, and two timers expire. |
 | `sack_marks` | the same | Three DCTCP flows: marks and losses, once in the same window of data, and timeouts in and outside a recovery. |
 | `sack_timeouts` | the same | A queue of two packets loses a segment that was sent again, so its timer expires in the recovery. |
+| `bbr_states` | `cc_algorithm = "BBR"` with `sack = true` | One flow over a slow path goes through every state. ProbeRTT comes after 10 s. |
+| `bbr_shared` | the same, two flows with `initial_rtt` (seconds) | Four flows lose packets at one link. Loss ends their start, and some wait for a timeout. |
+| `bbr_cubic` | the same | BBR beside CUBIC with SACK at one link. |
+| `bbr_probe_loss` | the same | Losses end probes at a slow uplink. The window falls below what is in flight, so the packet waits for ACKs before it is sent again. |
 | `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
 | `cts_late_receiver` | the same | The receiver enters 50 µs late and needs 3 µs to empty a buffer. |
 | `cts_losses` | the same | An all-to-all over RoCE drops data and clear-to-send messages. |

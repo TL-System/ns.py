@@ -482,7 +482,8 @@ class Network:
         Paths can have different delays. Reordering can cause duplicate TCP
         ACKs and Go-back-N RoCE treats it as loss. Use selective recovery for
         RoCE. Days refuses to spray Go-back-N, HPCC and Swift. This method does
-        not know the transport, so it cannot check.
+        not check them. It refuses only BBR, which would measure every
+        reordered packet as a loss.
         """
         key = flow_id if flow_key is None else flow_key
         if not isinstance(key, int):
@@ -516,6 +517,10 @@ class Network:
             for u, v in pairwise(path[1:]):
                 outputs[u].ports[index] = self.port_numbers[u, v]
 
+        host = self.hosts[first[0]]
+        if not getattr(host.senders.get(flow_id), "accepts_spraying", True):
+            raise ValueError("BBR takes reordered packets for lost.")
+
         if mode != "feedback" and (hold is not None or saturated_pct is not None):
             raise ValueError("Only feedback spraying uses hold and saturated_pct.")
 
@@ -540,8 +545,8 @@ class Network:
                 # A mark may return while the packet waits at the host. Only
                 # the marks known at enqueue time can affect its path.
                 self._install(flow_id, outputs, first, reply_path)
-                sender = self.hosts[first[0]]
-                sender.spray_feedback[flow_id] = SprayFeedback(
+                host.sprayed_flows.add(flow_id)
+                host.spray_feedback[flow_id] = SprayFeedback(
                     path_of, entropy_count, key, seed, hold_ns, saturated_pct
                 )
                 return
@@ -566,6 +571,7 @@ class Network:
             outputs[first[1]].choices = choices
 
         self._install(flow_id, outputs, first, reply_path)
+        host.sprayed_flows.add(flow_id)
 
     def route_by_label(
         self,
@@ -690,7 +696,7 @@ class Network:
         if drills:
             sender = host.senders.get(flow_id)
             if sender is not None and not getattr(sender, "accepts_reordering", True):
-                raise ValueError("Go-back-N takes reordered packets for lost.")
+                raise ValueError("Go-back-N and BBR take reordered packets for lost.")
 
         self._install(
             flow_id,

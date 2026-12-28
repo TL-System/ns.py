@@ -137,6 +137,7 @@ says where to read about each.
   segmentation, retransmission, application-deadline, and timing contract.
 * `TCPReno` ([`ns/flow/cc.py`](ns/flow/cc.py)), `TCPCubic` ([`ns/flow/cubic.py`](ns/flow/cubic.py)) and `DCTCP` ([`ns/flow/dctcp.py`](ns/flow/dctcp.py)): congestion control for `TCPPacketGenerator`. `CongestionControl` ([`ns/flow/cc.py`](ns/flow/cc.py)) is the base class for your own.
 * `SackTCP` ([`ns/packet/tcp_sack.py`](ns/packet/tcp_sack.py)): a TCP sender with selective acknowledgments, which repairs several losses of one window at once. `SackSink` in the same file is its receiver.
+* `BBR` ([`ns/flow/bbr.py`](ns/flow/bbr.py)): BBR version 3 for `SackTCP`, which measures the bandwidth and the round-trip time instead of filling the queue.
 * `RoCEPacketGenerator` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): sends a paced Go-back-N flow through a shared host card.
 * `SelectiveRoCE` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): a RoCE sender that retransmits only missing frames.
 * `DCQCN` ([`ns/flow/dcqcn.py`](ns/flow/dcqcn.py)): sets the pace of a RoCE sender from ECN echoes.
@@ -305,6 +306,7 @@ every protocol.
 * [`cubic.py`](examples/cubic.py): one segment is lost on a long path, and CUBIC and Reno win back their windows. It showcases `TCPCubic`, `TCPReno` and `Wire` loss.
 * [`dctcp.py`](examples/dctcp.py): DCTCP with ECN step marking keeps a queue short where Reno with tail drop fills it. It showcases `DCTCP`, `ECNRamp` and `FIFOServer`.
 * [`sack.py`](examples/sack.py): several lost segments of one window, repaired with and without selective acknowledgments. It showcases `SackTCP` and `SackSink`.
+* [`bbr.py`](examples/bbr.py): BBR and CUBIC on a path with a long queue, without and with random losses. It showcases `BBR`.
 * [`composed_network.py`](examples/composed_network.py): a finite TCP flow recovers its losses through a shaper and a slow bottleneck.
 * [`roce.py`](examples/roce.py): eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput.
 * [`selective_roce.py`](examples/selective_roce.py): after three lost frames, selective recovery and Go-back-N send very different amounts again. It showcases `SelectiveRoCE` and `RoCEPacketGenerator`.

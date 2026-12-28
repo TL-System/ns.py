@@ -1,0 +1,36 @@
+# One flow with BBR goes through all states. It enters ProbeRTT after 10 s.
+seed = 7
+duration = 20.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 3
+gpu_type = "H100"
+nic_rate_bps = 800000
+uplink_rate_bps = 800000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 12000000
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 64
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[0, 8]]
+[flow.traffic]
+initial_delay = 0.0
+size = 1150000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "BBR"
+sack = true

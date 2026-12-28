@@ -378,6 +378,15 @@ class SackSender:
         self.timer_restarted = False
 
     @property
+    def departure_ns(self) -> int | None:
+        """When the next segment leaves without an ACK or a timeout. Only BBR has such a time."""
+        return None
+
+    def on_tick(self, now_ns: int) -> list[Segment]:
+        """The time `departure_ns` has come."""
+        raise NotImplementedError
+
+    @property
     def mode(self) -> Mode:
         """What the sender is doing.
 

@@ -1,0 +1,37 @@
+# The slow uplink drops a packet of a probe for bandwidth. The window falls below what is in flight,
+# so the packet waits for several ACKs before it is sent again.
+seed = 7
+duration = 20.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 3
+gpu_type = "H100"
+nic_rate_bps = 1000000000
+uplink_rate_bps = 8000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 1250000
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 8
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 1000000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "BBR"
+sack = true

@@ -24,6 +24,7 @@ from ns.collectives.rendezvous import CTS, Plan, Rendezvous, RendezvousCollectiv
 from ns.collectives.runner import Collective
 from ns.demux.fib_demux import SprayPorts
 from ns.demux.flow_label import LabelPorts
+from ns.flow.bbr import BBR
 from ns.flow.cc import TCPReno
 from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
@@ -351,8 +352,23 @@ def new_pair(
     return roce_pair(stream, src, dst, key)
 
 
+def bbr_table(traffic: Table) -> Table | None:
+    """Take BBR and its option out of a TCP table. The rest reads the flow as one with Reno."""
+    tcp = traffic.get("tcp", {})
+    if tcp.get("cc_algorithm") != "BBR":
+        return None
+    assert tcp["sack"]
+    tcp["cc_algorithm"] = "TCPReno"
+    return {"initial_rtt": tcp.pop("initial_rtt", None)}
+
+
 def attach_flow(
-    net: Network, fid: int, key: FlowKey, sack: bool, controls: Controls | None
+    net: Network,
+    fid: int,
+    key: FlowKey,
+    sack: bool,
+    controls: Controls | None,
+    bbr: BBR | None = None,
 ) -> None:
     """Connect the two ends of a TCP flow or of a RoCE flow."""
     hosts = list(net.hosts)
@@ -370,7 +386,7 @@ def attach_flow(
             Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
             Transport.DCTCP: DCTCP(mss=mss),
         }[Transport(key.transport)]
-        SackTCP(src.env, stream, cc, host=src)
+        SackTCP(src.env, stream, bbr or cc, host=src)
         dst.receivers[fid] = SackSink(dst.env, host=dst)
     else:
         _, dst.receivers[fid] = tcp_pair(stream, src, dst, key)
@@ -537,6 +553,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         tables.append(
             {
                 "plb": traffic.get("swift", {}).pop("plb", None),
+                "bbr": bbr_table(traffic),
                 "sack": traffic.get("tcp", {}).pop("sack", False),
                 "controls": controls,
                 "label": label,
@@ -579,7 +596,16 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         if table["plb"] is not None:
             swift_flow(net, fid, key, table["plb"])
         else:
-            attach_flow(net, fid, key, table["sack"], table["controls"])
+            bbr = None
+            if table["bbr"] is not None:
+                rtt = table["bbr"]["initial_rtt"]
+                bbr = BBR(
+                    mss=key.packet_size,
+                    initial_rtt=None if rtt is None else float(rtt),
+                    seed=config["seed"],
+                    key=spray_flow_key(config["seed"], flow_seed, key.source, key.target),
+                )
+            attach_flow(net, fid, key, table["sack"], table["controls"], bbr)
 
     more = 0
     computes: dict[tuple[str, int], ScheduledEvent] = {}
