@@ -1,12 +1,4 @@
 {
   "title": "Transport",
-  "pages": [
-    "tcp",
-    "tcp-timing",
-    "roce",
-    "selective-recovery",
-    "dcqcn",
-    "hpcc",
-    "swift"
-  ]
+  "pages": ["tcp", "tcp-timing", "roce", "selective-recovery", "dcqcn", "hpcc", "swift"]
 }

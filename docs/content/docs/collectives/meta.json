@@ -1,7 +1,4 @@
 {
   "title": "Collectives",
-  "pages": [
-    "index",
-    "nvlink"
-  ]
+  "pages": ["index", "nvlink"]
 }
