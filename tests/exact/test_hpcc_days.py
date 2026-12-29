@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.compare_days import simulate
+from scripts.compare_days import flow_key, simulate
 from scripts.days_reference import line, roce
 
 
@@ -18,6 +18,12 @@ def hpcc(options: str = "", pair: str = "") -> str:
 base_rtt_ns = 5000
 {options}""",
     )
+
+
+def test_omitted_increase_sorts_like_an_explicit_80_bytes() -> None:
+    flows = tomllib.loads(hpcc() + hpcc("ai_bytes = 80") + hpcc("ai_bytes = 81"))["flow"]
+    default, same, larger = map(flow_key, flows)
+    assert default == same < larger
 
 
 def test_fixed_rate_precedes_hpcc_then_controller_options_break_ties(

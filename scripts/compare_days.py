@@ -21,7 +21,7 @@ from ns.flow.cubic import TCPCubic
 from ns.flow.dcqcn import DCQCN
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow as Stream
-from ns.flow.hpcc import HPCC
+from ns.flow.hpcc import DEFAULT_AI_BYTES, HPCC
 from ns.flow.swift import Swift
 from ns.host.host import Host
 from ns.packet.constant import ConstantSource
@@ -77,7 +77,7 @@ class HPCCKey(NamedTuple):
     """Sort absent rates as zero. Resolve them only after assigning flow IDs."""
 
     base_rtt_ns: int
-    ai_bytes: int
+    ai_bytes: int = DEFAULT_AI_BYTES
     min_rate_bps: int = 0
     max_rate_bps: int = 0
     int_bytes_per_hop: int = 0
@@ -325,7 +325,7 @@ def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
             raise ValueError("HPCC sets its own window.")
         if recovery != "go_back_n":
             raise ValueError("HPCC requires Go-back-N recovery.")
-        config = traffic.get("hpcc", {}).copy()
+        config = traffic.get("hpcc", {})
         if "base_rtt_ns" not in config:
             raise ValueError("HPCC needs base_rtt_ns in [flow.traffic.hpcc].")
         if unknown := config.keys() - HPCCKey._fields:
@@ -333,7 +333,6 @@ def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
         for name in ("min_rate_bps", "max_rate_bps"):
             if config.get(name, 1) <= 0:
                 raise ValueError(f"HPCC {name} must be positive.")
-        config.setdefault("ai_bytes", mtu)
         hpcc = HPCCKey(**config)
     elif "hpcc" in traffic:
         raise ValueError('The hpcc table requires congestion_control = "hpcc".')

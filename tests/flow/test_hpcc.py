@@ -11,17 +11,17 @@ LINK = 8_000_000_000
 ONE = 1 << 32
 
 
-def test_first_ack_seeds_counters_and_default_increase_is_one_mtu() -> None:
+def test_first_ack_seeds_counters_and_default_increase_is_80_bytes() -> None:
     cc = HPCC(base_rtt_ns=10000, max_rate=LINK, mtu=750)
     cc.on_ack(ack=1, next_seq=3, hops=[(12000, 0, 100, LINK)])
     assert (cc.utilization, cc.cwnd, cc.pacing_rate) == (1, 10000, LINK)
 
     cc.on_ack(2, 4, [(10000, 10000, 10100, LINK)])
     # One BDP transmitted and one queued. Flooring the 95% target in Q32
-    # makes the scaled window just under 4750 bytes, before adding the MTU.
+    # makes the scaled window just under 4750 bytes, before adding 80 bytes.
     assert cc.smoothed_u_q32 == 2 * ONE
-    assert cc.cwnd == 4749 + 750
-    assert cc.pacing_rate == 4_399_200_000
+    assert cc.cwnd == 4749 + 80
+    assert cc.pacing_rate == 3_863_200_000
 
 
 def test_busiest_links_own_time_and_minimum_queue_determine_weight() -> None:
@@ -93,7 +93,8 @@ def test_exact_target_resets_stage_independently_of_clock_origin(start: int) -> 
 def test_persistent_queue_never_raises_rate_and_floor_limits_cut() -> None:
     rates = []
     for queue in (0, 1000, 5000, 10000, 100000, 200000):
-        cc = HPCC(10000, LINK, min_rate=2_000_000_001)
+        # A large enough increase hits the upper bound with an empty queue.
+        cc = HPCC(10000, LINK, min_rate=2_000_000_001, ai_bytes=1000)
         cc.on_ack(1, 1, [(queue, 0, 0, LINK)])
         cc.on_ack(2, 2, [(queue, 10000, 10000, LINK)])
         rates.append(cc.pacing_rate)
@@ -128,7 +129,7 @@ def test_path_length_change_reseeds_without_committing_a_window() -> None:
     cc.on_ack(3, 4, [(10000, 10000, 10000, LINK)] * 2)
     assert (cc.cwnd, cc.last_update_seq) == (10000, 2)
     cc.on_ack(4, 7, [(10000, 20000, 20000, LINK)] * 2, nack=True)
-    assert (cc.cwnd, cc.last_update_seq) == (5749, 4)  # after NACK rewind
+    assert (cc.cwnd, cc.last_update_seq) == (4829, 4)  # after NACK rewind
 
 
 def test_equal_timestamp_keeps_its_hop_and_new_link_seeds_independently() -> None:
@@ -146,7 +147,7 @@ def test_missing_hops_keep_baseline_and_duplicate_ack_can_supply_them() -> None:
     cc.on_ack(1000, 2000, [])
     assert (cc.cwnd, cc.last_update_seq) == (10000, 0)
     cc.on_ack(1000, 2000, [(10000, 10000, 10000, LINK)])
-    assert cc.cwnd == cc.reference_window_bytes == 5749
+    assert cc.cwnd == cc.reference_window_bytes == 4829
     assert cc.last_update_seq == 2000
 
 
