@@ -53,13 +53,15 @@ env.run()
 | --- | --- | --- |
 | `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | required |
 | `max_rate` | Highest rate in bits/s, the rate of the host link. | required |
-| `mtu` | Payload bytes of a full packet. A RoCE sender supplies its own. | 1000 |
+| `mtu` | Payload bytes of a full packet. Kept for compatibility with earlier calls. | 1000 |
 | `target_ppm` | Target utilization of the busiest link, in parts per million. | 950,000 |
-| `ai_bytes` | Additive step of the window, in bytes. | one MTU |
+| `ai_bytes` | Additive step of the window, in bytes. | 80 |
 | `max_stage` | Window updates in a row that may only add, before one also scales by the utilization. | 5 |
 | `min_rate` | Lowest rate in bits/s. | 100 Mbit/s, or `max_rate` if that is lower |
 | `total_bytes` | Flow size in bytes. A RoCE sender supplies it. | `None` |
 | `int_bytes_per_hop` | Bytes of one switch's stamp, added to data and replies. | 0 |
+
+The default increase is 80 bytes for every packet size. To reproduce the earlier increase of one full packet, pass `ai_bytes=mtu` with the sender's payload MTU.
 
 On links slower than 100 Mbit/s set a smaller `min_rate`, or the window cannot shrink.
 

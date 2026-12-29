@@ -97,7 +97,7 @@ Each flow has one timer. The first outstanding frame starts it with the wait `rt
 - An ACK that advances the first missing byte resets the count and restores the initial wait. If no data remains outstanding, the timer stops. An ACK that only reports data beyond a gap leaves the timer alone.
 - A NACK that queues a repair restarts the current wait. It neither doubles the wait nor uses up a retry. For example, after two expiries a NACK at 100 µs would move the deadline to 220 µs.
 
-**Not yet compared with Days** for repeated timeouts and NACKs. The [worked cases](../../../../tests/packet/test_selective_timeout.py) check the deadlines in ns.py.
+The [random comparisons with Days](../days/coverage.mdx#fresh-random-comparisons) cover repeated timeouts and the sender's response to NACKs. The [worked cases](../../../../tests/packet/test_selective_timeout.py) check the deadlines in ns.py.
 
 Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion. `sender.retransmissions` counts repairs that started transmission. `sender.timeouts` counts all expiries, including the one that ends a flow. `sender.retry_count` counts the timeout retries since the last advance.
 

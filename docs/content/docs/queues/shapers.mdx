@@ -5,6 +5,8 @@ description: Delay packets to a chosen rate and burst size with token bucket sha
 
 A shaper limits how fast traffic leaves by delaying packets, not by dropping them. A marker, or meter, only labels each packet with a color according to how fast traffic comes in. Both count with token buckets: a token is the right to send one byte, tokens arrive at a steady rate, and the bucket size is the largest burst.
 
+Days no longer has a token bucket. You can still use `TokenBucketShaper` in ns.py.
+
 A burst of four packets of 1000 bytes meets a shaper and a meter. Both allow 1000 bytes/s (8000 bit/s) with a bucket of 2000 bytes, and the meter also a peak of twice that:
 
 ```python title="shape.py"

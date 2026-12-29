@@ -12,24 +12,35 @@ cases, when it starts, when the send completes and when the last byte arrives, i
 nanoseconds, as Days reports them in `collective.csv`. The
 [extraction script](../../collectives/nvlink_reference.py) rewrites it.
 
+## Fresh comparisons
+
+For new scenarios use Days `c2ea0aa7f1beda4cb680cbfe5e5908ee79dc3d32`.
+With `DAYS_ROOT` pointing to a clean checkout of that revision, run
+
+```sh
+export CARGO_TARGET_DIR="$HOME/.cache/ns.py/days-target"
+cargo +1.101.0 build --release --locked --manifest-path "$DAYS_ROOT/Cargo.toml"
+export DAYS="$CARGO_TARGET_DIR/release/days"
+uv run --locked python scripts/compare_days.py tests/reference/scenarios/selective_backoff.toml --days "$DAYS"
+```
+
+See [the comparison instructions](../../../docs/content/docs/days/index.mdx#run-days-yourself)
+for the random checks. All 33 scenarios that this revision accepts still give the
+recorded CSVs. It runs DCQCN on RoCE queue pairs only. The standalone `dcqcn`
+case uses a token bucket and keeps its recording from `fa99eb32`.
+
 ## Regeneration
 
-Build the `days` executable once from a clean Days checkout at
-`6e1be6e6907e2f423ddbeb74ae10298621812108`. This revision changed
-the DRR order of service. The other 33 runs give the same observations
-and CSVs as before and retain their original `days_commit` of
-`fa99eb32e57762c635f57904a269093d93f4fcbf`. Regenerating all files
-also updates those revision fields.
-From the ns.py repository, with `DAYS_ROOT` pointing to that checkout, run
+To regenerate all 34 recordings, the script requires a clean Days checkout at
+`6e1be6e6907e2f423ddbeb74ae10298621812108`. This revision changed the DRR
+order of service and still supports the standalone source. The other 33
+runs retain their original `days_commit` of `fa99eb32e57762c635f57904a269093d93f4fcbf`.
+Regenerating all files also updates those revision fields. With `DAYS_ROOT`
+pointing to that checkout, run
 
 ```sh
 export CARGO_TARGET_DIR="$HOME/.cache/ns.py/days-target"
 cargo build --locked --manifest-path "$DAYS_ROOT/Cargo.toml" --release --bin days -j 8
-```
-
-Regenerate all fixtures with
-
-```sh
 uv run --locked python scripts/days_reference.py
 ```
 

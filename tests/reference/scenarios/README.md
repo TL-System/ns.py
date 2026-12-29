@@ -1,10 +1,12 @@
-# Scenarios for a later comparison with Days
+# Scenarios for comparison with Days
 
-Each `<name>.toml` is a small Days scenario for a protocol or a rule that ns.py has and Days does not
-have yet, or not in the revision of [`../days`](../days). The folder `<name>/` holds the packet records of
-**ns.py**: `departures.csv`, `arrivals.csv` and `packets.csv`, in the format of the references of
-Days. No record here comes from Days, so they say nothing yet about equal results. They keep ns.py
-from changing unnoticed, and they are ready to be compared.
+Each `<name>.toml` describes a small scenario. The folder `<name>/` holds the packet records
+of **ns.py** in the same format as the [Days recordings](../days/). These files keep the
+results of ns.py from changing unnoticed.
+
+For `selective_backoff` and `tcp_lost_again`, all three files (`departures.csv`, `arrivals.csv`
+and `packets.csv`) matched Days `c2ea0aa7f` byte for byte. The [newer protocols](../../../docs/content/docs/days/index.mdx#not-yet-compared-with-days)
+still await comparison.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
 runs a scenario of Days without a new protocol through the same code, and compares that with the
@@ -56,7 +58,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
 | `cts_late_receiver` | the same | The receiver enters 50 µs late and needs 3 µs to empty a buffer. |
 | `cts_losses` | the same | An all-to-all over RoCE drops data and clear-to-send messages. |
-| `cts_fat_tree` | the same, `policy = "FatTreeEcmp"` | A double tree and then a ring, both with a time to empty a buffer, on a fat tree. The hash picks the path of each clear-to-send and chunk. |
+| `cts_fat_tree` | the same, `policy = "FatTreeEcmp"` | On a fat tree, the double tree and ring start together. `issue_ordinal` puts the tree first. Each ring source names its next peer in `sinks`. The hash picks the path of each clear-to-send and chunk. |
 | `adaptive_rail` | `[routing] policy = "Adaptive"` | Three flows choose among four slow uplinks with short queues. The chosen queue drops packets while others have room. |
 | `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
 | `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |

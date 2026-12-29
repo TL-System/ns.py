@@ -92,7 +92,7 @@ In all four modes an ACK, NACK or CNP retraces the packet that caused it. This i
 
 The flow ID and scheduling class stay the same. You can override the return path with `reply_path`. PFC pause frames and credits still go back one link.
 
-**Not yet compared with Days** for replies. The two [recorded runs](../days/scenarios.mdx#per-packet-spraying) carry data only.
+The [random comparisons with Days](../days/coverage.mdx#fresh-random-comparisons) check TCP and selective RoCE ACKs in all four modes. The example here uses [`DCQCNSource`](../transport/dcqcn.mdx#dcqcnsource) and CNPs, which Days no longer has.
 
 ## Reordering
 

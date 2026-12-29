@@ -91,7 +91,7 @@ The defaults match those of Days (a network simulator written in Rust), with a 9
 
 The source earns credit (bits it may send) at the current rate from the first tick, sends at most one packet per tick and carries unused credit forward. So a longer `pacing_interval` caps the throughput at `8 * mtu / pacing_interval` bits/s. The source never retries losses. It freezes its rate and completes `action` when it queues the last packet or reaches its last allowed tick.
 
-To [compare a run with Days](../days/scenarios.mdx), pass the pacing interval of the scenario explicitly, using 1 µs if the scenario omits it.
+Days no longer has `DCQCNSource`. For a new [comparison with Days](../days/scenarios.mdx#go-back-n), use `DCQCN` on a RoCE queue pair. To replay the [older recording](../days/coverage.mdx#the-34-recorded-scenarios), pass the pacing interval of the scenario explicitly, using 1 µs if the scenario omits it.
 
 ## DCQCNSink
 
