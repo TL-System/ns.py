@@ -3,6 +3,8 @@ title: TCP with SACK
 description: Repair several losses of one window at once with selective acknowledgments.
 ---
 
+**Not yet compared with Days.** In [this ns.py run](../../../../tests/reference/scenarios/sack_timeouts.toml), a queue drops a retransmission.
+
 A plain TCP acknowledgment (ACK) names only the first byte that is missing. If a window loses several segments, the sender learns of one hole per round trip. With SACK (selective acknowledgment) the receiver also reports which data has arrived beyond the hole. The sender then fills all holes in about one round trip, and does not repeat data that has arrived.
 
 [`SackTCP`](../../../../ns/packet/tcp_sack.py) and `SackSink` take the places of `TCPPacketGenerator` and `TCPSink`. Here seven segments of the first window are lost at a short queue, and three more later. The program prints when all data has arrived:

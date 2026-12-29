@@ -3,6 +3,8 @@ title: Packet trimming
 description: Cut a packet that finds a full queue down to its headers, so that its sender repeats it after one round trip.
 ---
 
+**Not yet compared with Days.** This [ns.py trace](../../../../tests/reference/scenarios/trim_incast/arrivals.csv) shows both trims and drops.
+
 A switch without room for a packet normally drops it, and the sender learns of the loss from a timeout. With packet trimming the switch cuts the packet down to its headers and sends these on, ahead of all data. The receiver sees which packet is missing and asks for it with a NACK (negative acknowledgment). ns.py follows section 4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). Give a `Network` a [`Trim`](../../../../ns/scheduler/trim.py) as `trim=`, and use [`SelectiveRoCE`](../transport/selective-recovery.mdx) senders.
 
 Two hosts send 20 packets each to a third one, and the queue has room for four:
@@ -66,8 +68,6 @@ The NACK names one packet. The sender queues it ahead of new data, unless it has
 With [spraying](../routing/spraying.mdx) a NACK retraces the trimmed packet. In `feedback` mode it reports the entropy value of the packet as congested. If the last switch trimmed the packet, this needs a mark too, since every path ends with that link.
 
 A NACK that queues a repair restarts the [timer](../transport/selective-recovery.mdx#timeouts) with its current wait. Only timeouts double the wait and count toward `retry_limit`. Even when the limit has been reached, a NACK can still request a repair. The next timeout without progress ends the flow.
-
-**Not yet compared with Days** for this NACK and timeout behavior.
 
 Trimming does not slow a sender down. If more hosts send to one link at a fixed rate than about the size of a packet divided by the size of a trimmed one, the headers alone fill the link and no data arrives.
 

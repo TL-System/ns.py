@@ -201,9 +201,9 @@ class Plan:
 
     `delivery(m)` and `completion(m)` say what stands for message m of the original schedule.
 
-    The numbers are those of the flows in Days: messages inside a server in the order of the schedule,
-    then every CTS, every chunk and, if `consume_ns` is not 0, every copy. Each of these three goes by
-    chunk and then by connection. `count` is how many numbers that makes, copies included.
+    Messages inside a server get the first flow IDs in schedule order. Then come all CTS messages,
+    all chunks and, if `consume_ns` is nonzero, all copies. Each group goes by chunk and then by
+    connection. `count` includes the copies.
 
     Parameters
     ----------
@@ -329,8 +329,9 @@ class RendezvousCollective(Collective):
     """A collective in which the receivers send a clear-to-send for each chunk.
 
     Every chunk and every CTS is a flow of its own, with the transport of the collective. Its flow
-    ID is `first_flow` plus its number in `plan.messages`. As in Days, a copy takes a number too, so the
-    next collective starts at `first_flow + plan.count`. The attributes `started`, `received` and `acked` of `Collective` count these messages.
+    ID is `first_flow` plus its number in `plan.messages`. A copy takes a number too, so the next
+    collective starts at `first_flow + plan.count`. The attributes `started`, `received` and `acked`
+    of `Collective` count these messages.
     For the messages of the schedule that you passed, use `message_received` and `message_acked`:
 
     * `message_received[m]` fires when the receiver has consumed the whole message m.
@@ -348,8 +349,8 @@ class RendezvousCollective(Collective):
         for each rank the event at which it enters the collective. Before that it sends nothing, and
         no CTS either. Defaults to None: when its compute is over. Not with `compute`.
     finish: float or None
-        absolute, exclusive stop time in seconds, as for `ConstantSource`. As in Days, a copy that would
-        end later does not start, and takes no packet ID. Defaults to None.
+        absolute, exclusive stop time in seconds, as for `ConstantSource`. A copy that would end at
+        or after this time never starts and takes no packet ID. Defaults to None.
     """
 
     def __init__(

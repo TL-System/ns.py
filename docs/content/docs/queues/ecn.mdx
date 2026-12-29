@@ -70,6 +70,8 @@ For a step, a threshold with no ramp, use equal thresholds and `pmax=1`.
 
 ## Mark at departure
 
+**Not yet compared with Days.** The Days references use marking on arrival.
+
 By default the ramp decides when a packet joins the queue, so a mark tells of the queue before it. With `mark_at="departure"` it decides when the transmission of the packet starts, from the bytes that it leaves behind. The sender then hears of a growing queue earlier. Section 3.6.4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf) recommends this.
 
 ```python title="departure.py"

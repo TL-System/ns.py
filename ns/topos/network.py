@@ -598,8 +598,8 @@ class Network:
         choose separately: a reply carries the label of the data packet that it answers, and its
         switches hash it with a key of its own.
 
-        Only `SwiftRoCE` sets labels. It keeps its first label, or changes it with `plb=PLB()`. Call
-        this method before creating the sender, which takes its labels from here.
+        Both `SwiftRoCE` and `FalconRoCE` set labels. They keep the first label unless you pass
+        `plb=PLB()`. Call this method before creating the sender, which takes its labels from here.
 
         The seed (default 0) fixes all choices. `keys` holds the number that stands for the flow in
         the hashes, for data and for replies. By default both come from the seed, an integer flow ID

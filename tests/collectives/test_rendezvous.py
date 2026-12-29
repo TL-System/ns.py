@@ -312,7 +312,7 @@ def test_the_order_in_ties() -> None:
 
 
 def test_messages_inside_a_server_have_the_first_numbers() -> None:
-    """Ranks 0 and 1 share a server, and so do 2 and 3. The order is that of the flows in Days."""
+    """Ranks 0 and 1 share a server, and so do 2 and 3."""
     schedule = ring_all_reduce(4, 8000)
     config = Rendezvous(slots=2, chunk_bytes=1000, consume_ns=5)
     plan = Plan(schedule, config, lambda src, dst: src // 2 != dst // 2)

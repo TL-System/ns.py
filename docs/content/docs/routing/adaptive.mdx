@@ -3,9 +3,9 @@ title: Adaptive routing
 description: Let every switch send each packet to a short queue among its equal links (DRILL).
 ---
 
-With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output. This works in both directions, for data and for replies.
+**Not yet compared with Days.** This includes the paths of replies.
 
-**Not yet compared with Days.**
+With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output.
 
 The program sends ten packets from host 0 to host 1 of a rail fabric with two spines, while another flow occupies the first spine:
 
@@ -78,7 +78,7 @@ Other flows can keep a fixed route or spray in the same network. Their packets c
 
 ## Reordering
 
-Packets of one flow can overtake each other. A Go-back-N sender takes that for a loss, so `RoCEPacketGenerator` (also with HPCC) and `SwiftRoCE` refuse a flow with more than one such path. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx), which can repeat segments that were only late, or a source that resends nothing.
+Packets of one flow can overtake each other. Go-back-N senders (`RoCEPacketGenerator`, including HPCC, and `SwiftRoCE`) and `SackTCP` with [`BBR`](../transport/bbr.mdx) treat this as loss and refuse multiple paths. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx) with Reno, CUBIC or DCTCP, or a source that resends nothing.
 
 ## More
 
