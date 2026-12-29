@@ -1,4 +1,4 @@
-"""The ten worked cases of Proof/Selective/Examples.lean. Times are in ns."""
+"""Selective recovery doubles the wait on timeout. A NACK costs no retry. Times are in ns."""
 
 import pytest
 import simpy

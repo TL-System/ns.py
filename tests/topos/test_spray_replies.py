@@ -1,4 +1,4 @@
-"""The way back under spraying, from Proof/Spray/Examples.lean.
+"""By default, a reply retraces the path of the sprayed packet it answers.
 
 Switch and host numbers below are their positions in Network's two tables.
 A fat tree has two aggregation switches per pod and four cores. The two
