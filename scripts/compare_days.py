@@ -312,6 +312,8 @@ def roce_key(traffic: Table, priority: int, mtu: int) -> RoCE:
             raise ValueError("Swift sets its own window.")
         if recovery != "go_back_n":
             raise ValueError("Swift requires Go-back-N recovery.")
+        if options.get("ack_every_packets", 1) != 1:
+            raise ValueError("Swift requires ack_every_packets = 1 in Days.")
         if "swift" not in traffic:
             raise ValueError("Swift needs a [flow.traffic.swift] table.")
         swift = swift_key(traffic["swift"], mtu)

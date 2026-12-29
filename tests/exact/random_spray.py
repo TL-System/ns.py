@@ -17,7 +17,6 @@ import simpy
 
 from ns.flow.flow import Flow
 from ns.packet.constant import ConstantSource
-from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink
@@ -105,7 +104,7 @@ nvlink_delay_ns = 25
 
     kinds = ["constant", "TCPReno", "TCPCubic", "selective"]
     if mode == "feedback" or rng.randrange(4):
-        kinds.extend(["DCTCP", "selective-dcqcn", "cnp"])
+        kinds.extend(["DCTCP", "selective-dcqcn"])
         switch += ecn_options(mtu, capacity * mtu)
     config = network(
         topology,
@@ -131,8 +130,7 @@ nvlink_delay_ns = 25
             params = traffic(longer * 8 * mtu, mtu, interval_ns=rng.choice([1, 100, 1000]))
             config += flow("PacketDistribution", params, src, dst)
         elif kind == "selective-dcqcn":
-            # Reliable DCQCN echoes congestion on selective ACKs. The
-            # unreliable source ("cnp") sends separate notifications.
+            # Under spraying, DCQCN runs on a selective queue pair.
             params = traffic(longer * rng.randint(4 * mtu, 8 * mtu), mtu)
             params += f"""[flow.traffic.roce]
 congestion_control = "dcqcn"
@@ -195,21 +193,6 @@ def attach(
         receiver.out = reply
         return
 
-    if key.dcqcn:
-        sink = DCQCNSink(env, host=dst)
-        paced = DCQCNSource(
-            env,
-            stream,
-            key.dcqcn.cc,
-            host=src,
-            sink=sink,
-            mtu=mtu,
-            pacing_interval=seconds(key.interval_ns),
-        )
-        paced.out = data
-        sink.out = reply
-        return
-
     # A retransmission keeps its byte offset but takes another turn.
     offsets: set[int] = set()
 
@@ -228,7 +211,7 @@ def count_echoes(receive: Callable[[Packet], None], counts: Counter[str]) -> Tap
     """Count holds at the sender, leaving out marks whose replies were lost."""
 
     def put(packet: Packet) -> None:
-        if packet.ece or packet.kind == "dcqcn_cnp":
+        if packet.ece:
             assert packet.spray_value is not None
             counts["holds"] += 1
         receive(packet)
@@ -363,7 +346,7 @@ def main() -> None:
         f"{totals['marks']} marks or echoes, {totals['holds']} holds or renewals, "
         f"{totals['skips']} skips, "
         f"{totals['tcp retries']} TCP retries, "
-        f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."
+        f"{totals['roce_selective_ack']} selective ACKs, {totals['tcp_ack']} TCP ACKs."
     )
 
 

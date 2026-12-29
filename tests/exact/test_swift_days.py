@@ -50,13 +50,6 @@ def test_order_uses_rounded_windows_then_receiver_before_gains(tmp_path: Path) -
     ]
 
 
-def test_no_timeout_can_leave_a_delayed_ack_pending(tmp_path: Path) -> None:
-    source = roce(3000, "swift", "ack_every_packets = 3\n[flow.traffic.swift]")
-    source = source.replace("retransmit_timeout_ns = 30000", "retransmit_timeout_ns = 0")
-    counts = simulate(tomllib.loads(line() + source), tmp_path)
-    assert (counts.delivered, counts.packets) == (1, 1)
-
-
 @pytest.mark.parametrize(
     ("source", "message"),
     [
@@ -65,6 +58,7 @@ def test_no_timeout_can_leave_a_delayed_ack_pending(tmp_path: Path) -> None:
         (swift(pair="window_bytes = 0"), "window"),
         (swift(pair="variable_window = true"), "window"),
         (swift(pair='recovery = "selective"'), "Go-back-N"),
+        (swift(pair="ack_every_packets = 3"), "ack_every_packets"),
         (swift("[flow.traffic.dcqcn]\nmax_rate_gbps = 8"), "dcqcn"),
         (swift("[flow.traffic.hpcc]\nbase_rtt_ns = 3000"), "hpcc"),
         (swift("base_target_ns = 1.5"), "base_target_ns"),
