@@ -61,8 +61,8 @@ type Controls = tuple[str, Table]
 class Trace:
     """Record every packet on every link of a network, whatever chooses its route.
 
-    A fixed route or a flow label gives the whole route when the packet leaves its host. A switch
-    that chooses by its queues decides only on arrival, so there the route grows link by link.
+    A fixed route, a flow label or a spray index gives the whole route when the packet leaves its
+    host. A switch that chooses by its queues decides on arrival, so the route grows link by link.
     """
 
     def __init__(self, net: Network, env: simpy.Environment) -> None:
@@ -102,7 +102,11 @@ class Trace:
             if isinstance(port, LabelPorts):
                 port = port.for_packet(packet)
             elif isinstance(port, SprayPorts):
-                break
+                # A sprayed reply already knows its path, even if it drops on the first hop.
+                # Never draw a new path or make an adaptive choice while recording.
+                if packet.spray_index is None:
+                    break
+                port = port.ports[packet.spray_index]
             assert isinstance(port, int)
             following = self._neighbors(node)[port]
             route.append(net.ports[node, following].origin.number)

@@ -26,6 +26,17 @@ def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     assert first_difference(FOLDER / name, tmp_path) is None
 
 
+def test_a_dropped_sprayed_reply_keeps_its_whole_route(tmp_path: Path) -> None:
+    """A high queue that fits just one trimmed packet drops a NACK at the first switch."""
+    config = load("trim_spray")
+    config["switch"]["trim"]["trimmed_capacity_bytes"] = 80
+    trace = simulate(config, tmp_path)
+    dropped = [trace.rec.packets[row[0]] for row in trace.arrivals if row[2] == "dropped"]
+    assert any(p.kind == "roce_selective_nack" and p.hop == 1 for p in dropped)
+    # Each path in this rail fabric has four links, however far the packet got.
+    assert all(len(p.route) == 4 for p in dropped)
+
+
 @pytest.mark.parametrize("name", ["ecmp_rail", "ring_allreduce"])
 def test_the_recorder_agrees_with_a_reference_of_days(name: str, tmp_path: Path) -> None:
     """Without a new protocol, the same code writes the records of Days."""
