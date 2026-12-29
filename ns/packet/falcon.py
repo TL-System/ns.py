@@ -206,6 +206,7 @@ class FalconSink(SwiftSink):
         reply.turnaround_ns = to_ns(self.env.now) - self._last_ns
         reply.rx_level = self.rx_level
         reply.flow_label = last.flow_label
+        reply.echo_spray(last)
         self.out.put(reply)
 
 

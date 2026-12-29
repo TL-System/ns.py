@@ -65,7 +65,7 @@ Every switch output gets a second queue, the high queue. It holds the trimmed pa
 
 The NACK names one packet. The sender repeats it at its next turn, before new data and without waiting for the window, unless an ACK for it arrives first. The NACK also starts the timeout again.
 
-With [feedback spraying](../routing/spraying.mdx) the NACK reports the entropy value of the packet as congested. If the last switch trimmed the packet, this needs a mark too, since every path ends with that link.
+With [spraying](../routing/spraying.mdx) a NACK retraces the trimmed packet. In `feedback` mode it reports the entropy value of the packet as congested. If the last switch trimmed the packet, this needs a mark too, since every path ends with that link.
 
 **Set `retry_limit` to thousands.** Each NACK for the first missing packet counts as a retry, and a trimmed packet costs a round trip and not a timeout. In an incast (many hosts sending to one) a small limit ends a flow within a fraction of a millisecond.
 

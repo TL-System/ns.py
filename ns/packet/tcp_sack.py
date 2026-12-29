@@ -66,8 +66,7 @@ class SackSink(TCPSink):
         # As in `TCPSink`: echo a mark to DCTCP only, the path number of a sprayed flow, and when
         # this attempt was sent.
         acknowledgment.ece = packet.ect and packet.ce
-        if packet.spray_value is not None:
-            acknowledgment.spray_value = packet.spray_value
+        acknowledgment.echo_spray(packet)
         acknowledgment.sent_time = packet.sent_time
 
         self.out.put(acknowledgment)

@@ -679,14 +679,19 @@ def test_plb_moves_a_flow_off_a_shared_uplink() -> None:
     assert env.now < 1.5e-3
 
 
-def test_a_sprayed_flow_is_not_repeated_in_vain() -> None:
+@pytest.mark.parametrize("routing", ["spray", "adaptive"])
+def test_a_sprayed_flow_is_not_repeated_in_vain(routing: str) -> None:
     """Falcon accepts packets that overtake each other."""
     env = simpy.Environment()
     graph = fattree.build(4)
     net = Network(env, graph, LINK, delay=1e-6)
     hosts: list[Any] = list(net.hosts)
     a, b = hosts[0], hosts[-1]
-    net.route_adaptive(0, all_shortest_paths(graph, a, b), seed=1)
+    paths = all_shortest_paths(graph, a, b)
+    if routing == "spray":
+        net.spray(0, paths, seed=1)
+    else:
+        net.route_adaptive(0, paths, seed=1)
     sender = connect(Flow(0, a, b, size=500_000), net.hosts[a], net.hosts[b])
     env.run()
     assert sender.action.value is True

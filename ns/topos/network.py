@@ -112,9 +112,10 @@ class Network:
     Traffic
     -------
     Call `route(flow_id, path)` for a fixed path or `spray(flow_id, paths)` to
-    spread packets over several paths. Replies have one fixed path in either
-    case. `route_by_label` and `route_adaptive` let the switches choose. Send via `hosts[src].tx` (make it the `out` of a source) and
-    register receivers on the destination, as
+    spread packets over several paths. In both cases a reply retraces the packet
+    it answers unless you give a fixed return path. `route_by_label` and
+    `route_adaptive` let the switches choose. Send via `hosts[src].tx` (make it
+    the `out` of a source) and register receivers on the destination, as
     `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints `host=hosts[node]`.
 
     Measuring
@@ -444,7 +445,7 @@ class Network:
         # Skip the first link, since a host has only one way out.
         self._check_path(path)
         outputs = {u: self.port_numbers[u, v] for u, v in pairwise(path[1:])}
-        self._install(flow_id, outputs, path, reply_path)
+        self._install(flow_id, outputs, path, self._reply_ports(path, reply_path))
 
     def spray(
         self,
@@ -478,7 +479,8 @@ class Network:
         The key defaults to an integer flow ID. For a Days replay pass its
         `spray_flow_key`.
 
-        Replies retrace the first path unless you give a fixed `reply_path`.
+        Each reply retraces the packet it answers. A reply takes no turn
+        in the sequence. Give a fixed `reply_path` to override this choice.
         Paths can have different delays. Reordering can cause duplicate TCP
         ACKs and Go-back-N RoCE treats it as loss. Use selective recovery for
         RoCE. Days refuses to spray Go-back-N, HPCC and Swift. This method does
@@ -507,6 +509,7 @@ class Network:
         # locally first. A switch may be on just a few of the paths.
         first = paths[0]
         outputs: defaultdict[Hashable, SprayPorts] = defaultdict(SprayPorts)
+        reverse: defaultdict[Hashable, SprayPorts] = defaultdict(SprayPorts)
         for index, path in enumerate(paths):
             self._check_path(path)
             if path[0] != first[0] or path[-1] != first[-1]:
@@ -516,7 +519,13 @@ class Network:
 
             for u, v in pairwise(path[1:]):
                 outputs[u].ports[index] = self.port_numbers[u, v]
+            if reply_path is None:
+                # Index both directions by the forward choice. Even at a
+                # shared switch the reply then knows which way to go.
+                for u, v in pairwise(path[-2::-1]):
+                    reverse[u].ports[index] = self.port_numbers[u, v]
 
+        replies = reverse if reply_path is None else self._reply_ports(first, reply_path)
         host = self.hosts[first[0]]
         if not getattr(host.senders.get(flow_id), "accepts_spraying", True):
             raise ValueError("BBR takes reordered packets for lost.")
@@ -544,7 +553,7 @@ class Network:
 
                 # A mark may return while the packet waits at the host. Only
                 # the marks known at enqueue time can affect its path.
-                self._install(flow_id, outputs, first, reply_path)
+                self._install(flow_id, outputs, first, replies)
                 host.sprayed_flows.add(flow_id)
                 host.spray_feedback[flow_id] = SprayFeedback(
                     path_of, entropy_count, key, seed, hold_ns, saturated_pct
@@ -553,8 +562,9 @@ class Network:
 
             # "ecmp": visit every value once per round, in the order that
             # "permute" uses for paths, and look up the path of each.
-            values = spray_indices(entropy_count, key, "permute", seed)
-            choices = (path_of(value) for value in values)
+            choices = spray_indices(entropy_count, key, "permute", seed)
+            if outputs:
+                outputs[first[1]].path_of = path_of
         else:
             if entropy_count is not None:
                 raise ValueError("Only ecmp and feedback spraying use entropy_count.")
@@ -570,7 +580,7 @@ class Network:
         if outputs:
             outputs[first[1]].choices = choices
 
-        self._install(flow_id, outputs, first, reply_path)
+        self._install(flow_id, outputs, first, replies)
         host.sprayed_flows.add(flow_id)
 
     def route_by_label(
@@ -614,9 +624,7 @@ class Network:
         # One table for the data, one for the replies.
         data = self._label_ports(paths, seed, keys[0])
         reply = self._label_ports([path[::-1] for path in paths], seed, keys[1])
-        self._install(flow_id, data, paths[0], None)
-        for u, ports in reply.items():
-            self.switches[u].demux.feedback[flow_id] = ports
+        self._install(flow_id, data, paths[0], reply)
         self.hosts[src].flow_labels[flow_id] = FlowLabels(seed, keys[0])
 
     def _label_ports(
@@ -702,7 +710,7 @@ class Network:
             flow_id,
             {u: AdaptivePorts(outputs=ports, drill=drills.get(u)) for u, ports in outputs.items()},
             paths[0],
-            None,
+            self._reply_ports(paths[0], None),
         )
         self.drills.update(drills)
         if drills:
@@ -719,17 +727,12 @@ class Network:
                         "Adaptive routing needs the same rate on all links of a stage."
                     )
 
-    def _install(
+    def _reply_ports(
         self,
-        flow_id: Hashable,
-        outputs: Mapping[Hashable, int | SprayPorts],
         path: Sequence[Hashable],
         reply_path: Sequence[Hashable] | None,
-    ) -> None:
-        """Check the return path before writing either forwarding table."""
-        if flow_id in self._routed:
-            raise ValueError(f"Flow {flow_id!r} is already routed.")
-
+    ) -> dict[Hashable, int]:
+        """Check a fixed return path and list its switch outputs."""
         # On an undirected graph the reverse of a valid path is always valid.
         if reply_path is None:
             reply_path = path[::-1]
@@ -737,14 +740,26 @@ class Network:
             self._check_path(reply_path)
             if reply_path[0] != path[-1] or reply_path[-1] != path[0]:
                 raise ValueError(f"The reply path must go from {path[-1]!r} back to {path[0]!r}.")
+        return {u: self.port_numbers[u, v] for u, v in pairwise(reply_path[1:])}
+
+    def _install(
+        self,
+        flow_id: Hashable,
+        outputs: Mapping[Hashable, int | SprayPorts],
+        path: Sequence[Hashable],
+        replies: Mapping[Hashable, int | SprayPorts],
+    ) -> None:
+        """Install both forwarding tables after all paths have been checked."""
+        if flow_id in self._routed:
+            raise ValueError(f"Flow {flow_id!r} is already routed.")
 
         # A switch visited in just one direction needs only that table entry.
         for u, output in outputs.items():
             fib = cast(dict[Hashable, int | SprayPorts], self.switches[u].demux.fib)
             fib[flow_id] = output
 
-        for u, v in pairwise(reply_path[1:]):
-            self.switches[u].demux.feedback[flow_id] = self.port_numbers[u, v]
+        for u, output in replies.items():
+            self.switches[u].demux.feedback[flow_id] = output
 
         # The sending host keeps the number of switches. An HPCC frame grows by
         # one stamp at each, and Swift allows more delay on a longer path.

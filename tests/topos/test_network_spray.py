@@ -36,6 +36,7 @@ def test_ecmp_permutes_entropy_values_that_can_share_a_path() -> None:
 
     # Days visits values 7, 0, 1, ..., 6. The first six choose the same
     # aggregation and core switches, even though every value is different.
+    assert [packet.spray_value for packet in packets] == [7, 0, 1, 2, 3, 4, 5, 6]
     assert [packet.spray_index for packet in packets] == [1, 1, 1, 1, 1, 1, 0, 2]
     assert [net.switches[i].demux.packets_received for i in range(4)] == [1, 6, 1, 0]
     assert sink.bytes_received[0] == 8000
@@ -115,7 +116,7 @@ def test_tcp_retry_after_a_drop_uses_the_other_path() -> None:
 
 
 @pytest.mark.parametrize("reply_index", [None, 1])
-def test_replies_keep_one_spine_and_do_not_consume_turns(reply_index: int | None) -> None:
+def test_replies_do_not_consume_turns_even_with_a_fixed_path(reply_index: int | None) -> None:
     env = simpy.Environment()
     graph = rail.build(4, 2, 2, 2)
     net = Network(env, graph, rate=8e9)
@@ -128,21 +129,25 @@ def test_replies_keep_one_spine_and_do_not_consume_turns(reply_index: int | None
 
     # An ECN echo can acknowledge byte zero. A CNP has no ACK number at all.
     for kind in ("tcp_ack", "roce_ack", "roce_nack", "dcqcn_cnp"):
-        src.tx.put(Packet(env.now, 100, 0, flow_id="data"))
+        trigger = Packet(env.now, 100, 0, flow_id="data")
+        src.tx.put(trigger)
+        env.run()
         packet = Packet(env.now, 64, 0, flow_id="data")
         packet.kind = kind
+        packet.spray_index = trigger.spray_index
         if kind != "dcqcn_cnp":
             packet.ack = 0
             packet.ece = True
         dst.tx.put(packet)
         env.run()
-        assert packet.spray_index is None
+        assert packet.spray_index == trigger.spray_index
 
-    # Two rounds put two data packets on each spine. All four replies use one.
+    # Two rounds put two data packets on each spine. Only an explicit
+    # reply_path sends all four replies through one spine.
     assert data.bytes_received == {"data": 400}
     assert replies.bytes_received == {"data": 256}
     for i, path in enumerate(paths):
-        expected = 6 if i == (reply_index or 0) else 2
+        expected = 4 if reply_index is None else (6 if i == reply_index else 2)
         assert net.switches[path[2]].demux.packets_received == expected
 
 

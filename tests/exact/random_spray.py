@@ -40,7 +40,7 @@ from tests.exact.random_rail import (
     run_days,
     tcp_pair,
 )
-from tests.topos.test_days_network import observe_path, observe_spray
+from tests.topos.test_days_network import observe_spray
 
 MODES = ("random", "permute", "ecmp", "feedback")
 
@@ -156,7 +156,7 @@ def attach(
     fid: int,
     key: FlowKey,
     data: Tap,
-    reply: list[int],
+    reply: Tap,
     counts: Counter[str],
 ) -> None:
     """Connect one sender and receiver through the host's shared card."""
@@ -192,7 +192,7 @@ def attach(
             cc=key.dcqcn.cc if key.dcqcn else None,
         )
         sender.on_frame = data.put
-        receiver.out = rec.source(dst.tx, route=reply)
+        receiver.out = reply
         return
 
     if key.dcqcn:
@@ -207,7 +207,7 @@ def attach(
             pacing_interval=seconds(key.interval_ns),
         )
         paced.out = data
-        sink.out = rec.source(dst.tx, route=reply)
+        sink.out = reply
         return
 
     # A retransmission keeps its byte offset but takes another turn.
@@ -221,7 +221,7 @@ def attach(
     tcp, ack = tcp_pair(stream, src, dst, key)
     dst.receivers[fid] = ack
     tcp.out = Tap(send)
-    ack.out = rec.source(dst.tx, route=reply, kind="tcp_ack")
+    ack.out = reply
 
 
 def count_echoes(receive: Callable[[Packet], None], counts: Counter[str]) -> Tap:
@@ -266,8 +266,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
             saturated_pct=policy.get("saturated_pct"),
         )
 
-        # Observe the real switch outputs. Replies always take path zero
-        # from receiver to sender, even after a retransmission.
+        # Observe every candidate link in both directions.
         tcp = stream.transport in (Transport.RENO, Transport.CUBIC, Transport.DCTCP)
         data = observe_spray(
             net,
@@ -281,8 +280,9 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
             kind="tcp_data" if tcp else None,
             card=stream.roce is not None,
         )
-        reply = routing.all_shortest_paths(net.graph, dst, src)[0]
-        reverse = observe_path(net, rec, fid, reply, feedback=True)
+        reverse = observe_spray(
+            net, rec, fid, paths, key, mode, seed, kind="tcp_ack" if tcp else None, reply=True
+        )
         attach(net, rec, fid, stream._replace(source=src, target=dst), data, reverse, counts)
         senders = net.hosts[src].senders
         if mode == "feedback" and fid in senders:

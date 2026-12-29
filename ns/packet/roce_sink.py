@@ -171,6 +171,7 @@ class RoCESink(PacketSink):
         # sender's congestion control reads.
         reply.ack = self.bytes_delivered
         reply.sent_time = packet.sent_time
+        reply.echo_spray(packet)
         self._inform(reply, packet, kind)
         self.out.put(reply)
         return self._accepted
@@ -506,7 +507,7 @@ class SelectiveRoCESink(PacketSink):
             nack.reason = packet.trimmed
             nack.ece = packet.ce
             nack.retransmission = packet.retransmission
-            nack.spray_value = packet.spray_value
+            nack.echo_spray(packet)
             nack.sent_time = packet.sent_time
             self.out.put(nack)
             return self._accepted
@@ -532,7 +533,7 @@ class SelectiveRoCESink(PacketSink):
         )
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
-        reply.spray_value = packet.spray_value
+        reply.echo_spray(packet)
         reply.received_units = received_units(self.bytes_accepted)
         reply.retransmission = packet.retransmission
 

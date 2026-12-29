@@ -52,10 +52,10 @@ class Packet:
     # keep the default. RoCE data, replies and CNPs set their own.
     kind: str = "data"
 
-    # A sprayed packet carries its path number to every switch on the way.
+    # A sprayed packet and its reply carry the same path number to every switch.
     spray_index: int | None = None
 
-    # With feedback, replies echo the data packet's entropy value. Several
+    # With ecmp or feedback, replies echo the data packet's entropy value. Several
     # values can choose the same path, so the index alone cannot identify it.
     spray_value: int | None = None
 
@@ -165,6 +165,14 @@ class Packet:
         self.current_time: float = 0
 
         self.perhop_time = {}  # per-port arrival times in simulation seconds
+
+    def echo_spray(self, packet: Packet) -> None:
+        """Take the path and entropy value of the attempt that caused this reply."""
+        # Leave the class defaults in place for ordinary traffic.
+        if packet.spray_index is not None:
+            self.spray_index = packet.spray_index
+        if packet.spray_value is not None:
+            self.spray_value = packet.spray_value
 
     def __repr__(self) -> str:
         return f"id: {self.packet_id}, src: {self.src}, time: {self.time}, size: {self.size}"

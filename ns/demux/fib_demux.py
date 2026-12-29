@@ -12,7 +12,7 @@ in its `demux` attribute, whose outputs are the switch's output buffers, and
 Picking an output takes no simulated time.
 """
 
-from collections.abc import Hashable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -29,11 +29,18 @@ class SprayPorts:
     # Only the first switch has a sequence of choices. Later switches read
     # the choice from the packet, even where several paths meet and split again.
     choices: Iterator[int] | None = None
+    # In ecmp mode the sequence gives entropy values. Keep both the value
+    # and the path it chose, even when several values take the same path.
+    path_of: Callable[[int], int] | None = None
 
     def for_packet(self, packet: Packet) -> int:
         """Choose before admission, so even a dropped packet uses its turn."""
         if self.choices is not None:
-            packet.spray_index = next(self.choices)
+            choice = next(self.choices)
+            if self.path_of is not None:
+                packet.spray_value = choice
+                choice = self.path_of(choice)
+            packet.spray_index = choice
 
         # A missing path goes to the default output like any invalid port.
         if packet.spray_index is None:
