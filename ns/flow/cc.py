@@ -20,8 +20,10 @@ controllers choose the window response to each feedback event.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from enum import Enum, auto
-from typing import Final
+from fractions import Fraction
+from typing import Any, Final, Literal
 
 
 class LossEvent(Enum):
@@ -45,7 +47,8 @@ class CongestionControl:
     * `partial_ack_received`, when an ACK in fast recovery acknowledges some new data, but not all
       that was in flight when recovery began.
     * `dupack_over`, when an ACK covers all of it: leave fast recovery.
-    * `timer_expired`, when the retransmission timer fires.
+    * `timer_expired`, when the retransmission timer fires. If the segment that it is for belongs to an
+      earlier loss that is still being repaired, `retransmission_lost` comes just before.
 
     `DCTCP` is the exception: the sender hands it each ACK and timeout through methods of its own.
 
@@ -99,6 +102,13 @@ class CongestionControl:
         """Actions to be taken when a timer expired."""
         raise NotImplementedError("timer_expired must be implemented by subclasses.")
 
+    def retransmission_lost(self, in_fast_recovery: bool) -> None:
+        """Optional hook just before `timer_expired`: an earlier loss is not yet repaired.
+
+        Either a fast recovery goes on, or the oldest missing byte was sent before an earlier timeout.
+        """
+        _ = in_fast_recovery
+
     def dupack_over(self) -> None:
         """Actions to be taken when a new ack is received after previous dupacks."""
         raise NotImplementedError("dupack_over must be implemented by subclasses.")
@@ -133,6 +143,40 @@ class CongestionControl:
         _ = (acknowledged_bytes, current_time)
 
 
+# What a timeout interrupts: a fast recovery, or the repair after an earlier timeout.
+type Repair = Literal["fast_recovery", "timeout"]
+
+
+def windows_after_timeout[W: (int, float)](
+    repair: Repair | None,
+    flight: float | Fraction,
+    cwnd: W,
+    ssthresh: W,
+    one: W,
+    prior: W,
+    to_bytes: Callable[[W], float],
+    cut: Callable[[Any], W],
+) -> tuple[W, W]:
+    """The new threshold at a timeout, and the window that CUBIC remembers from before it.
+
+    A segment that is sent again can be lost too (RFC 5681 §4.3). The sender then waits at this
+    segment while duplicate ACKs let new data go out, so the bytes in flight only seem to grow. What is
+    in the network is at most a window, without what duplicate ACKs have added to it. The threshold is
+    cut again from that, and it never rises.
+
+    Windows can have any unit: `one` is a segment, `to_bytes` converts to bytes, and `cut` gives the
+    threshold for a number of bytes in flight. `prior` is the window that CUBIC remembers now.
+    """
+    if repair is None:
+        return cut(flight), cwnd
+    if repair == "timeout" and cwnd == one:
+        # No ACK has let the window grow since the last timeout, so it is the same segment again.
+        # RFC 5681 §3.1 holds the threshold then.
+        return ssthresh, prior
+    window = ssthresh if repair == "fast_recovery" else cwnd
+    return min(ssthresh, cut(min(flight, to_bytes(window)))), window
+
+
 class LossBasedCongestionControl(CongestionControl):
     """Shared bookkeeping for Reno-like algorithms that respond to loss.
 
@@ -163,6 +207,9 @@ class LossBasedCongestionControl(CongestionControl):
         self.flight_size: float | None = None
         self.current_time: float = 0
 
+        # Set by `retransmission_lost` until the timeout that follows.
+        self._repair: Repair | None = None
+
         # Acknowledged bytes not yet spent on a window increase in congestion avoidance.
         self.ca_credit: float = 0
 
@@ -170,6 +217,10 @@ class LossBasedCongestionControl(CongestionControl):
         """Record time in seconds and outstanding bytes before applying feedback."""
         self.current_time = current_time
         self.flight_size = packet_in_flight
+
+    def retransmission_lost(self, in_fast_recovery: bool) -> None:
+        """Remember what the timeout interrupts."""
+        self._repair = "fast_recovery" if in_fast_recovery else "timeout"
 
     def ack_received_bytes(
         self, acknowledged_bytes: int, rtt: float | None, current_time: float
@@ -202,8 +253,17 @@ class LossBasedCongestionControl(CongestionControl):
         # stands in for it.
         prev_cwnd = self.cwnd
         flight = prev_cwnd if self.flight_size is None else self.flight_size
-        self.flight_size = None
-        self.ssthresh = self._ssthresh_after_loss(flight, LossEvent.TIMEOUT)
+        self.ssthresh, _ = windows_after_timeout(
+            self._repair,
+            flight,
+            prev_cwnd,
+            self.ssthresh,
+            self.mss,
+            0,
+            to_bytes=lambda window: window,
+            cut=lambda size: self._ssthresh_after_loss(size, LossEvent.TIMEOUT),
+        )
+        self.flight_size = self._repair = None
 
         # Reset to one MSS per RFC 5681 §3.1, so slow start follows.
         self.cwnd = self.mss

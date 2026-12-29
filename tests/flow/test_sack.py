@@ -369,6 +369,16 @@ def test_a_retransmission_is_lost_after_a_timeout():
     assert s.control.cc.ssthresh == 2000
 
 
+def test_cubic_remembers_the_window_of_the_last_cut():
+    """If the threshold is held, so is the window from before it (RFC 9438 section 4.1.2)."""
+    cubic = TCPCubic(mss=1000, cwnd=20_000)
+    control = SackControl(cubic)
+    control.timeout(20_000, 20_000, SECOND, may_rise=True, hold=False)
+    assert (cubic.ssthresh, cubic.W_last_max) == (14_000, 20)
+    control.timeout(1_000, 20_000, 3 * SECOND, may_rise=False, hold=True)
+    assert (cubic.ssthresh, cubic.W_last_max) == (14_000, 20)
+
+
 def test_the_threshold_does_not_rise_after_a_timeout():
     s = flow(0, 20000, reno(8000, ssthresh=3000))
     s.control.recovery_point = 20000

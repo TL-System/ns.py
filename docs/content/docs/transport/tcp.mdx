@@ -101,6 +101,7 @@ Subclass `CongestionControl` from [`ns/flow/cc.py`](../../../../ns/flow/cc.py). 
 | `dupack_over()` | Fast recovery ends. |
 | `timer_expired()` | A retransmission timeout. |
 | `set_before_control(now, bytes_in_flight)` | Optional: just before feedback. |
+| `retransmission_lost(in_fast_recovery)` | Optional: just before `timer_expired()`, if an earlier loss is still being repaired. |
 | `partial_ack_received(bytes, now)` | Optional: an ACK in fast recovery that acknowledges only part of what was in flight. |
 
 If you override `ack_received_bytes(bytes, rtt, now)`, the sender's byte count reaches you too, and `rtt` is `None` when the ACK gives no sample. The base class passes it on to `ack_received`, with 0 for no sample. This controller never changes its window:

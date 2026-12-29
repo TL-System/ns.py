@@ -1,7 +1,7 @@
 # Scenarios for a later comparison with Days
 
-Each `<name>.toml` is a small Days scenario for a protocol that ns.py has and Days does not have yet,
-or not in the revision of [`../days`](../days). The folder `<name>/` holds the packet records of
+Each `<name>.toml` is a small Days scenario for a protocol or a rule that ns.py has and Days does not
+have yet, or not in the revision of [`../days`](../days). The folder `<name>/` holds the packet records of
 **ns.py**: `departures.csv`, `arrivals.csv` and `packets.csv`, in the format of the references of
 Days. No record here comes from Days, so they say nothing yet about equal results. They keep ns.py
 from changing unnoticed, and they are ready to be compared.
@@ -48,6 +48,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `sack_incast` | `sack = true` in `[flow.traffic.tcp]` | Reno, CUBIC and DCTCP lose bursts of packets at one link. ACKs carry up to three blocks, and two timers expire. |
 | `sack_marks` | the same | Three DCTCP flows: marks and losses, once in the same window of data, and timeouts in and outside a recovery. |
 | `sack_timeouts` | the same | A queue of two packets loses a segment that was sent again, so its timer expires in the recovery. |
+| `tcp_lost_again` | none | Six plain TCP flows at a queue of four. Segments that were sent again are lost: in a fast recovery, below the recovery point of an earlier timeout, and twice in a row. |
 | `bbr_states` | `cc_algorithm = "BBR"` with `sack = true` | One flow over a slow path goes through every state. ProbeRTT comes after 10 s. |
 | `bbr_shared` | the same, two flows with `initial_rtt` (seconds) | Four flows lose packets at one link. Loss ends their start, and some wait for a timeout. |
 | `bbr_cubic` | the same | BBR beside CUBIC with SACK at one link. |

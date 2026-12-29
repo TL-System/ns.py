@@ -303,8 +303,11 @@ class SackControl:
 
         # CUBIC counts in its own units.
         if cubic is not None:
-            present = cubic.ssthresh_scaled
+            present, prior = cubic.ssthresh_scaled, cubic.w_last_max_scaled
             cubic.timer_expired()
+            if hold:
+                # The threshold is not set again, so the window from before it is still that one.
+                cubic.w_last_max_scaled = prior
             if hold or (not may_rise and present < cubic.ssthresh_scaled):
                 cubic.ssthresh_scaled = present
         else:
