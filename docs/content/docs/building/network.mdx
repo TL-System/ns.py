@@ -76,7 +76,9 @@ A flow is a stream of packets with the same `flow_id`.
 3. Set `net.hosts[dst].receivers[flow_id]` to the sink.
 4. Give TCP and RoCE endpoints `host=net.hosts[node]`.
 
-A packet without a route raises an error. [Spraying](../routing/spraying.mdx) spreads one flow over several paths. By default a reply retraces the packet it answers. [Rail ECMP](../routing/rail-ecmp.mdx) gives data and replies paths of their own.
+A packet without a route raises an error. [Spraying](../routing/spraying.mdx) spreads one flow over several paths. By default a reply retraces the packet it answers. With [adaptive routing](../routing/adaptive.mdx), each switch chooses a short queue for data and replies alike. [Rail ECMP](../routing/rail-ecmp.mdx) gives data and replies paths of their own.
+
+**Not yet compared with Days** for adaptive routing and the return paths of sprayed packets.
 
 ## What is in a network
 

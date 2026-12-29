@@ -13,7 +13,13 @@ For one scenario, **exact** means that all bytes of these three CSV files match 
 | `arrivals.csv` | When it arrived, and whether it was admitted, dropped or delivered. |
 | `packets.csv` | Its flow, size, route and congestion mark. |
 
-This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. It holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and its congestion controls, routing and spraying, and the collectives. The [protocols](../protocols.mdx) page lists what both have.
+This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. See [what the tests cover](coverage.mdx) and [which protocols the simulators share](../protocols.mdx).
+
+**Not yet compared with Days**
+
+- [Replies to sprayed packets](../routing/spraying.mdx#the-way-back)
+- [Repeated timeouts and NACKs in selective recovery](../transport/selective-recovery.mdx#timeouts)
+- [Adaptive routing](../routing/adaptive.mdx)
 
 ## Run the check
 
@@ -40,7 +46,7 @@ The [checker](../../../../scripts/compare_days.py) builds hosts, switch ports an
 
 ## Run Days yourself
 
-With a Days binary ([how to build it](../../../../tests/reference/days/README.md#regeneration)), compare a new TOML scenario, or run 200 random incasts (many senders into one port) for one queue discipline:
+With a Days binary ([how to build it](../../../../tests/reference/days/README.md#regeneration)), compare a new TOML scenario or run 200 random incasts (many senders into one port) for one queue discipline. For the `selective` cases below, use a build that doubles the timeout and counts only expiries toward the retry limit. Revision `6e1be6e69` still uses the earlier rules.
 
 ```sh
 DAYS=/path/to/days

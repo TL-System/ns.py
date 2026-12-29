@@ -18,7 +18,7 @@ Output:
         CUBIC   97.4 Mbit/s   16.4 ms     1
         BBR     98.5 Mbit/s    5.1 ms     0
     1% lost on the wire
-        CUBIC   13.4 Mbit/s    5.1 ms     0
+        CUBIC   13.3 Mbit/s    5.1 ms     0
         BBR     81.1 Mbit/s    5.1 ms     0
 
     uv run python examples/bbr.py
