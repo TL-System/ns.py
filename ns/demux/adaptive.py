@@ -1,12 +1,12 @@
-"""Adaptive routing: a switch sends each data packet to a lightly loaded one of its equal links.
+"""Adaptive routing: a switch sends each packet to a lightly loaded one of its equal links.
 
 This is DRILL (Ghorbani et al., "DRILL: Micro Load Balancing for Low-latency Data Center Networks",
 SIGCOMM 2017). For each packet the switch draws two of its outputs at random, and takes the one with
 the fewest bytes among these two and the output that it chose last (section 3.2.2, with d = 2 samples
 and m = 1 remembered output, as in the evaluation of the paper). It uses nothing but its own queues.
 
-`Network.route_adaptive` installs the tables. Each switch has one `Drill` for all its flows, and one
-`AdaptivePorts` for each flow.
+`Network.route_adaptive` installs one `AdaptivePorts` for each direction of a flow at a switch.
+All flows, including their replies, share the switch's `Drill`.
 
 The paper leaves some points open. As in Days, a load is in bytes, with the whole packet in service
 until its last bit has left. In a tie the first sample wins, then the second.

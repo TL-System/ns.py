@@ -663,12 +663,13 @@ class Network:
     def route_adaptive(
         self, flow_id: Hashable, paths: Sequence[Sequence[Hashable]], *, seed: int = 0
     ) -> None:
-        """Let every switch send each data packet to a lightly loaded one of its equal links.
+        """Let every switch send each packet to a lightly loaded one of its equal links.
 
         This is DRILL (see `ns.demux.adaptive`). Give all shortest paths between two hosts of a fat
         tree (`ns.topos.fattree`) or a rail fabric (`ns.topos.rail`), in the order of
         `ns.topos.routing.all_shortest_paths`. Links between the same two layers of switches need the
-        same rate. Replies retrace the first path.
+        same rate. ACKs, NACKs and CNPs choose just as data do. They share each switch's
+        sequence of samples and its last choice with data going the same way.
 
         Packets can overtake each other, which a Go-back-N sender takes for loss. So
         `RoCEPacketGenerator` and `SwiftRoCE` refuse such a flow if it has more than one path. Use
@@ -684,34 +685,33 @@ class Network:
 
         # Check everything first, so that a bad call leaves every switch untouched.
         numbers = {switch: i for i, switch in enumerate(self.switches)}
+        host = self.hosts[paths[0][0]]
         drills: dict[Hashable, Drill] = {}
-        outputs = self._outputs(paths)
-        for u, ports in outputs.items():
+
+        def ports_for(u: Hashable, ports: list[int]) -> AdaptivePorts:
+            # With one way out, draw nothing even if other traffic has a choice here.
             if len(ports) == 1:
-                continue
-            drill = self.drills.get(u)
+                return AdaptivePorts(outputs=ports)
+            drill = drills.get(u) or self.drills.get(u)
             if drill is None:
                 buffers = self.switches[u].egress_ports
-                env = self.hosts[paths[0][0]].env
-                drill = Drill(env, seed, numbers[u], buffers, ports)
+                drill = Drill(host.env, seed, numbers[u], buffers, ports)
             if drill.seed != seed:
                 raise ValueError("Use the same seed for all flows with adaptive routing.")
             if drill.outputs != ports:
                 raise ValueError(f"Switch {u!r} has other outputs too. Give all shortest paths.")
             drills[u] = drill
+            return AdaptivePorts(outputs=ports, drill=drill)
 
-        host = self.hosts[paths[0][0]]
+        data = {u: ports_for(u, ports) for u, ports in self._outputs(paths).items()}
+        reverse = self._outputs([path[::-1] for path in paths])
+        replies = {u: ports_for(u, ports) for u, ports in reverse.items()}
         if drills:
             sender = host.senders.get(flow_id)
             if sender is not None and not getattr(sender, "accepts_reordering", True):
                 raise ValueError("Go-back-N and BBR take reordered packets for lost.")
 
-        self._install(
-            flow_id,
-            {u: AdaptivePorts(outputs=ports, drill=drills.get(u)) for u, ports in outputs.items()},
-            paths[0],
-            self._reply_ports(paths[0], None),
-        )
+        self._install(flow_id, data, paths[0], replies)
         self.drills.update(drills)
         if drills:
             host.reordered_flows.add(flow_id)

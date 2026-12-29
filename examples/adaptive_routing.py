@@ -10,10 +10,11 @@ are joined by four spines, and all links run at 100 Gbit/s, so there is just eno
 
 With ECMP a hash gives each flow one path, and flows that share a path get a part of its rate. Here
 two flows share one. With another seed each can get its own (try seed 2).
-Spraying ("random") draws a path for every packet without looking at the queues. Adaptive routing
-(DRILL) draws two outputs, and takes the one with the fewest bytes among them and the output that it
-used last. Packets of one flow then overtake each other, so the flows use RoCE with selective
-recovery, which keeps what arrives early.
+Spraying ("random") draws a path for every data packet. Its ACK follows that path back. With
+adaptive routing (DRILL) each switch draws two outputs for each packet, including ACKs. It takes
+the one with the fewest bytes among them and the output that it used last. Packets of one flow
+can overtake each other, so the flows use RoCE with selective recovery, which keeps what arrives
+early.
 
 "Last flow" is when the slowest flow has all its acknowledgments. "Longest queue" is the most that
 waited or was being sent at one output toward the spines, at the arrival of a packet.
@@ -22,7 +23,7 @@ Output:
 
                 Last flow   Longest queue
     ECMP         164.3 us         75.0 kB
-    random        90.4 us         27.0 kB
+    random        90.2 us         26.0 kB
     adaptive      84.5 us          4.0 kB
 
     uv run python examples/adaptive_routing.py

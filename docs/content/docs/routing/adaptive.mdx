@@ -3,7 +3,9 @@ title: Adaptive routing
 description: Let every switch send each packet to a short queue among its equal links (DRILL).
 ---
 
-With [spraying](spraying.mdx), the path of a packet does not depend on the queues, except that `feedback` avoids paths with recent marks. With adaptive routing each switch looks at its own queues and sends the packet to a short one. [`net.route_adaptive`](../../../../ns/topos/network.py) follows [DRILL](https://conferences.sigcomm.org/sigcomm/2017/files/program/ts-6-1-drill.pdf) (Ghorbani et al., SIGCOMM 2017) with two samples and one remembered output, the setting that the paper evaluates.
+With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output. This works in both directions, for data and for replies.
+
+**Not yet compared with Days.**
 
 The program sends ten packets from host 0 to host 1 of a rail fabric with two spines, while another flow occupies the first spine:
 
@@ -45,7 +47,7 @@ adaptive [21, 9]
 
 ## The rule
 
-For each data packet, a switch with more than one shortest path to the destination
+For each packet, a switch with several outputs on shortest paths to the destination
 
 1. draws two different outputs at random,
 2. compares them with the output that it chose for the packet before, of any flow,
@@ -55,7 +57,18 @@ The load of an output is what waits there in all scheduling classes, and the who
 
 The switch chooses before the queue admits the packet. If the chosen queue is full, the packet is dropped, even if another output has room.
 
-`net.drills[switch]` is the state of a switch that has a choice: `memory`, the port number of its last choice, and `decisions`, their number.
+`net.drills[switch].memory` holds the port number of the last choice. `net.drills[switch].decisions` counts the choices.
+
+## Replies
+
+ACKs, NACKs and congestion notifications (CNPs) choose at each switch just as data do. They share the same queues, draws and remembered output. With [spraying](spraying.mdx) a reply follows the data packet's path back.
+
+In [this fat tree](../../../../tests/demux/test_adaptive.py) two 64-byte ACKs arrive together at switch 6, bound for a host at switch 0. Switch 6 can send them to 14 or 15. The first finds both queues empty and picks 15. The second sees 64 bytes at the output to 15 and picks 14. The next switches also choose.
+
+| ACK | Switches on its way back |
+| --- | --- |
+| 1 | 6 → 15 → 18 → 9 → 0 |
+| 2 | 6 → 14 → 17 → 8 → 0 |
 
 ## Arguments
 
@@ -66,12 +79,6 @@ Other flows can keep a fixed route or spray in the same network. Their packets c
 ## Reordering
 
 Packets of one flow can overtake each other. A Go-back-N sender takes that for a loss, so `RoCEPacketGenerator` (also with HPCC) and `SwiftRoCE` refuse a flow with more than one such path. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx), which can repeat segments that were only late, or a source that resends nothing.
-
-ACKs and other replies always retrace the first path.
-
-## Where the paper leaves a choice
-
-The paper does not name a unit for the length of a queue, and does not say who wins a tie, or whether the packet in transmission counts. The rule above is that of Days, a simulator written in Rust. Each switch has one forwarding engine, as in the evaluation of the paper. The paper also describes weights for networks with failed links and an optional buffer at the receiver that restores the order. ns.py has neither.
 
 ## More
 

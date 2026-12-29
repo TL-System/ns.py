@@ -31,7 +31,7 @@ from ns.utils.recorder import Tap
 from ns.utils.schedule import ARRIVAL, SERVICE, call_at, seconds
 from ns.utils.splitmix import mix
 
-RAIL = rail.build(4, 2, 2, 4)
+RAIL = rail.build(10, 2, 5, 4)
 TREE = fattree.build(4)
 
 
@@ -165,7 +165,9 @@ class Leaf:
     """Leaf 0 alone. Packets go straight into the switch, and links of 1 byte per ns follow it."""
 
     def __init__(self, **options) -> None:
-        self.net = routed(RAIL, 0, 1, **options)
+        self.net = Network(simpy.Environment(), RAIL, 8e9, **options)
+        self.net.route_adaptive(0, all_shortest_paths(RAIL, 0, 9), seed=7)
+        self.net.route_adaptive(1, all_shortest_paths(RAIL, 9, 0), seed=7)
         self.env = next(iter(self.net.hosts.values())).env
         self.name = next(iter(self.net.switches))
         self.switch = self.net.switches[self.name]
@@ -188,10 +190,9 @@ class Leaf:
 
         return put
 
-    def data(self, size: int, *, ack: int | None = None):
+    def data(self, size: int):
         self.count += 1
         packet = Packet(0, size, self.count, flow_id=0)
-        packet.ack = ack
         return self.switch.put(packet)
 
     def bytes(self) -> list[float]:
@@ -307,49 +308,75 @@ def test_the_memory_wins() -> None:
     assert (leaf.memory(), leaf.drill.decisions) == (4, 6)
 
 
-# 13 and 14. Packets that do not choose
+# 13 and 14. Data and replies choose wherever there are two or more next hops.
 
 
 def test_one_candidate_draws_nothing() -> None:
-    """13. Spine 3 to leaf 1, and leaf 1 to its host."""
-    net = routed(RAIL, 0, 1)
+    """13. Spine 3 to leaf 1, and leaf 1 to host 9."""
+    net = Leaf().net
     names = list(net.switches)
     for number in (3, 1):
-        assert net.switches[names[number]].put(Packet(0, 1000, 0, flow_id=0)) is not None
-        assert names[number] not in net.drills
+        assert net.switches[names[number]].put(Packet(0, 1000, 1, flow_id=0)) is not None
+    assert names[3] not in net.drills
+    # Leaf 1 has a choice for the other direction only.
+    drill = net.drills[names[1]]
+    assert (drill.memory, drill.decisions) == (None, 0)
 
 
-def test_a_reply_takes_the_fixed_path() -> None:
-    """14. A reply to a host at leaf 1 takes port 2, although it has the most bytes."""
+@pytest.mark.parametrize(
+    "kind", ["tcp_ack", "roce_selective_ack", "roce_selective_nack", "dcqcn_cnp"]
+)
+def test_a_reply_can_take_the_remembered_port(kind: str) -> None:
+    """14. Decision 5 samples 2 and 3. The remembered port 4 has fewer bytes."""
     leaf = Leaf()
-    names = list(leaf.net.switches)
-    # A second flow comes from leaf 1, so its replies leave leaf 0.
-    paths = all_shortest_paths(RAIL, host_at(leaf.net, 1), host_at(leaf.net, 0))
-    leaf.net.route_adaptive(1, paths, seed=7)
     leaf.preload(300, 300, 100, 0)
     leaf.drill.memory, leaf.drill.decisions = leaf.ports[2], 5
-
-    reply = Packet(0, 64, 0, flow_id=1)
-    reply.ack = 0
+    reply = Packet(0, 64, 9, flow_id=1)
+    reply.kind = kind
+    if kind == "tcp_ack":
+        reply.ack = 0
     leaf.switch.put(reply)
-    assert leaf.bytes() == [364, 300, 100, 0]
-    assert (leaf.memory(), leaf.drill.decisions) == (4, 5)
-    # At leaf 1 it goes to its host.
-    host = leaf.net.port_numbers[names[1], host_at(leaf.net, 1)]
-    assert leaf.net.switches[names[1]].demux.feedback[1] == host
+    assert leaf.sent == [(9, 4)]
+    assert leaf.bytes() == [300, 300, 164, 0]
+    assert (leaf.memory(), leaf.drill.decisions) == (4, 6)
 
 
-def test_the_reply_path_of_a_fat_tree() -> None:
+def test_data_and_replies_share_the_draws_queues_and_memory() -> None:
+    """14b. Two ACKs to host 9 arrive between three data packets."""
+    leaf = Leaf()
+    for number in range(1, 6):
+        if number % 2:
+            packet = Packet(0, 1000, number, flow_id=0)
+        else:
+            packet = Packet(0, 64, number, flow_id=1)
+            packet.ack = 0
+        leaf.switch.put(packet)
+    assert leaf.sent == [(1, 4), (2, 2), (3, 5), (4, 5), (5, 3)]
+    assert leaf.bytes() == [64, 1000, 1000, 1064]
+    assert (leaf.memory(), leaf.drill.decisions) == (3, 5)
+
+
+def test_two_acks_choose_at_both_levels_of_a_fat_tree() -> None:
+    """14c. The second ACK sees the first one's 64 bytes on the way to switch 15."""
     net = routed(TREE, 0, 6)
     names = list(net.switches)
-    route = [6]
-    for _ in range(4):
-        u = names[route[-1]]
-        port = net.switches[u].demux.feedback[0]
-        assert isinstance(port, int)
-        behind = {i: v for (a, v), i in net.port_numbers.items() if a == u}
-        route.append(names.index(behind[port]))
-    assert route == [6, 14, 16, 8, 0]
+    source = net.hosts[host_at(net, 0)]
+    replies: list[Packet] = []
+    source.senders[0] = Tap(replies.append)
+    for i in (1, 2):
+        reply = Packet(0, 64, i, flow_id=0)
+        reply.ack = 0
+        net.switches[names[6]].put(reply)
+    source.env.run()
+    # Both paths have the same delay. The ACKs can reach the last switch in either order.
+    assert sorted(p.packet_id for p in replies) == [1, 2]
+    routes = {1: [6, 15, 18, 9, 0], 2: [6, 14, 17, 8, 0]}
+    for reply in replies:
+        route = routes[reply.packet_id]
+        path = [names[s] for s in route] + [host_at(net, 0)]
+        assert list(reply.perhop_time) == [
+            f"{u}_{net.port_numbers[u, v]}" for u, v in pairwise(path)
+        ]
 
 
 # 15. What is refused
@@ -437,7 +464,8 @@ def test_go_back_n_is_allowed_where_there_is_only_one_path() -> None:
 # Whole runs
 
 
-def test_a_flow_with_selective_recovery_repairs_its_losses() -> None:
+@pytest.mark.parametrize("per_receiver", [1, 2])
+def test_a_flow_with_selective_recovery_repairs_its_losses(per_receiver: int) -> None:
     """Every packet goes to the least loaded of two samples and the memory, on every switch."""
     graph = fattree.build(4)
     env = simpy.Environment()
@@ -460,19 +488,32 @@ def test_a_flow_with_selective_recovery_repairs_its_losses() -> None:
         return out
 
     sinks = []
+    senders = []
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(Drill, "select", select)
         for fid in range(8):
-            src, dst = hosts[fid], hosts[15 - fid]
+            # Two flows per receiver fill its last link even when the uplinks balance perfectly.
+            src, dst = hosts[fid], hosts[15 - fid // per_receiver]
             net.route_adaptive(fid, all_shortest_paths(graph, src, dst), seed=3)
             sink = SelectiveRoCESink(env, host=net.hosts[dst], size=100_000, mtu=1000)
             flow = Flow(fid, src, dst, size=100_000)
-            SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-4, retry_limit=50)
+            sender = SelectiveRoCE(
+                env, flow, host=net.hosts[src], sink=sink, rto=1e-4, retry_limit=50
+            )
+            senders.append(sender)
             sinks.append(sink)
         env.run()
 
     assert all(sum(sink.bytes_received.values()) >= 100_000 for sink in sinks)
-    assert sum(p.packets_dropped for s in net.switches.values() for p in s.egress_ports) > 0
+    assert all(sender.action.value for sender in senders)
+    drops = sum(p.packets_dropped for s in net.switches.values() for p in s.egress_ports)
+    repeats = sum(sender.retransmissions for sender in senders)
+    if per_receiver == 1:
+        assert drops == repeats == 0
+        # Each of 800 data packets and its ACK chooses at two switches.
+        assert len(checked) == 800 * 2 * 2
+    else:
+        assert drops > 0 and repeats > 0
     assert len(checked) == sum(drill.decisions for drill in net.drills.values())
     # Leaves and aggregation switches decide, and use both of their uplinks. Cores do not.
     assert {switch for switch, _ in checked} <= set(range(16))

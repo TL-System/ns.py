@@ -33,8 +33,8 @@ uv run --locked python -m tests.reference.scenarios.replay
   and a timer of the receiver when it starts, and neither if it would end after the run. In the ECMP
   hash these three count as phases 6, 7 and 8 of the collective, with channel 0, the connection as the
   rank and the chunk as the step.
-- With `policy = "Adaptive"`, the route of a data packet is written link by link. A dropped packet has
-  the links up to the output that dropped it.
+- With `policy = "Adaptive"`, switches choose the route of each packet link by link, including
+  ACKs, NACKs and CNPs. A dropped packet has the links up to the output that dropped it.
 - With `[switch.trim]`, the row of `arrivals.csv` says `trimmed` where a switch trims a packet and keeps
   it, and where a trimmed packet reaches its receiver. A trimmed packet at a later switch is
   `admitted`. `packets.csv` has the size before trimming. The NACK has the kind `roce_selective_nack`.
