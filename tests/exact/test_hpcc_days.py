@@ -23,7 +23,8 @@ base_rtt_ns = 5000
 def test_omitted_increase_sorts_like_an_explicit_80_bytes() -> None:
     flows = tomllib.loads(hpcc() + hpcc("ai_bytes = 80") + hpcc("ai_bytes = 81"))["flow"]
     default, same, larger = map(flow_key, flows)
-    assert default == same < larger
+    assert default == same != larger
+    assert sorted([larger, default]) == [default, larger]
 
 
 def test_fixed_rate_precedes_hpcc_then_controller_options_break_ties(
