@@ -379,7 +379,8 @@ class SwiftSink(RoCESink):
         reply.rx_level = self.rx_level
 
         # The reply takes the label too, so it follows a flow that PLB has moved.
-        reply.flow_label = packet.flow_label
+        if packet.flow_label is not None:
+            reply.flow_label = packet.flow_label
 
 
 class SelectiveAck(Packet):

@@ -150,14 +150,16 @@ class RoCEPacketGenerator:
     # The kind of the data frames. SwiftRoCE replaces it. HPCC names its own.
     _data_kind = "roce_data"
 
-    # The label of the frames from now on. SwiftRoCE sets it for a flow routed by label.
+    # Keep unused controllers out of each sender's attribute dictionary.
+    # A larger dictionary slows down plain Swift on every frame.
+    _hpcc: HPCC | None = None
+    _dcqcn: DCQCN | None = None
+
+    # SwiftRoCE and FalconRoCE set the label for flows routed by label.
     flow_label: int | None = None
 
     # Whether packets may overtake each other without being taken for lost.
     accepts_reordering = False
-
-    # Whether a switch may trim a frame that finds no room (`ns.scheduler.trim`).
-    _trimmable = False
 
     def __init__(
         self,
@@ -184,10 +186,7 @@ class RoCEPacketGenerator:
         if type(mtu) is not int or mtu <= 0:
             raise ValueError("mtu must be a positive integer byte count.")
 
-        # The controller, also under the name of its kind, and the bytes that
-        # HPCC's stamps add to each frame.
-        self._hpcc = None
-        self._dcqcn = None
+        # The bytes that HPCC's stamps add to each frame.
         self._int_bytes = 0
 
         # The controller decides where the initial rate and window come from.
@@ -473,11 +472,9 @@ class RoCEPacketGenerator:
         packet.sent_time = self.env.now
         packet.ect = True
 
-        # Only a receiver with selective recovery can ask for one trimmed frame.
-        packet.trimmable = self._trimmable
-
         # A repeat takes the present label as well, not that of the first copy.
-        packet.flow_label = self.flow_label
+        if self.flow_label is not None:
+            packet.flow_label = self.flow_label
 
         # Advance the offsets. A frame below `bytes_emitted` is a repeat.
         first_outstanding = not self._in_flight()
@@ -643,7 +640,6 @@ class SelectiveRoCE(RoCEPacketGenerator):
     """
 
     accepts_reordering = True
-    _trimmable = True
 
     def __init__(
         self,
@@ -743,6 +739,9 @@ class SelectiveRoCE(RoCEPacketGenerator):
             self._nscc.release(to_ns(self.env.now))
 
     def _count_frame(self, packet: Packet) -> None:
+        # Only a receiver with selective recovery can ask for one trimmed frame.
+        packet.trimmable = True
+
         if self._nscc is not None:
             psn = packet.packet_id
             record = self._records.get(psn)

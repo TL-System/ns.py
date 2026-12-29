@@ -39,7 +39,6 @@ from typing import Literal, cast
 
 import simpy
 
-from ns.flow.falcon import Falcon
 from ns.flow.flow import Flow
 from ns.flow.plb import PLB
 from ns.flow.swift import Swift
@@ -48,6 +47,8 @@ from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator, switch_count
 from ns.packet.roce_sink import SwiftSink
 from ns.utils.schedule import to_ns
+
+type _ReplyKind = Literal["ack", "nack", "resource_nack"]
 
 
 class SwiftRoCE(RoCEPacketGenerator):
@@ -99,8 +100,12 @@ class SwiftRoCE(RoCEPacketGenerator):
         # A bound controller has `_bound` set, and a bound sink has a gain.
         if not isinstance(cc, Swift) or not isinstance(sink, SwiftSink):
             raise ValueError("SwiftRoCE needs cc=Swift(...) and sink=SwiftSink(...).")
-        if isinstance(cc, Falcon) and self._data_kind == "swift_data":
-            raise ValueError("Use FalconRoCE for cc=Falcon(...).")
+        if type(cc) is not Swift and self._data_kind == "swift_data":
+            # Plain Swift need not load Falcon just to rule it out.
+            from ns.flow.falcon import Falcon
+
+            if isinstance(cc, Falcon):
+                raise ValueError("Use FalconRoCE for cc=Falcon(...).")
         if cc._bound or sink._weight:
             raise ValueError("Use a fresh Swift controller and SwiftSink for each flow.")
 
@@ -223,8 +228,13 @@ class SwiftRoCE(RoCEPacketGenerator):
 
         # A reply is a "swift_ack", "swift_nack" or "swift_resource_nack". The
         # controller gets the fabric delay, the raw RTT and the NIC level.
-        kind = cast(Literal["ack", "nack", "resource_nack"], packet.kind.removeprefix("swift_"))
-        una, target, window = self.snd_una, self._swift.target_delay, self._swift.cwnd_q16
+        kind = cast(_ReplyKind, packet.kind.removeprefix("swift_"))
+
+        # PLB needs the old target and window only for replies that count toward its round.
+        sample = None
+        if self.plb is not None and kind != "resource_nack" and self.snd_una <= ack < self.size:
+            sample = ack - self.snd_una, self._swift.target_delay, self._swift.cwnd_q16
+
         self._swift.on_ack(
             now,
             rtt - packet.turnaround_ns,
@@ -234,10 +244,8 @@ class SwiftRoCE(RoCEPacketGenerator):
             kind=kind,
         )
 
-        # PLB sees the replies that change the fabric window: not a refusal for lack of room, not
-        # one behind the first unacknowledged byte, and not the last one of the flow.
-        if self.plb is not None and kind != "resource_nack" and una <= ack < self.size:
-            self._balance(ack - una, target, window)
+        if sample is not None:
+            self._balance(*sample)
 
         # Apply the new window first, so Go-back-N decides with it.
         self.window = self._swift.allowed_packets * self.mtu
