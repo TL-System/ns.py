@@ -294,6 +294,7 @@ class SackControl:
     def timeout(self, flight: int, high: int, now_ns: int, *, may_rise: bool, hold: bool) -> None:
         """The timer expired: a window of one segment, and a recovery point at `high`.
 
+        SACK never inflates `cwnd`, so the controller uses it to limit flight even in recovery.
         The new threshold is that of the controller, but not above the present one unless
         `may_rise`. With `hold` it stays.
         """

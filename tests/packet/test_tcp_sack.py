@@ -221,6 +221,47 @@ def test_dctcp_cuts_once_for_marks_and_a_loss_of_one_window():
     assert after == before < 20000
 
 
+def test_dctcp_timeout_uses_the_window_that_grew_after_a_mark():
+    env = simpy.Environment()
+    graph = nx.path_graph(["a", "s", "b"])
+    graph.add_node("s", type="switch")
+    graph.add_nodes_from(["a", "b"], type="host")
+    ecn = ECNRamp(50_000, 50_000, 1, 100_000)
+    net = Network(env, graph, rate=8e9, delay=5e-6, ecn=ecn)
+    net.route(0, ["a", "s", "b"])
+    a, b = net.hosts["a"], net.hosts["b"]
+    b.receivers[0] = sink = SackSink(env, host=b)
+    cc = DCTCP(mss=1000, cwnd=20_000, ssthresh=20_000)
+    sender = SackTCP(env, Flow(0, "a", "b", size=80_000), cc, host=a)
+
+    # Mark the first segment and lose both the segment at 11,000 and its first repair.
+    port = net.ports["s", "b"]
+    wire = port.out
+    lost = 0
+
+    def forward(packet: Packet):
+        nonlocal lost
+        if packet.packet_id == 0:
+            packet.ce = True
+        if packet.packet_id == 11_000 and lost < 2:
+            lost += 1
+            return
+        wire.put(packet)
+
+    port.out = Tap(forward)
+    env.run(until=1)  # Just before the retransmission timer expires.
+    rules = sender.rules
+    assert lost == 2
+    assert (rules.mode, rules.una, rules.marked) == ("recovery", 11_000, 20_000)
+    assert rules.nxt - rules.una == 69_000
+    # The mark halved the window, then ten unmarked ACKs grew it by one segment.
+    assert (cc.cwnd, cc.ssthresh) == (11_000, 10_000)
+
+    env.run()
+    assert cc.ssthresh == 5500
+    assert sink.bytes_delivered == sender.last_ack == 80_000
+
+
 def test_an_ack_at_the_nanosecond_of_the_expiry_comes_first():
     env = simpy.Environment()
     host = Host(env, 8e9, origin=Origin(0), process_count=2)
