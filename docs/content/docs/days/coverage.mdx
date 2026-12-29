@@ -21,9 +21,9 @@ New runs support explicit flows on custom graphs, including delays and rates per
 
 | Test | Compares | Days revision |
 | --- | --- | --- |
-| [Packet records](../../../../tests/reference/days/README.md) | The three CSVs of the 34 scenarios. | `fa99eb32` |
+| [Packet records](../../../../tests/reference/days/README.md) | The three CSVs of the 34 scenarios. | `6e1be6e69` for DRR, `fa99eb32` for the other 33 |
 | [TCP](../../../../tests/flow/test_days_tcp_reference.py) | TCP in ns.py with seven recorded Days runs, including loss recovery. Every value must be equal. | `fa99eb32` |
-| [Schedulers, port by port](../../../../tests/scheduler/test_days_scalar.py) | SP, DRR, WRR and WFQ at every switch port. | `fa99eb32` |
+| [Schedulers, port by port](../../../../tests/scheduler/test_days_scalar.py) | SP, DRR, WRR and WFQ at every switch port. | `6e1be6e69` for DRR, `fa99eb32` for the others |
 | [FIFO, port by port](../../../../tests/port/test_fifo_replay.py) | Admission decisions and complete departure rows of FIFO ports without marking, pauses or credits, replayed from the recorded Days scalar runs. Times must agree to the nanosecond. | `fa99eb32` |
 | Older FIFO and scheduler CPU fixtures | Cases recorded from the CPU engine of Days. | `9ff20eac` |
 

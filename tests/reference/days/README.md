@@ -15,7 +15,11 @@ nanoseconds, as Days reports them in `collective.csv`. The
 ## Regeneration
 
 Build the `days` executable once from a clean Days checkout at
-`fa99eb32e57762c635f57904a269093d93f4fcbf`.
+`6e1be6e6907e2f423ddbeb74ae10298621812108`. This revision changed
+the DRR order of service. The other 33 runs give the same observations
+and CSVs as before and retain their original `days_commit` of
+`fa99eb32e57762c635f57904a269093d93f4fcbf`. Regenerating all files
+also updates those revision fields.
 From the ns.py repository, with `DAYS_ROOT` pointing to that checkout, run
 
 ```sh

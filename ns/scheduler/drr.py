@@ -1,4 +1,4 @@
-"""Deficit round robin, after Shreedhar and Varghese (1996).
+"""Deficit round robin.
 
 Round robin takes turns between classes. Taking turns packet by packet would
 favor classes with large packets, so deficit round robin (DRR) shares bytes
@@ -12,14 +12,10 @@ A tiny example. Classes 0 and 1 have equal weights, so each gets a quantum of
 sends one packet and keeps 500 bytes. After the second, each has 2000 bytes and
 sends two. The order is 0, 1, 0, 0, 1, 1.
 
-ns.py follows Days, the author's simulator written in Rust, whose rules differ
-from the paper in these ways. The paper rotates a list of active flows. Days'
-scalar/round_robin.rs scans fixed class numbers. A wrap, when the scan passes
-the last class and starts over, grants byte credit to every head that needs
-more. So a class is not topped up each time it is visited, and a class whose
-balance already covers its oldest packet gets nothing. The quantum of a class
-is rounded down to whole bytes, and the class with the smallest weight gets
-1500 bytes. ns.py raises that figure to `mtu_bytes` if it is larger.
+The pointer visits classes in a fixed order. On arrival it gives a quantum
+to the class if its oldest eligible packet needs more credit. The class
+sends as long as it can pay. A class that joins while another is sending
+can use its first quantum as soon as the pointer reaches it.
 """
 
 from bisect import bisect_left, insort
@@ -117,7 +113,8 @@ class DRRServer(Scheduler):
         # The ranks of the classes that have packets waiting, in scan order, and
         # the rank at which the scan stands.
         self._active: list[int] = []
-        self._cursor = 0
+        # The first move opens the visit of class zero.
+        self._cursor = len(self._order) - 1
 
         # One FIFO queue and one balance in bytes per class.
         self.downstream_stores: dict[Hashable, FIFO[Packet]] = defaultdict(FIFO)
@@ -174,26 +171,23 @@ class DRRServer(Scheduler):
         # A preview works on a copy of the balances, so that it spends nothing.
         deficit = self.deficit.copy() if peek else self.deficit
 
-        # Start at the cursor. A class may send again while its balance lasts,
-        # so the cursor stays on the class that sent last.
+        # At the cursor we are still in the last visit. Skipping an empty or
+        # paused class moves the pointer just as passing a busy class does.
         pos = bisect_left(active, self._cursor)
+        new_visit = pos == len(active) or active[pos] != self._cursor
         while True:
             if pos == len(active):
-                # Wrap and grant bytes to every head that needs more credit.
-                for rank in active:
-                    key = self._order[rank]
-                    queue = self.downstream_stores[key]
-                    index = 0 if positions is None else positions[rank]
-                    if queue[index].size > deficit[key]:
-                        deficit[key] += self.quantum[key]
                 pos = 0
 
-            # Look at the oldest eligible packet of this class.
             rank = active[pos]
             key = self._order[rank]
             queue = self.downstream_stores[key]
             index = 0 if positions is None else positions[rank]
             packet = queue[index]
+
+            # A pause can leave enough credit for this packet. Spend it first.
+            if new_visit and packet.size > deficit[key]:
+                deficit[key] += self.quantum[key]
             if packet.size <= deficit[key]:
                 if not peek:
                     # Take the packet and charge its bytes to the class.
@@ -210,3 +204,4 @@ class DRRServer(Scheduler):
                             self._active.remove(rank)
                 return key, packet
             pos += 1
+            new_visit = True

@@ -124,9 +124,9 @@ def test_arrival_to_current_backlogged_class_does_not_move_its_next_turn():
     enqueue_at(env, server, 0.3, c)
     env.run()
 
-    # B and C missed the first refill. When the cursor wraps, all three
-    # receive credit and A can send a1 first with its 2000 bytes.
-    assert_departures(server, [a0, a1, b, c, a2], [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
+    # Both B and C joined before A ran out of credit. Each gets its first
+    # quantum on the way back to A.
+    assert_departures(server, [a0, b, c, a1, a2], [2 / 3, 5 / 3, 8 / 3, 11 / 3, 14 / 3])
 
 
 def test_numeric_rotation_even_for_reverse_activation_order() -> None:
@@ -137,7 +137,7 @@ def test_numeric_rotation_even_for_reverse_activation_order() -> None:
         server.put(item)
     env.run()
 
-    # The first refill starts at class 0, even though class 2 arrived first.
+    # The first visit starts at class 0, even though class 2 arrived first.
     assert_departures(server, [packets[1], packets[2], packets[0]], [1, 2, 3])
 
 
@@ -364,11 +364,13 @@ def test_last_waiting_packet_clears_credit_before_the_next_burst() -> None:
     later = [packet(i, flow, 1000) for i, flow in [(2, 0), (3, 1), (4, 0)]]
     for item in first:
         server.put(item)
-    # At 0.5 s only the second packet waits. Its class must lose the 500
-    # spare bytes, or the next visit would fit both 1000-byte packets.
+    # At 0.5 s only the second packet waits. Selecting it must erase the
+    # spare 500 bytes even on the single-packet path.
     enqueue_at(env, server, 0.75, *later)
+    env.run(until=0.75)
+    assert server.deficit[0] == 0
     env.run()
-    assert_departures(server, [*first, *later], [0.5, 1, 2, 3, 4])
+    assert_departures(server, [*first, later[1], later[0], later[2]], [0.5, 1, 2, 3, 4])
 
 
 def test_decimal_weights_mean_the_written_ratio() -> None:

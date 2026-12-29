@@ -1,6 +1,6 @@
 {
   "protocol": "drr",
-  "days_commit": "fa99eb32e57762c635f57904a269093d93f4fcbf",
+  "days_commit": "6e1be6e6907e2f423ddbeb74ae10298621812108",
   "engine": "scalar",
   "observe": "full",
   "scenario": {
@@ -165,8 +165,8 @@
     }
   ],
   "csv_sha256": {
-    "departures.csv": "a80663141213f8df0918c994b346d8102f6ce50ee1fac144902f581c078e9b27",
-    "arrivals.csv": "f609c89beb67ce664b905eaf970351a6ec39728a8039897cab068d0220d7ecfa",
+    "departures.csv": "51dea3c695ecd9d49ac7c6164fd6d6de1624a44da3302a15c8ebeea4a672c529",
+    "arrivals.csv": "7b47559f2d543b11f692bc742ad70568ed6c900fe602c38b0bddc1236fde4b05",
     "packets.csv": "8f5654f1b0587bffb4eeaf473c05529bf0d2449ffeb6490606d9832faf9c5393"
   },
   "observed": {
@@ -213,13 +213,13 @@
         ],
         "departures_ns": [
           1900,
-          12700,
-          13700
+          8700,
+          9700
         ],
         "arrivals_ns": [
           2000,
-          12800,
-          13800
+          8800,
+          9800
         ],
         "disposition": "delivered"
       },
@@ -236,13 +236,13 @@
         ],
         "departures_ns": [
           3000,
-          9100,
-          10200
+          19900,
+          21000
         ],
         "arrivals_ns": [
           3100,
-          9200,
-          10300
+          20000,
+          21100
         ],
         "disposition": "delivered"
       },
@@ -259,13 +259,13 @@
         ],
         "departures_ns": [
           3900,
-          16300,
-          17300
+          12300,
+          13300
         ],
         "arrivals_ns": [
           4000,
-          16400,
-          17400
+          12400,
+          13400
         ],
         "disposition": "delivered"
       },
@@ -282,13 +282,13 @@
         ],
         "departures_ns": [
           5000,
-          23900,
-          25000
+          31100,
+          32200
         ],
         "arrivals_ns": [
           5100,
-          24000,
-          25100
+          31200,
+          32300
         ],
         "disposition": "delivered"
       },
@@ -305,13 +305,13 @@
         ],
         "departures_ns": [
           5900,
-          19900,
-          20900
+          15900,
+          16900
         ],
         "arrivals_ns": [
           6000,
-          20000,
-          21000
+          16000,
+          17000
         ],
         "disposition": "delivered"
       },
@@ -328,13 +328,13 @@
         ],
         "departures_ns": [
           7000,
-          27900,
-          29000
+          35100,
+          36200
         ],
         "arrivals_ns": [
           7100,
-          28000,
-          29100
+          35200,
+          36300
         ],
         "disposition": "delivered"
       },
@@ -351,13 +351,13 @@
         ],
         "departures_ns": [
           7900,
-          31500,
-          32500
+          23500,
+          24500
         ],
         "arrivals_ns": [
           8000,
-          31600,
-          32600
+          23600,
+          24600
         ],
         "disposition": "delivered"
       },
@@ -397,13 +397,13 @@
         ],
         "departures_ns": [
           9900,
-          35100,
-          36100
+          27100,
+          28100
         ],
         "arrivals_ns": [
           10000,
-          35200,
-          36200
+          27200,
+          28200
         ],
         "disposition": "delivered"
       }
@@ -420,80 +420,80 @@
         ]
       },
       {
-        "time_ns": 9100,
-        "payload": 12,
-        "flow": 0,
-        "size_bytes": 1000,
-        "after_deficits_bytes": [
-          500,
-          3000
-        ]
-      },
-      {
-        "time_ns": 12700,
+        "time_ns": 8700,
         "payload": 6,
         "flow": 1,
         "size_bytes": 900,
         "after_deficits_bytes": [
-          500,
+          0,
           2100
         ]
       },
       {
-        "time_ns": 16300,
+        "time_ns": 12300,
         "payload": 18,
         "flow": 1,
         "size_bytes": 900,
         "after_deficits_bytes": [
-          500,
+          0,
           1200
         ]
       },
       {
-        "time_ns": 19900,
+        "time_ns": 15900,
         "payload": 30,
         "flow": 1,
         "size_bytes": 900,
+        "after_deficits_bytes": [
+          0,
+          300
+        ]
+      },
+      {
+        "time_ns": 19900,
+        "payload": 12,
+        "flow": 0,
+        "size_bytes": 1000,
         "after_deficits_bytes": [
           500,
           300
         ]
       },
       {
-        "time_ns": 23900,
+        "time_ns": 23500,
+        "payload": 42,
+        "flow": 1,
+        "size_bytes": 900,
+        "after_deficits_bytes": [
+          500,
+          2400
+        ]
+      },
+      {
+        "time_ns": 27100,
+        "payload": 54,
+        "flow": 1,
+        "size_bytes": 900,
+        "after_deficits_bytes": [
+          500,
+          0
+        ]
+      },
+      {
+        "time_ns": 31100,
         "payload": 24,
         "flow": 0,
         "size_bytes": 1000,
         "after_deficits_bytes": [
           1000,
-          3300
-        ]
-      },
-      {
-        "time_ns": 27900,
-        "payload": 36,
-        "flow": 0,
-        "size_bytes": 1000,
-        "after_deficits_bytes": [
-          0,
-          3300
-        ]
-      },
-      {
-        "time_ns": 31500,
-        "payload": 42,
-        "flow": 1,
-        "size_bytes": 900,
-        "after_deficits_bytes": [
-          0,
-          2400
+          0
         ]
       },
       {
         "time_ns": 35100,
-        "payload": 54,
-        "flow": 1,
-        "size_bytes": 900,
+        "payload": 36,
+        "flow": 0,
+        "size_bytes": 1000,
         "after_deficits_bytes": [
           0,
           0
