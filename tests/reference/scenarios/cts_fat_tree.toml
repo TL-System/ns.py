@@ -27,6 +27,7 @@ duration_ns = 1
 
 [[collective]]
 name = "tree"
+issue_ordinal = 0
 after = "start"
 collective_type = "TreeAllReduce"
 tree_channels = 2
@@ -47,11 +48,13 @@ cc_algorithm = "TCPReno"
 
 [[collective]]
 name = "ring"
+issue_ordinal = 1
 after = "start"
 collective_type = "RingAllReduce"
 flow_type = "TCP"
 flow_count = 4
 sources = [0, 5, 8, 14]
+sinks = [5, 8, 14, 0]
 [collective.rendezvous]
 slots = 2
 chunk_bytes = 4096
