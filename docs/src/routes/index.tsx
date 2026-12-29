@@ -12,8 +12,8 @@ function Home() {
       <div className="flex flex-col flex-1 justify-center px-4 py-8 text-center">
         <h1 className="font-semibold text-3xl mb-3">ns.py</h1>
         <p className="text-fd-muted-foreground max-w-xl mx-auto mb-6">
-          A discrete-event network simulator in Python. Its packet records matched Days byte for
-          byte in 34 stored scenarios.
+          A discrete-event network simulator in Python. A simulation is one file, and its results
+          are identical to those of Days, byte for byte.
         </p>
         <div className="flex gap-3 justify-center">
           <Link

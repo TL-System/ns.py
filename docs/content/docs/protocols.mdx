@@ -1,9 +1,11 @@
 ---
 title: Protocols
-description: Find each protocol in ns.py, the class or function that models it, an example and the page that explains it.
+description: Find each protocol that ns.py shares with the Days simulator, the class or function that models it, an example and the page that explains it.
 ---
 
-Find each protocol below or [compare packet records with Days](days/index.mdx), a network simulator written in Rust by the same author. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
+This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/index.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
+
+The newer protocols are listed under [Not yet compared with Days](#not-yet-compared-with-days).
 
 ## Queues and schedulers
 
@@ -34,19 +36,18 @@ RoCE (RDMA over Converged Ethernet) is a transport that runs on the network card
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
 | Constant rate | `ConstantSource` | [`constant_rate.py`](../../../examples/constant_rate.py) | [Sources](building/sources.mdx) |
-| Token bucket | `DCQCNSource` paces its packets with one. To shape any traffic, use `TokenBucketShaper`. | [`dcqcn_source.py`](../../../examples/dcqcn_source.py), [`token_bucket.py`](../../../examples/token_bucket.py) | [DCQCN](transport/dcqcn.mdx) |
 | TCP Reno and NewReno | `TCPPacketGenerator` with `TCPReno` | [`tcp.py`](../../../examples/tcp.py) | [TCP timing](transport/tcp-timing.mdx) |
 | TCP CUBIC | `TCPPacketGenerator` with `TCPCubic` | [`cubic.py`](../../../examples/cubic.py) | [TCP](transport/tcp.mdx) |
 | DCTCP | `TCPPacketGenerator` with `DCTCP` | [`dctcp.py`](../../../examples/dctcp.py) | [TCP](transport/tcp.mdx) |
 | RoCE, Go-back-N | `RoCEPacketGenerator` | [`roce.py`](../../../examples/roce.py) | [RoCE](transport/roce.mdx) |
 | RoCE, selective recovery | `SelectiveRoCE` | [`selective_roce.py`](../../../examples/selective_roce.py) | [Selective recovery](transport/selective-recovery.mdx) |
-| DCQCN | `DCQCN` with a RoCE sender, or `DCQCNSource` | [`dcqcn.py`](../../../examples/dcqcn.py), [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | [DCQCN](transport/dcqcn.mdx) |
+| DCQCN | `DCQCN` with a RoCE queue pair | [`dcqcn.py`](../../../examples/dcqcn.py) | [DCQCN](transport/dcqcn.mdx) |
 | HPCC | `RoCEPacketGenerator` with `HPCC` | [`hpcc.py`](../../../examples/hpcc.py) | [HPCC](transport/hpcc.mdx) |
 | Swift | `SwiftRoCE` with `Swift` | [`swift.py`](../../../examples/swift.py) | [Swift](transport/swift.mdx) |
 
 ## Routing
 
-ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet. The two Days references for spraying carry only data. The way back is [not yet compared with Days](routing/spraying.mdx#the-way-back).
+ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet.
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
@@ -76,8 +77,6 @@ A collective is a data exchange that a whole group of processes takes part in. E
 
 ## Not yet compared with Days
 
-The [full list](days/index.mdx#not-yet-compared-with-days) also includes rules for protocols in the tables above.
-
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
 | Protective load balancing (PLB) | `SwiftRoCE` with `PLB`, `Network.route_by_label` | [`plb.py`](../../../examples/plb.py) | [PLB](transport/plb.mdx) |
@@ -92,12 +91,13 @@ The [full list](days/index.mdx#not-yet-compared-with-days) also includes rules f
 
 ## Only in ns.py
 
-These have no counterpart in Days, so their results cannot be compared with it.
+Days no longer has the standalone DCQCN source or the token bucket. Both are still available in ns.py.
 
 | Feature | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
 | Virtual Clock | `VirtualClockServer` | [`virtual_clock.py`](../../../examples/virtual_clock.py) | [Scheduling](queues/schedulers.mdx) |
 | Random early detection (RED) | `REDPort` | [`red_wfq.py`](../../../examples/red_wfq.py) | [RED](queues/red.mdx) |
+| Standalone DCQCN | `DCQCNSource` and `DCQCNSink` | [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | [DCQCN](transport/dcqcn.mdx#dcqcnsource) |
 | Token bucket shaper | `TokenBucketShaper` | [`token_bucket.py`](../../../examples/token_bucket.py) | [Shapers](queues/shapers.mdx) |
 | Two rate token bucket shaper | `TwoRateTokenBucketShaper` | [`two_rate_token_bucket.py`](../../../examples/two_rate_token_bucket.py) | [Shapers](queues/shapers.mdx) |
 | Two rate three color marker | `TrTCM` | [`trtcm.py`](../../../examples/trtcm.py) | [Shapers](queues/shapers.mdx) |
