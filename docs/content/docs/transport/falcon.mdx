@@ -89,7 +89,7 @@ Each packet has a timeout as well. A packet that is found lost waits for the win
 | `fcwnd` | The delay in the network. | How far a packet may be ahead of the base. |
 | `ncwnd` | The fill of the receive buffer. | How many packets are on their way. For repeated packets it counts only repeated ones. |
 
-The first loss of a packet cuts `fcwnd` by `max_cut`, at most once per round trip. The fifth sets it to `min_cwnd`. Here a round trip is the smoothed one, while an ACK moves the start of the count to one of its *own* round trips ago. So if the extended ACK that finds the loss was faster than the average, the window stays as it is.
+The first loss of a packet cuts `fcwnd` by `max_cut`, at most once per round trip. The fifth sets it to `min_cwnd`. Here a round trip is the smoothed one, while an ACK moves the start of the count to one of its *own* round trips ago. So if the extended ACK that finds the loss was faster than the average, the window stays as it is: the specification takes the smoothed round trip for a loss, which has no measurement of its own (Table 24).
 
 ## Parameters
 
