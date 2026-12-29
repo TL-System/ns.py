@@ -99,13 +99,15 @@ class Timer:
                 self._pending = ScheduledEvent(self.env, when, TIMER, self._key)
 
             # `stop` interrupts this wait. Go back to look at the flag.
+            wakeup = self._pending
             try:
-                yield self._pending
+                yield wakeup
             except simpy.Interrupt:
                 continue
 
-            # The wakeup was for an older, earlier deadline.
-            if to_ns(self.env.now) < self._deadline_ns:
+            # Compare the scheduled nanoseconds. After a long backoff the
+            # float clock can round down and make a due wakeup look early.
+            if wakeup.time_ns < self._deadline_ns:
                 # Later restarts share the original wakeup until it runs.
                 continue
 

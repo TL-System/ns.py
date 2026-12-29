@@ -33,7 +33,7 @@ for src, start in (("a", 0), ("b", 100e-6)):
     sink = SelectiveRoCESink(env, host=net.hosts["c"], size=5_000_000, mtu=4000)
     flow = Flow(src, src, "c", size=5_000_000, start_time=start)
     cc = NSCC(base_rtt_ns=4_660)
-    SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, retry_limit=5000, cc=cc)
+    SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, cc=cc)
     windows.append(cc)
 
 for us in (50, 110, 150, 200, 300, 400):
@@ -64,7 +64,9 @@ An increase is applied after 8 packets have arrived, or after one base round tri
 - **Fast increase.** When a whole window of bytes saw less than 1 µs of delay, the window grows with every ACK.
 - **Quick adapt.** Once per round trip and target delay, the sender looks at how much has arrived. If packets were [trimmed](../queues/trimming.mdx) and less than an eighth of the largest window arrived, the window becomes what arrived.
 
-A trimmed packet, and each packet that a timeout takes for lost, also takes its size from the window.
+A trimmed packet, and each packet that a timeout takes for lost, also takes its size from the window. The [selective sender](selective-recovery.mdx#timeouts) doubles its wait on a timeout. A NACK uses up no retry.
+
+**Not yet compared with Days.**
 
 ## Parameters
 

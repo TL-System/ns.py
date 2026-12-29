@@ -15,8 +15,8 @@ repeats it one round trip later.
 
 "Repeats" counts the packets that were sent again. The senders do not slow down, so a packet can be
 trimmed several times, but the link to host 8 has data to send almost all the time: 1.6 MB take
-0.13 ms. Each NACK for the first missing packet counts as a retry. This is why the retry limit is so
-high.
+0.13 ms. A NACK restarts the current wait when it queues a repair. Only a timeout doubles the wait
+and counts toward the retry limit.
 
 Output:
 
@@ -54,9 +54,7 @@ def run(trim: Trim | None) -> tuple[float, int, int]:
         net.route(src, [src, "switch", SENDERS])
         sink = SelectiveRoCESink(env, host=net.hosts[SENDERS], size=SIZE, mtu=4096)
         flow = Flow(src, src, SENDERS, size=SIZE)
-        senders.append(
-            SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, retry_limit=5000)
-        )
+        senders.append(SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3))
 
     # `action` is True when the last byte is acknowledged, and False after too many retries.
     env.run(until=env.all_of([sender.action for sender in senders]))

@@ -29,9 +29,7 @@ for trim in (None, Trim(capacity=10_000)):
         net.route(src, [src, "switch", "c"])
         sink = SelectiveRoCESink(env, host=net.hosts["c"], size=20_000, mtu=1000)
         flow = Flow(src, src, "c", size=20_000)
-        senders.append(
-            SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, retry_limit=1000)
-        )
+        senders.append(SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3))
     env.run(until=env.all_of([sender.action for sender in senders]))
 
     dropped = net.ports["switch", "c"].packets_dropped
@@ -63,11 +61,13 @@ Every switch output gets a second queue, the high queue. It holds the trimmed pa
 
 ## What the sender does
 
-The NACK names one packet. The sender repeats it at its next turn, before new data and without waiting for the window, unless an ACK for it arrives first. The NACK also starts the timeout again.
+The NACK names one packet. The sender queues it ahead of new data, unless it has already been acknowledged or is waiting for repair. An ACK before the packet's turn cancels the repair.
 
 With [spraying](../routing/spraying.mdx) a NACK retraces the trimmed packet. In `feedback` mode it reports the entropy value of the packet as congested. If the last switch trimmed the packet, this needs a mark too, since every path ends with that link.
 
-**Set `retry_limit` to thousands.** Each NACK for the first missing packet counts as a retry, and a trimmed packet costs a round trip and not a timeout. In an incast (many hosts sending to one) a small limit ends a flow within a fraction of a millisecond.
+A NACK that queues a repair restarts the [timer](../transport/selective-recovery.mdx#timeouts) with its current wait. Only timeouts double the wait and count toward `retry_limit`. Even when the limit has been reached, a NACK can still request a repair. The next timeout without progress ends the flow.
+
+**Not yet compared with Days** for this NACK and timeout behavior.
 
 Trimming does not slow a sender down. If more hosts send to one link at a fixed rate than about the size of a packet divided by the size of a trimmed one, the headers alone fill the link and no data arrives.
 

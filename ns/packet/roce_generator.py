@@ -609,8 +609,7 @@ class RoCEPacketGenerator:
 class SelectiveRoCE(RoCEPacketGenerator):
     """Pace new frames and repairs on the same card as Go-back-N.
 
-    Like Days' executor/src/roce_selective.rs, adapt Ultra Ethernet 1.0.2
-    §§3.5.11–12 to RoCE with one fixed timeout per flow.
+    Adapt Ultra Ethernet 1.0.2 §§3.5.11–12 to RoCE with one timer per flow.
 
     Each reply says which frames arrived beyond the first gap. When the timeout
     expires, the sender queues the sent frames that no reply has reported as
@@ -619,20 +618,20 @@ class SelectiveRoCE(RoCEPacketGenerator):
 
     A network with `trim=` also returns a NACK for every frame that a switch
     trimmed. The sender then repairs just this frame, without waiting for the
-    timeout. Each NACK for the first missing frame counts as a retry and costs
-    only a round trip, so set ``retry_limit`` to thousands with trimming.
+    timeout. A NACK that queues a repair restarts the current wait and
+    spends no retry.
 
     Take the MTU and reorder window from the sink. Set a positive ``rto`` in
-    seconds for the oldest missing frame. Yield ``action`` for True on the
-    final ACK or False when ``retry_limit`` retries fail to close the gap.
+    seconds for the oldest missing frame. Each timeout doubles the wait.
+    An ACK that advances the first missing byte restores the initial wait.
+    Yield ``action`` for True on the final ACK or False on exhaustion.
 
     Parameters
     ----------
     sink: SelectiveRoCESink
         a fresh receiver on another host. It is registered for this flow.
     retry_limit: int
-        timeouts, and NACKs for the first missing frame, that are answered with
-        repairs without progress in between.
+        consecutive timeouts that are answered with repairs without progress in between.
         Defaults to 3. The next one gives up.
     cc: DCQCN, NSCC or None
         a congestion controller. Defaults to None. HPCC is not supported. NSCC
@@ -825,13 +824,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         if not self._outstanding(psn) or psn in self._repairs:
             return False
 
-        # NACKs for the first missing frame count as retries, like timeouts.
-        if psn == self.snd_una:
-            if self.retry_count >= self.retry_limit:
-                self.exhausted = True
-                self._repairs.clear()
-                return False
-            self.retry_count += 1
+        # Even at the timeout limit a NACK can request this one repair.
         self._repairs.insert(bisect_left(self._repairs, psn), psn)
         return True
 
@@ -860,13 +853,14 @@ class SelectiveRoCE(RoCEPacketGenerator):
         else:
             self._decide(now, feedback=feedback)
 
-        # With nothing left to time, remove the timer. Otherwise restart it only
-        # if asked: after progress or a timeout.
+        # The first outstanding frame started the timer at the base RTO.
+        # Only timeouts double the wait. Progress resets retry_count and a
+        # newly queued NACK leaves it alone.
+        assert self.timer is not None
         if self.exhausted or self.snd_una == self.bytes_emitted:
-            assert self.timer is not None
             self.timer.cancel()
         elif restart:
-            self._restart()
+            self.timer.restart(seconds(self.rto_ns * 2**self.retry_count))
         self.host.tx.reconsider(now)
 
     def _timeout(self, _: int) -> None:
@@ -891,7 +885,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         self._settle(restart=True)
 
     def put(self, packet: Packet) -> None:
-        """Restart the timeout only for cumulative progress."""
+        """Restart the timer for cumulative progress or a newly queued repair."""
 
         # Late replies, after success or giving up, are ignored.
         if self.action.triggered:

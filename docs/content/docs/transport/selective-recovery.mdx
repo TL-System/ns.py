@@ -48,8 +48,8 @@ Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and on
 | `flow` | A `Flow` with the same size as the sink. | required |
 | `host` | The sending `Host`. | required |
 | `sink` | A fresh `SelectiveRoCESink`. | required |
-| `rto` | Retransmission timeout in seconds, positive. | required |
-| `retry_limit` | Retries without progress before the sender gives up. A positive integer. Use thousands with [trimming](../queues/trimming.mdx). | 3 |
+| `rto` | Initial retransmission timeout in seconds, positive. | required |
+| `retry_limit` | Positive number of consecutive timeouts that trigger repairs. The next one ends the flow. | 3 |
 | `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
 | `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
 | `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
@@ -83,14 +83,22 @@ Late ACKs can fill gaps in the sender's record. They never undo an acknowledgmen
 
 ## Timeouts
 
-As in Days (a network simulator written in Rust), this adapts the selective retransmission of Ultra Ethernet 1.0.2 to RoCE, with one fixed positive `rto` per flow.
+Each flow has one timer. The first outstanding frame starts it with the wait `rto`. In [this run](../../../../tests/reference/scenarios/selective_backoff.toml), `rto` is 30 µs. The first ACK takes over 240 µs, so the timer expires three times.
 
-1. The first outstanding frame starts the timer.
-2. On a timeout the sender queues the missing frames in order. It skips any that is acknowledged before its turn.
-3. Cumulative progress resets the timer and the retry count.
-4. Each timeout counts as a retry, even if the card is paused.
-5. After `retry_limit` retries without progress, the next timeout sets `sender.exhausted`.
+| Time | What happens | Next deadline |
+| --- | --- | --- |
+| 0 µs | The frame leaves. | 30 µs |
+| 30 µs | First timeout. Send again and wait 60 µs. | 90 µs |
+| 90 µs | Second timeout. Send again and wait 120 µs. | 210 µs |
+| 210 µs | Third timeout. Send again and wait 240 µs. | 450 µs |
+| 240.978 µs | The first ACK arrives and stops the timer. | None |
 
-Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion. `sender.retransmissions` counts the repairs that actually started transmission, and `sender.timeouts` the timeouts.
+- Each timeout queues the missing frames in order and doubles the wait. The sender skips any frame acknowledged before its turn. After `retry_limit` such timeouts without progress, the next timeout sets `sender.exhausted`, even if the card is paused.
+- An ACK that advances the first missing byte resets the count and restores the initial wait. If no data remains outstanding, the timer stops. An ACK that only reports data beyond a gap leaves the timer alone.
+- A NACK that queues a repair restarts the current wait. It neither doubles the wait nor uses up a retry. For example, after two expiries a NACK at 100 µs would move the deadline to 220 µs.
+
+**Not yet compared with Days** for repeated timeouts and NACKs. The [worked cases](../../../../tests/packet/test_selective_timeout.py) check the deadlines in ns.py.
+
+Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion. `sender.retransmissions` counts repairs that started transmission. `sender.timeouts` counts all expiries, including the one that ends a flow. `sender.retry_count` counts the timeout retries since the last advance.
 
 [`examples/selective_roce.py`](../../../../examples/selective_roce.py) compares the two recovery methods after three lost frames.

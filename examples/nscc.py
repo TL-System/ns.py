@@ -64,11 +64,7 @@ def run(nscc: bool) -> tuple[float, int, float]:
         sink = SelectiveRoCESink(env, host=net.hosts[SENDERS], size=SIZE, mtu=MTU)
         flow = Flow(src, src, SENDERS, size=SIZE)
         cc = NSCC(BASE_RTT_NS) if nscc else None
-        senders.append(
-            SelectiveRoCE(
-                env, flow, host=net.hosts[src], sink=sink, rto=1e-3, retry_limit=100_000, cc=cc
-            )
-        )
+        senders.append(SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, cc=cc))
 
     port = net.ports["switch", SENDERS]
     assert isinstance(port, Scheduler)
@@ -81,6 +77,7 @@ def run(nscc: bool) -> tuple[float, int, float]:
 
     env.process(watch(port))
     env.run(until=env.all_of([sender.action for sender in senders]))
+    assert all(sender.action.value for sender in senders)
     return env.now * 1e3, port.packets_trimmed, sum(queues) / len(queues) / 1e3
 
 

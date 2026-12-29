@@ -51,6 +51,8 @@ Selective recovery sends again only the missing frames. Set `recovery = "selecti
 
 The [selective reference](../../../../tests/reference/days/roce_selective.json) loses the same third frame. The ACK at 8,856 ns reports the fourth frame without advancing the first missing byte. The timer from the previous ACK at 6,856 ns expires at 36,856 ns. The sender repeats only the frame at byte 2000. The final ACK arrives at 41,712 ns. See [selective recovery](../transport/selective-recovery.mdx).
 
+That run needs just one timeout. In ns.py consecutive expiries double the wait. Only timeouts count toward `retry_limit`. A NACK that queues a repair restarts the current wait. **Not yet compared with Days** for these rules.
+
 ### HPCC
 
 Set `congestion_control = "hpcc"` and give `base_rtt_ns` in `[flow.traffic.hpcc]`. Use Go-back-N without a separate window: Days excludes selective recovery from a scenario with HPCC. The script turns on switch telemetry (switches stamp queue data into packets) for these runs.

@@ -1,0 +1,30 @@
+# One frame, six link delays per round trip. Its ACK is still on the way
+# when the timer expires at 30, 90 and 210 microseconds.
+seed = 7
+duration = 0.001
+edges = [[0, 1]]
+hosts = [0, 1]
+
+[switch]
+port_rate = 100000000000
+capacity = 4
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 40000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 1]]
+[flow.traffic]
+initial_delay = 0.0
+size = 4000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 4000, high = 4000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 4
+retry_limit = 3
+retransmit_timeout_ns = 30000

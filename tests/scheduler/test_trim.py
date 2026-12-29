@@ -375,23 +375,29 @@ def test_20_an_ack_takes_the_repair_back() -> None:
     assert pair.sent == []
 
 
-def test_21_nacks_count_as_retries() -> None:
+@pytest.mark.parametrize(
+    ("now", "timeouts", "deadline"), [(20_000, 0, 70_000), (40_000, 2, 240_000)]
+)
+def test_21_nacks_do_not_count_as_retries(now: int, timeouts: int, deadline: int) -> None:
     pair = Pair()
-    for tries in (1, 2):
-        pair.host.put(nack(8000))
-        assert pair.state()[3:] == ([8000], tries)
-        assert not pair.sender.exhausted
-        # A second NACK for a packet that still waits does nothing.
-        pair.host.put(nack(8000))
-        assert pair.sender.retry_count == tries
-        pair.env.run(until=pair.env.now + seconds(1000))
+    if timeouts:
+        pair.env.run(until=seconds(now))
+        pair.sender.retry_count = timeouts
     pair.host.put(nack(8000))
-    assert pair.sender.exhausted
-    assert pair.state()[3:] == ([], 2)
-    pair.env.run()
-    assert pair.sender.action.value is False
-    assert pair.sender.timeouts == 0
-    assert len(pair.sent) == 2
+    assert pair.state()[3:] == ([8000], timeouts)
+    assert not pair.sender.exhausted
+    timer = pair.sender.timer
+    assert timer is not None and to_ns(timer.timer_expiry) == deadline
+
+    # A second NACK while the packet still waits does nothing.
+    pair.host.pause(0)
+    pair.env.run(until=seconds(now + 1000))
+    pair.host.put(nack(8000))
+    assert pair.state()[3:] == ([8000], timeouts)
+    assert to_ns(timer.timer_expiry) == deadline
+    pair.host.resume(0)
+    pair.env.run(until=seconds(now + 2000))
+    assert pair.sent == [(now + 1000, 8000, 4000, True)]
 
 
 # The choice of paths
