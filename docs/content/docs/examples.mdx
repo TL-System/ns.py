@@ -57,7 +57,7 @@ See [schedulers](queues/schedulers.mdx), [RED](queues/red.mdx) and [sharing one 
 
 ## Shapers, marking and flow control
 
-See [shapers](queues/shapers.mdx), [ECN](queues/ecn.mdx), [priority flow control](queues/pfc.mdx) and [link credits](queues/credits.mdx).
+See [shapers](queues/shapers.mdx), [ECN](queues/ecn.mdx), [packet trimming](queues/trimming.mdx), [priority flow control](queues/pfc.mdx) and [link credits](queues/credits.mdx).
 
 | Example | What it shows |
 | --- | --- |
@@ -65,24 +65,30 @@ See [shapers](queues/shapers.mdx), [ECN](queues/ecn.mdx), [priority flow control
 | [`two_rate_token_bucket.py`](../../../examples/two_rate_token_bucket.py) | A two-rate shaper delays a stream and colors each packet. |
 | [`trtcm.py`](../../../examples/trtcm.py) | A two rate three color marker labels a burst of packets green, yellow or red. |
 | [`ecn.py`](../../../examples/ecn.py) | Which packets of a burst an ECN step and an ECN ramp mark. |
+| [`trimming.py`](../../../examples/trimming.py) | An incast of eight hosts: dropping packets costs timeouts, and trimming them costs round trips. |
 | [`pfc.py`](../../../examples/pfc.py) | A fast link into a slow queue drops packets without priority flow control, and pauses the sender with it. |
 | [`credits.py`](../../../examples/credits.py) | Link credits prevent loss, and a small pool limits the speed of a long link. |
 
 ## Transport
 
-See [TCP](transport/tcp.mdx), [RoCE](transport/roce.mdx), [selective recovery](transport/selective-recovery.mdx), [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx) and [Swift](transport/swift.mdx).
+See [TCP](transport/tcp.mdx), [BBR](transport/bbr.mdx), [RoCE](transport/roce.mdx), [selective recovery](transport/selective-recovery.mdx), [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx), [Swift](transport/swift.mdx), [PLB](transport/plb.mdx), [Falcon](transport/falcon.mdx) and [NSCC](transport/nscc.mdx).
 
 | Example | What it shows |
 | --- | --- |
 | [`tcp.py`](../../../examples/tcp.py) | A TCP Reno sender and receiver joined by a switch and wires, with the congestion window printed as it changes. |
 | [`cubic.py`](../../../examples/cubic.py) | One segment is lost on a long path, and CUBIC and Reno win back their windows. |
 | [`dctcp.py`](../../../examples/dctcp.py) | DCTCP with ECN marking keeps a queue short where Reno with tail drop fills it. |
+| [`sack.py`](../../../examples/sack.py) | Ten lost segments, repaired one per round trip by plain TCP and nearly all at once with SACK. |
+| [`bbr.py`](../../../examples/bbr.py) | BBR and CUBIC on a path with a long queue, without losses and with one lost packet in a hundred. |
 | [`roce.py`](../../../examples/roce.py) | Eight Go-back-N flows to one receiver through a shared output with ECN and PFC. |
 | [`selective_roce.py`](../../../examples/selective_roce.py) | After three lost frames, selective recovery sends far less again than Go-back-N. |
 | [`dcqcn.py`](../../../examples/dcqcn.py) | DCQCN lowers and recovers the rates of two RoCE senders that share a link. |
 | [`dcqcn_source.py`](../../../examples/dcqcn_source.py) | A paced `DCQCNSource` slows down on congestion notifications. |
 | [`hpcc.py`](../../../examples/hpcc.py) | Four senders share a link, and HPCC uses switch telemetry to keep the queue short. |
 | [`swift.py`](../../../examples/swift.py) | The Swift window follows a delay target while other traffic comes and goes. |
+| [`plb.py`](../../../examples/plb.py) | Two Swift flows share a congested uplink until PLB moves one of them to an idle path. |
+| [`falcon.py`](../../../examples/falcon.py) | An incast of sixteen hosts over a short queue, with Go-back-N and with both ways of Falcon to find a loss. |
+| [`nscc.py`](../../../examples/nscc.py) | An incast of eight hosts with packet trimming, at a fixed rate and with NSCC. |
 
 ## Topologies and routing
 
@@ -96,6 +102,7 @@ See [topologies and paths](routing/topologies.mdx), [ECMP on rail fabrics](routi
 | [`fat_tree_ecmp.py`](../../../examples/fat_tree_ecmp.py) | The two choices that ECMP makes on the way up a fat tree, and what an unlucky hash costs. |
 | [`rail_ecmp.py`](../../../examples/rail_ecmp.py) | ECMP on a rail fabric picks a path for each message, and separately one for its replies. |
 | [`spraying.py`](../../../examples/spraying.py) | The four modes of `Network.spray` over four paths, one of them slow. |
+| [`adaptive_routing.py`](../../../examples/adaptive_routing.py) | Four flows over four spines: ECMP, spraying, and adaptive routing, which sends each packet to a short queue. |
 | [`round_robin_spraying.py`](../../../examples/round_robin_spraying.py) | `routing.spray` gives each packet of a flow the next path in turn. |
 
 ## Collectives
@@ -115,6 +122,7 @@ A collective is a data exchange among a group of hosts, each of which is called 
 | [`collectives/halving_doubling.py`](../../../examples/collectives/halving_doubling.py) | Compares halving and doubling with the ring on 4, 8 and 16 ranks. |
 | [`collectives/hierarchical.py`](../../../examples/collectives/hierarchical.py) | Adds up inside each server first, and counts the bytes that cross between servers. |
 | [`collectives/nvlink.py`](../../../examples/collectives/nvlink.py) | Compares messages timed by NVLink with messages that cross the network. |
+| [`clear_to_send.py`](../../../examples/clear_to_send.py) | One large message that waits for the free buffers of its receiver, with 1 to 8 buffers. |
 | [`collectives/nvls.py`](../../../examples/collectives/nvls.py) | Times an AllReduce inside the NVLink switch with one head and with four. |
 
 ## Real traffic

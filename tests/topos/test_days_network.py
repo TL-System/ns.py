@@ -68,15 +68,19 @@ def observe_spray(
     entropy_count: int | None = None,
     kind: str | None = None,
     card: bool = False,
+    reply: bool = False,
 ) -> Tap:
     """Predict the route at the source and check it against the real switches."""
+    if reply:
+        # Keep the data path numbers even if the reverse paths sort differently.
+        paths = [path[::-1] for path in paths]
     src, dst = paths[0][0], paths[0][-1]
     routes = [[net.ports[edge].origin.number for edge in pairwise(path)] for path in paths]
 
     # At the host predict the route in entropy order. The switch still has
     # to choose the right path, including when several values share a route.
     choices = routes
-    if mode in ("ecmp", "feedback"):
+    if not reply and mode in ("ecmp", "feedback"):
         assert entropy_count is not None
         path_of = routing.entropy_paths(paths, net.switches, key, seed)
         choices = [routes[path_of(value)] for value in range(entropy_count)]
@@ -114,7 +118,10 @@ def observe_spray(
             # Days leaves the route empty until the first departure.
             if edge[0] == src:
                 assert packet.uid is not None
-                if mode == "feedback":
+                if reply:
+                    assert packet.spray_index is not None
+                    rec.packets[packet.uid].route = routes[packet.spray_index]
+                elif mode == "feedback":
                     # The host has already committed to an entropy value.
                     # Check the actual path against that value at every hop.
                     assert packet.spray_value is not None
@@ -124,7 +131,9 @@ def observe_spray(
             return rec.departure(before, link=link, source=link, target=target(packet)).put(packet)
 
         def arrive(packet: Packet) -> Any:
-            end = "delivered" if edge[1] == dst else None
+            end = None
+            if edge[1] == dst:
+                end = "feedback" if reply else "delivered"
             result = rec.arrival(after, link=link, node=target(packet), disposition=end).put(packet)
 
             # Check the choice even if the first output dropped this packet.
@@ -138,7 +147,7 @@ def observe_spray(
     # Shared links see the packet once, whichever path the switch chose.
     for edge in {edge for path in paths for edge in pairwise(path)}:
         tap(edge)
-    return source if mode == "feedback" else Tap(enqueue)
+    return source if reply or mode == "feedback" else Tap(enqueue)
 
 
 def check_trace(rec: Recorder, tmp_path: Path, name: str) -> None:

@@ -142,12 +142,8 @@ class TCPSink(PacketSink):
         # As in Days, only a sender that asked for marks (DCTCP) hears of them.
         acknowledgment.ece = packet.ect and packet.ce
 
-        # A sprayed flow with feedback needs to know which entropy value (the
-        # number that picked the path) met congestion, so echo it. Set it only
-        # if there is one: `Packet` already reads as None, and one more attribute
-        # on every ACK would slow down every TCP run.
-        if packet.spray_value is not None:
-            acknowledgment.spray_value = packet.spray_value
+        # Even a duplicate ACK returns by the path of the segment it answers.
+        acknowledgment.echo_spray(packet)
 
         # Echo when this attempt was sent, so that the sender can time the round
         # trip.

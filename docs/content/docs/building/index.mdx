@@ -76,7 +76,7 @@ Both limits of a port apply when you set both.
 - `qlimit` includes the packet in service and packets that the port keeps for a later stage with no buffer of its own (see [sharing one buffer](shared-buffers.mdx)).
 - A departure, or a release by a later stage, at the arrival's nanosecond still counts for admission, even if its callback already ran. The same holds for `buffer_size`.
 - With `waiting_limit=1`, an idle port accepts only the first of two simultaneous arrivals. One nanosecond later that packet can still be in service while a second packet joins the queue.
-- A `waiting_limit` of zero means unlimited as it does in Days, a network simulator written in Rust by the same author, whose results ns.py reproduces.
+- A `waiting_limit` of zero means unlimited, as in [Days](../days/index.mdx).
 
 Both packet switches return `None` from `put` when they drop a packet. [Connecting components](components.mdx#what-put-returns) says what every other `put` returns.
 

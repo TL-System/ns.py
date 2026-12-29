@@ -211,6 +211,7 @@ class Swift:
 
         # The two windows in Q16 packets, and which way the NIC one last went.
         self.fcwnd_q16 = self.ncwnd_q16 = initial
+        self.min_ncwnd_q16 = self.min_cwnd_q16  # Falcon has another one.
         self.ncwnd_direction = INCREASE
 
         # The times in ns that guard "one cut per round trip", one per window.
@@ -300,13 +301,7 @@ class Swift:
         if rtt_ns is None:
             rtt_ns = delay_ns
 
-        # Moving average: new = (1 - a) * old + a * sample, rounded down, with
-        # a = ema_alpha. The first sample is taken as it is.
-        weight = self.ema_q16 if self.has_sample else Q16
-        keep = Q16 - weight
-        self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt_ns) // Q16
-        self.smoothed_delay_ns = (keep * self.smoothed_delay_ns + weight * delay_ns) // Q16
-        self.has_sample = True
+        self._smooth(rtt_ns, delay_ns)
 
         # A reply ends a run of timeouts.
         self.retransmit_count = 0
@@ -324,6 +319,18 @@ class Swift:
             self._cut_for_loss(now_ns, rtt_ns)
         self._nic(now_ns, rtt_ns, rx_level, kind == "resource_nack")
         self._pace(rtt_ns)
+
+    def _smooth(self, rtt_ns: int, delay_ns: int) -> None:
+        """Take one sample into both moving averages.
+
+        new = (1 - a) * old + a * sample, rounded down, with a = ema_alpha. The
+        first sample is taken as it is.
+        """
+        weight = self.ema_q16 if self.has_sample else Q16
+        keep = Q16 - weight
+        self.smoothed_rtt_ns = (keep * self.smoothed_rtt_ns + weight * rtt_ns) // Q16
+        self.smoothed_delay_ns = (keep * self.smoothed_delay_ns + weight * delay_ns) // Q16
+        self.has_sample = True
 
     def _fabric(self, now_ns: int, rtt_ns: int, packets: int) -> None:
         """Move the fabric window toward the target delay. `packets` were acknowledged."""
@@ -388,12 +395,12 @@ class Swift:
             cut = Q16 * (level - self.rx_target) // level
             window = previous * (Q16 - min(self.max_cut_q16, cut)) // Q16
             self.ncwnd_direction = DECREASE
-        window = min(self.max_cwnd_q16, max(self.min_cwnd_q16, window))
+        window = min(self.max_cwnd_q16, max(self.min_ncwnd_q16, window))
         self.ncwnd_q16 = window
 
         # As for the fabric marker: note the time of a change or of sitting at a
         # limit, else keep the marker at most one RTT old.
-        at_limit = window in (self.min_cwnd_q16, self.max_cwnd_q16)
+        at_limit = window in (self.min_ncwnd_q16, self.max_cwnd_q16)
         if resource_nack or window != previous or at_limit:
             self.nic_marker_ns = now_ns
         else:

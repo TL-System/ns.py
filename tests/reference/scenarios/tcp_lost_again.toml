@@ -1,0 +1,91 @@
+# Plain Reno, CUBIC and DCTCP lose segments that were sent again: in a fast recovery, below the recovery
+# point of an earlier timeout, and twice in a row.
+seed = 7
+duration = 60.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 3
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 1000
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 4
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPReno"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[5, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPCubic"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[12, 9]]
+[flow.traffic]
+initial_delay = 0.00001
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "DCTCP"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[1, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPReno"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[6, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPCubic"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[13, 9]]
+[flow.traffic]
+initial_delay = 0.00001
+size = 100000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "DCTCP"

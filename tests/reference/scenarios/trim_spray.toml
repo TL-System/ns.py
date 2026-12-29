@@ -1,0 +1,94 @@
+# Feedback spraying over slow uplinks: a trim at the first switch blocks its entropy value.
+# Marks and trims at the last switch block it only with a mark.
+seed = 7
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 4
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 3000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "Spray"
+spray = "feedback"
+entropy_count = 8
+hold_ns = 20000
+saturated_pct = 75
+
+[switch]
+capacity = 0
+discipline = "FIFO"
+drop = "TailDrop"
+ecn_capacity_bytes = 4000
+ecn = { kmin_bytes = 3000, kmax_bytes = 4000, pmax = 0.5 }
+[switch.trim]
+size_bytes = 80
+trimmed_capacity_bytes = 4000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 13]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 13]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[5, 13]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 100000

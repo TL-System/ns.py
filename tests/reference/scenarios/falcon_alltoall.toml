@@ -1,0 +1,57 @@
+# An all-to-all over Falcon. Each step waits for the one before it. A short queue drops packets.
+seed = 7
+duration = 1.0
+edges = [[0, 4], [1, 4], [2, 4], [3, 4]]
+hosts = [0, 1, 2, 3]
+
+[switch]
+port_rate = 8000000000
+capacity = 5
+discipline = "FIFO"
+drop = "TailDrop"
+
+[link]
+propagation_ns = 500
+
+[[compute]]
+name = "start"
+hosts = [0, 1, 2, 3]
+duration_ns = 1000
+
+[[collective]]
+name = "exchange"
+after = "start"
+collective_type = "AllToAll"
+flow_type = "RoCE"
+flow_count = 4
+sources = [0, 1, 2, 3]
+
+[collective.traffic]
+initial_delay = 0.0
+size = 80000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 100000
+[collective.traffic.falcon]
+base_target_ns = 9000
+hop_ns = 0
+min_tlp_ns = 20000
+
+# A second flow into host 2, so that packets are dropped.
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 2]]
+[flow.traffic]
+initial_delay = 0.00001
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 100000
+[flow.traffic.falcon]
+base_target_ns = 9000
+hop_ns = 0
+min_tlp_ns = 20000

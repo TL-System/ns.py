@@ -1,4 +1,4 @@
-"""Compare seeded RoCE and unreliable DCQCN incasts with Days outside pytest."""
+"""Compare seeded RoCE incasts with Days outside pytest."""
 
 import argparse
 import csv
@@ -41,10 +41,12 @@ cnp_priority = {rng.randrange(3)}
 
 def feedback(rng: Random, control: str, rto: int, interval: int) -> str:
     """Delay some replies, but always answer duplicates when a timer can fire."""
+    # Swift's window can shrink to one packet, so it needs an ACK for each one.
+    cadence = rng.randint(1, 3) if rto and control != "swift" else 1
     return f"""[flow.traffic.roce]
 congestion_control = "{control}"
 retransmit_timeout_ns = {rto}
-ack_every_packets = {rng.randint(1, 3) if rto else 1}
+ack_every_packets = {cadence}
 ack_size_bytes = {rng.choice([40, 64, 128])}
 duplicate_ack = {str(bool(rto or rng.getrandbits(1))).lower()}
 nack_interval_ns = {rng.choice([0, interval, 500000])}
@@ -239,7 +241,6 @@ retry_limit = {rng.choice([1, 2, 3, 8, 16])}
                 flows.append(stream(src, dst, "RoCE", gbn=True))
             if hpcc or swift:
                 flows.append(stream(src, dst, "RoCE", gbn=True, dcqcn=True))
-                flows.append(stream(src, dst, "DCQCN", dcqcn=True))
     rng.shuffle(flows)
     return topology + "".join(flows)
 
@@ -266,7 +267,10 @@ def main() -> None:
             "swift",
             "swift-mixed",
         ],
-        help="Mixed runs add TCP and constant sources. HPCC and Swift also add Go-back-N and DCQCN.",
+        help=(
+            "Mixed runs add TCP and constant sources. HPCC and Swift also add Go-back-N "
+            "with and without DCQCN. The standalone dcqcn and dcqcn-mixed cases need older Days."
+        ),
     )
     parser.add_argument("--discipline", choices=DISCIPLINES)
     parser.add_argument("--seed", type=int, default=20261226)

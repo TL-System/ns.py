@@ -1,0 +1,68 @@
+# Two collectives with clear-to-send on a fat tree at the same time. ECMP hashes every clear-to-send
+# and every chunk.
+seed = 7
+duration = 1.0
+
+[topology]
+category = "FatTree"
+[topology.fat_tree]
+k = 4
+hosts_per_edge = 2
+
+[routing]
+policy = "FatTreeEcmp"
+
+[switch]
+port_rate = 8000000000
+capacity = 64
+discipline = "FIFO"
+drop = "TailDrop"
+[link]
+propagation_ns = 500
+
+[[compute]]
+name = "start"
+hosts = [0, 5, 8, 14]
+duration_ns = 1
+
+[[collective]]
+name = "tree"
+issue_ordinal = 0
+after = "start"
+collective_type = "TreeAllReduce"
+tree_channels = 2
+flow_type = "TCP"
+flow_count = 4
+sources = [0, 5, 8, 14]
+[collective.rendezvous]
+slots = 2
+chunk_bytes = 4096
+consume_ns = 700
+[collective.traffic]
+initial_delay = 0.0
+size = 24000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.tcp]
+cc_algorithm = "TCPReno"
+
+[[collective]]
+name = "ring"
+issue_ordinal = 1
+after = "start"
+collective_type = "RingAllReduce"
+flow_type = "TCP"
+flow_count = 4
+sources = [0, 5, 8, 14]
+sinks = [5, 8, 14, 0]
+[collective.rendezvous]
+slots = 2
+chunk_bytes = 4096
+consume_ns = 700
+[collective.traffic]
+initial_delay = 0.0
+size = 24000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[collective.traffic.tcp]
+cc_algorithm = "TCPReno"

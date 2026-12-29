@@ -1,0 +1,79 @@
+# A slow receiver refuses frames, so that some replies are no ACK events for PLB, and flow scaling
+# makes the target depend on the window.
+seed = 0
+duration = 0.1
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 16
+gpus_per_server = 4
+nics_per_asw = 2
+psws = 3
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 0
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "swift"
+retransmit_timeout_ns = 100000
+ack_every_packets = 1
+ack_size_bytes = 100
+[flow.traffic.swift]
+base_target_ns = 9000
+hop_ns = 0
+flow_scale_ns = 20000
+min_cwnd_packets = 0.1
+max_cwnd_packets = 32
+initial_cwnd_packets = 8
+ema_alpha = 1
+rx_service_gbps = 3
+rx_packets = 4
+[flow.traffic.swift.plb]
+attempt_threshold = 2
+target_delay_multiplier = 1.2
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 13]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "swift"
+retransmit_timeout_ns = 100000
+ack_every_packets = 1
+ack_size_bytes = 100
+[flow.traffic.swift]
+base_target_ns = 9000
+hop_ns = 0
+flow_scale_ns = 20000
+min_cwnd_packets = 0.1
+max_cwnd_packets = 32
+initial_cwnd_packets = 8
+ema_alpha = 1
+rx_service_gbps = 3
+rx_packets = 4
+[flow.traffic.swift.plb]
+attempt_threshold = 2
+target_delay_multiplier = 1.2

@@ -1,0 +1,101 @@
+---
+title: BBR
+description: Send at the measured bandwidth of the path, with one round trip of data in flight, instead of filling the queue.
+---
+
+**Not yet compared with Days.** In [this ns.py run](../../../../tests/reference/scenarios/bbr_cubic.toml), BBR and CUBIC share a link.
+
+Reno and CUBIC send more until a packet is lost, so they fill the queue of the slowest link. BBR version 3 measures two values instead: the bandwidth of that link and the round-trip time without a queue. Their product, the **BDP** (bandwidth-delay product), is the data that fills the path. BBR spreads its packets over time at about the measured bandwidth and keeps about one BDP in flight, at most two.
+
+BBR is a congestion control for [`SackTCP`](sack.mdx). The [rules](../../../../ns/flow/bbr.py) follow the IETF draft [draft-ietf-ccwg-bbr-07](https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.txt). Here one flow crosses a link of 8 Mbit/s, which is one packet each millisecond. The program prints the state of the sender whenever it changes:
+
+```python title="bbr.py"
+import simpy
+
+from ns.flow.bbr import BBR
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.port.port import Port
+from ns.port.wire import Wire
+from ns.utils.recorder import Tap
+
+env = simpy.Environment()
+a, b = Host(env, 1e9), Host(env, 1e9)
+port, there, back = Port(env, 8e6), Wire(env, 5e-3), Wire(env, 5e-3)
+a.out, port.out, there.out, b.out = port, there, b, back
+
+b.receivers[0] = SackSink(env, host=b)
+sender = SackTCP(env, Flow(0, "a", "b", size=450_000), BBR(mss=1000), host=a)
+rules, state = sender.rules, ""
+
+
+def acknowledge(ack):
+    global state
+    a.put(ack)
+    if rules.state != state:
+        state = rules.state
+        print(f"{env.now * 1e3:4.0f} ms {state:8} {rules.max_bw} B/s, {rules.inflight} in flight")
+
+
+back.out = Tap(acknowledge)
+env.run()
+```
+
+```text title="Output"
+  11 ms startup  90840 B/s, 10000 in flight
+  95 ms drain    1000000 B/s, 26000 in flight
+ 121 ms cruise   1000000 B/s, 11000 in flight
+ 261 ms refill   1000000 B/s, 10000 in flight
+ 272 ms up       1000000 B/s, 10000 in flight
+ 314 ms down     1000000 B/s, 20000 in flight
+ 397 ms cruise   1000000 B/s, 11000 in flight
+```
+
+The bandwidth is that of the link, and the BDP is 11 packets.
+
+## States
+
+| State | Rate | Until |
+| --- | --- | --- |
+| `startup` | 2.77 times the bandwidth, so it doubles in each round trip | The bandwidth has grown by less than 25% in each of three round trips, or many packets were lost. |
+| `drain` | 0.5 | At most one BDP is in flight. |
+| `down` | 0.9 | The same, with room for other flows. |
+| `cruise` | 1 | 2 to 3 seconds have passed since the last probe, or as many round trips as the BDP has packets, at most 63. |
+| `refill` | 1 | One round trip has passed. |
+| `up` | 1.25 | The bandwidth no longer grows, or more than 2% are lost. |
+| `probe_rtt` | 1, with half a BDP in flight | 200 ms and a round trip have passed. It comes when the shortest round trip is more than 10 seconds old. |
+
+All rates are 1% lower than the table says, so that a queue drains.
+
+Short flows see only the start. At 400 Gbit/s and 10 µs, `startup` alone sends about 4 MB.
+
+## Losses
+
+- **While the flow probes** (`up`, and the round trip after it), a loss of more than 2% sets `inflight_longterm`. Later the flow keeps less than this in flight, and probes raise it again.
+- **In `cruise`, `down`, `drain` and `probe_rtt`**, a round trip with a loss lowers the short-term bounds of rate and window by at most 30%. `refill` removes them.
+- A recovery does not cut the window by itself. But the first rule can put it below what is in flight, and then the lost packet waits for a few ACKs before it is sent again.
+
+[TCP with SACK](sack.mdx#what-the-sender-sends-again) decides which packets are lost. A packet that is lost twice therefore waits for the retransmission timer of at least one second.
+
+## Parameters
+
+| Parameter of `BBR` | Meaning | Default |
+| --- | --- | --- |
+| `mss` | Bytes in a full segment. | 1448 |
+| `initial_rtt` | The round-trip time in seconds, if it is known at the start. It sets the first rate. Without it, BBR assumes 1 ms, as the draft says. | `None` |
+| `seed`, `key` | Fix the random time between two probes. Give each flow its own `key`. | 0 |
+
+Set `initial_rtt` on a short path. At 10 µs and 4,096 bytes per packet, the second packet otherwise leaves only after 101 µs.
+
+BBR takes packets that overtake each other for lost, so `SackTCP` raises a `ValueError` for a flow with [spraying](../routing/spraying.mdx) or [adaptive routing](../routing/adaptive.mdx).
+
+## Left out
+
+- ECN marks change nothing, because the draft does not define a response. Packets of BBR do not ask for marks.
+- There is no RACK-TLP to find a loss sooner, and nothing is undone if a loss turns out to be none.
+- The target of `drain` and `down` and the usual largest window are at least three *send quanta*, each of them the data of 1 ms, up to 64 KB. The draft wants this for hosts that hand many packets to the network card at once, although ns.py sends them one by one. On a short path it is more than a BDP. After losses and in `probe_rtt` the window can be smaller, down to four segments, and it is one segment after a timeout.
+
+[`examples/bbr.py`](../../../../examples/bbr.py) compares BBR with CUBIC on a path with a long queue. At 1% random loss, CUBIC delivers 13.3 Mbit/s and BBR delivers 81.1 Mbit/s. In one recovery CUBIC has 16,060 bytes in flight but a window of 11,242 bytes, so it takes 70% of 11,242 for its new threshold.
+
+The tests contain [cases worked out by hand](../../../../tests/flow/test_bbr.py) and [whole runs](../../../../tests/packet/test_tcp_bbr.py).

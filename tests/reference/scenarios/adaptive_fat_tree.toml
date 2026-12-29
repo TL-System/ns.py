@@ -1,0 +1,94 @@
+# Six flows start at once and choose on two levels of a fat tree. Replies share the queues.
+seed = 5
+duration = 1.0
+
+[topology]
+category = "FatTree"
+[topology.fat_tree]
+k = 4
+hosts_per_edge = 2
+[routing]
+policy = "Adaptive"
+
+[link]
+propagation_ns = 500
+
+[switch]
+port_rate = 8000000000
+capacity = 0
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 15]]
+[flow.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 20
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "TCP"
+graph = [[1, 12]]
+[flow.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPReno"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[2, 14]]
+[flow.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPCubic"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 13]]
+[flow.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 20
+retransmit_timeout_ns = 100000
+
+[[flow]]
+flow_type = "TCP"
+graph = [[15, 0]]
+[flow.traffic]
+initial_delay = 0.0
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPReno"
+
+[[flow]]
+flow_type = "TCP"
+graph = [[4, 1]]
+[flow.traffic]
+initial_delay = 0.0
+size = 30000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.tcp]
+cc_algorithm = "TCPCubic"

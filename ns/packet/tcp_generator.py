@@ -100,7 +100,9 @@ class TCPPacketGenerator:
     - `dupack_over()` when fast recovery ends;
     - `timer_expired()` on a timeout;
     - optionally, if `cc` has them, `set_before_control(now, bytes_in_flight)`
-      before feedback and `partial_ack_received(bytes, now)`.
+      before feedback, `retransmission_lost(in_fast_recovery)` before a timeout
+      while an earlier loss is being repaired, and `partial_ack_received(bytes,
+      now)`.
 
     A DCTCP controller is different. It takes over the handling of ACKs and
     timeouts through `on_ack` and `on_timeout`, including the recovery state.
@@ -586,6 +588,11 @@ class TCPPacketGenerator:
             self._copy_recovery(self._dctcp)
         else:
             self._before_control()
+            if self.in_fast_recovery or self.last_ack < (self.recovery_high_sequence or 0):
+                # An earlier loss is not yet repaired, so a retransmission was lost too.
+                hook = getattr(self.congestion_control, "retransmission_lost", None)
+                if hook is not None:
+                    hook(self.in_fast_recovery)
             self.congestion_control.timer_expired()
             self.dupack = 0
 

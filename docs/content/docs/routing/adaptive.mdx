@@ -1,0 +1,85 @@
+---
+title: Adaptive routing
+description: Let every switch send each packet to a short queue among its equal links (DRILL).
+---
+
+**Not yet compared with Days.** This includes the paths of replies.
+
+With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output.
+
+The program sends ten packets from host 0 to host 1 of a rail fabric with two spines, while another flow occupies the first spine:
+
+```python title="adaptive.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.topos import rail
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths
+
+graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
+paths = all_shortest_paths(graph, 0, 1)
+spines = [path[2] for path in paths]
+
+for mode in ("random", "adaptive"):
+    env = simpy.Environment()
+    net = Network(env, graph, rate=8e9)
+    net.route(0, all_shortest_paths(graph, 2, 3)[0])
+    if mode == "adaptive":
+        net.route_adaptive(1, paths, seed=7)
+    else:
+        net.spray(1, paths, mode=mode, seed=7)
+
+    # Host 2 sends 20 packets of 1,000 bytes over the first spine, and host 0 sends 10.
+    for flow_id, src, dst, count in ((0, 2, 3, 20), (1, 0, 1, 10)):
+        net.hosts[dst].receivers[flow_id] = PacketSink(env)
+        for i in range(count):
+            net.hosts[src].tx.put(Packet(0, 1000, i, flow_id=flow_id))
+    env.run()
+    print(mode, [net.switches[spine].demux.packets_received for spine in spines])
+```
+
+```text title="Output"
+random [26, 4]
+adaptive [21, 9]
+```
+
+## The rule
+
+For each packet, a switch with several outputs on shortest paths to the destination
+
+1. draws two different outputs at random,
+2. compares them with the output that it chose for the packet before, of any flow,
+3. takes the one with the fewest bytes, and remembers it.
+
+The load of an output is what waits there in all scheduling classes, and the whole packet that it is sending. In a tie the first sample wins, then the second. A switch with one way to the destination draws nothing.
+
+The switch chooses before the queue admits the packet. If the chosen queue is full, the packet is dropped, even if another output has room.
+
+`net.drills[switch].memory` holds the port number of the last choice. `net.drills[switch].decisions` counts the choices.
+
+## Replies
+
+ACKs, NACKs and congestion notifications (CNPs) choose at each switch just as data do. They share the same queues, draws and remembered output. With [spraying](spraying.mdx) a reply follows the data packet's path back.
+
+In [this fat tree](../../../../tests/demux/test_adaptive.py) two 64-byte ACKs arrive together at switch 6, bound for a host at switch 0. Switch 6 can send them to 14 or 15. The first finds both queues empty and picks 15. The second sees 64 bytes at the output to 15 and picks 14. The next switches also choose.
+
+| ACK | Switches on its way back |
+| --- | --- |
+| 1 | 6 → 15 → 18 → 9 → 0 |
+| 2 | 6 → 14 → 17 → 8 → 0 |
+
+## Arguments
+
+`net.route_adaptive(flow_id, paths, seed=0)` replaces `net.route`. It takes all shortest paths between two hosts of a [fat tree or a rail fabric](topologies.mdx), in the order returned by `all_shortest_paths`. All flows need the same `seed`, because they share the choices of each switch. Links between the same two layers of switches need the same rate.
+
+Other flows can keep a fixed route or spray in the same network. Their packets count in the loads.
+
+## Reordering
+
+Packets of one flow can overtake each other. Go-back-N senders (`RoCEPacketGenerator`, including HPCC, and `SwiftRoCE`) and `SackTCP` with [`BBR`](../transport/bbr.mdx) treat this as loss and refuse multiple paths. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx) with Reno, CUBIC or DCTCP, or a source that resends nothing.
+
+## More
+
+[`adaptive_routing.py`](../../../../examples/adaptive_routing.py) compares the queues and completion times of ECMP, spraying and adaptive routing.

@@ -101,6 +101,7 @@ Each admission and each release updates two moving averages, of frames and of by
 - Like Days (a network simulator written in Rust), Swift uses Go-back-N: after a loss it sends everything from the first missing byte again.
 - The single timer runs only while frames are in flight. When it expires, the next timeout is twice the smoothed RTT, with `rto` as the floor.
 - The first timeout in a row can cut the fabric window, and the fifth puts it at its minimum.
-- With `rto=0`, a lost frame, or an ACK cadence larger than the window, can stall a flow.
+- With `plb=PLB()`, a flow whose path stays congested [moves to another one](plb.mdx).
+- Days requires an ACK for every Swift frame (`ack_every_packets = 1`). In ns.py you can delay ACKs. With `rto=0`, a lost frame or an ACK cadence larger than the window can stall a flow.
 
 [`examples/swift.py`](../../../../examples/swift.py) shows the window while other traffic comes and goes.

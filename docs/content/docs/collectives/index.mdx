@@ -101,6 +101,8 @@ A channel is one ring, given as a permutation of the ranks in the order around t
 | `roce` | Function that makes the RoCE (RDMA over Converged Ethernet, a transport on the network card) sender and sink of a flow. | `None`: use TCP |
 | `nvlink` | An [`NVLink`](nvlink.mdx) that times the messages inside a server. | `None`: all messages use the network |
 
+[`RendezvousCollective`](clear-to-send.mdx) also lets each receiver hold data back until it has a free buffer.
+
 A factory for `tcp=` or `roce=` takes a routed `Flow` and the source and destination `Host` objects and returns a sender and a sink, as in the [runner tests](../../../../tests/collectives/test_runner.py).
 
 ## When a message starts and ends

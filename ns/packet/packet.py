@@ -52,12 +52,19 @@ class Packet:
     # keep the default. RoCE data, replies and CNPs set their own.
     kind: str = "data"
 
-    # A sprayed packet carries its path number to every switch on the way.
+    # A sprayed packet and its reply carry the same path number to every switch.
     spray_index: int | None = None
 
-    # With feedback, replies echo the data packet's entropy value. Several
+    # With ecmp or feedback, replies echo the data packet's entropy value. Several
     # values can choose the same path, so the index alone cannot identify it.
     spray_value: int | None = None
+
+    # The IPv6 flow label, which switches hash for a flow from `Network.route_by_label`.
+    # A reply has the label of the packet that it answers.
+    flow_label: int | None = None
+
+    # The blocks of data beyond a gap that a `SackSink` reports, as (first byte, end) pairs.
+    sack_blocks: tuple[tuple[int, int], ...] = ()
 
     # In-band network telemetry (INT) for HPCC: each switch writes a "stamp"
     # about its output queue into the packet. Switches append to HPCC data. Its
@@ -67,8 +74,21 @@ class Packet:
     # The bytes of `size` reserved for those stamps, on top of the payload.
     int_bytes: int = 0
 
+    # Whether a switch may cut this packet down to its headers instead of dropping it
+    # (`ns.scheduler.trim`), and whether one has: 0 is no, 1 at some switch, 2 at the last one before
+    # the receiver.
+    trimmable = False
+    trimmed = 0
+
+    # Whether a RoCE sender sent this data before. The reply repeats the flag.
+    retransmission = False
+
+    # What a Falcon sender asks for: an ACK at once, and an extended one (the bits AR and ER).
+    ack_request = False
+    eack_request = False
+
     # Swift replies report the buffer fill at data arrival. The card adds
-    # the time spent waiting for a turn once it chooses the reply.
+    # the time spent waiting for a turn once it chooses the reply, also for NSCC and Falcon.
     rx_level: int = 0  # Smoothed fill, from 0 to 31.
     turnaround_ns: int | None = None
 
@@ -83,12 +103,16 @@ class Packet:
             "roce_ack",
             "roce_nack",
             "roce_selective_ack",
+            "roce_selective_nack",
             "dcqcn_cnp",
             "hpcc_ack",
             "hpcc_nack",
             "swift_ack",
             "swift_nack",
             "swift_resource_nack",
+            "falcon_ack",
+            "falcon_eack",
+            "falcon_nack",
         }
 
     def __init__(
@@ -141,6 +165,14 @@ class Packet:
         self.current_time: float = 0
 
         self.perhop_time = {}  # per-port arrival times in simulation seconds
+
+    def echo_spray(self, packet: Packet) -> None:
+        """Take the path and entropy value of the attempt that caused this reply."""
+        # Leave the class defaults in place for ordinary traffic.
+        if packet.spray_index is not None:
+            self.spray_index = packet.spray_index
+        if packet.spray_value is not None:
+            self.spray_value = packet.spray_value
 
     def __repr__(self) -> str:
         return f"id: {self.packet_id}, src: {self.src}, time: {self.time}, size: {self.size}"

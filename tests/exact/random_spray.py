@@ -17,7 +17,6 @@ import simpy
 
 from ns.flow.flow import Flow
 from ns.packet.constant import ConstantSource
-from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink
@@ -40,7 +39,7 @@ from tests.exact.random_rail import (
     run_days,
     tcp_pair,
 )
-from tests.topos.test_days_network import observe_path, observe_spray
+from tests.topos.test_days_network import observe_spray
 
 MODES = ("random", "permute", "ecmp", "feedback")
 
@@ -105,7 +104,7 @@ nvlink_delay_ns = 25
 
     kinds = ["constant", "TCPReno", "TCPCubic", "selective"]
     if mode == "feedback" or rng.randrange(4):
-        kinds.extend(["DCTCP", "selective-dcqcn", "cnp"])
+        kinds.extend(["DCTCP", "selective-dcqcn"])
         switch += ecn_options(mtu, capacity * mtu)
     config = network(
         topology,
@@ -131,8 +130,7 @@ nvlink_delay_ns = 25
             params = traffic(longer * 8 * mtu, mtu, interval_ns=rng.choice([1, 100, 1000]))
             config += flow("PacketDistribution", params, src, dst)
         elif kind == "selective-dcqcn":
-            # Reliable DCQCN echoes congestion on selective ACKs. The
-            # unreliable source ("cnp") sends separate notifications.
+            # Under spraying, DCQCN runs on a selective queue pair.
             params = traffic(longer * rng.randint(4 * mtu, 8 * mtu), mtu)
             params += f"""[flow.traffic.roce]
 congestion_control = "dcqcn"
@@ -156,7 +154,7 @@ def attach(
     fid: int,
     key: FlowKey,
     data: Tap,
-    reply: list[int],
+    reply: Tap,
     counts: Counter[str],
 ) -> None:
     """Connect one sender and receiver through the host's shared card."""
@@ -192,22 +190,7 @@ def attach(
             cc=key.dcqcn.cc if key.dcqcn else None,
         )
         sender.on_frame = data.put
-        receiver.out = rec.source(dst.tx, route=reply)
-        return
-
-    if key.dcqcn:
-        sink = DCQCNSink(env, host=dst)
-        paced = DCQCNSource(
-            env,
-            stream,
-            key.dcqcn.cc,
-            host=src,
-            sink=sink,
-            mtu=mtu,
-            pacing_interval=seconds(key.interval_ns),
-        )
-        paced.out = data
-        sink.out = rec.source(dst.tx, route=reply)
+        receiver.out = reply
         return
 
     # A retransmission keeps its byte offset but takes another turn.
@@ -221,14 +204,14 @@ def attach(
     tcp, ack = tcp_pair(stream, src, dst, key)
     dst.receivers[fid] = ack
     tcp.out = Tap(send)
-    ack.out = rec.source(dst.tx, route=reply, kind="tcp_ack")
+    ack.out = reply
 
 
 def count_echoes(receive: Callable[[Packet], None], counts: Counter[str]) -> Tap:
     """Count holds at the sender, leaving out marks whose replies were lost."""
 
     def put(packet: Packet) -> None:
-        if packet.ece or packet.kind == "dcqcn_cnp":
+        if packet.ece:
             assert packet.spray_value is not None
             counts["holds"] += 1
         receive(packet)
@@ -266,8 +249,7 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
             saturated_pct=policy.get("saturated_pct"),
         )
 
-        # Observe the real switch outputs. Replies always take path zero
-        # from receiver to sender, even after a retransmission.
+        # Observe every candidate link in both directions.
         tcp = stream.transport in (Transport.RENO, Transport.CUBIC, Transport.DCTCP)
         data = observe_spray(
             net,
@@ -281,8 +263,9 @@ def simulate(config: Table, keys: list[int], output: Path) -> Counter[str]:
             kind="tcp_data" if tcp else None,
             card=stream.roce is not None,
         )
-        reply = routing.all_shortest_paths(net.graph, dst, src)[0]
-        reverse = observe_path(net, rec, fid, reply, feedback=True)
+        reverse = observe_spray(
+            net, rec, fid, paths, key, mode, seed, kind="tcp_ack" if tcp else None, reply=True
+        )
         attach(net, rec, fid, stream._replace(source=src, target=dst), data, reverse, counts)
         senders = net.hosts[src].senders
         if mode == "feedback" and fid in senders:
@@ -363,7 +346,7 @@ def main() -> None:
         f"{totals['marks']} marks or echoes, {totals['holds']} holds or renewals, "
         f"{totals['skips']} skips, "
         f"{totals['tcp retries']} TCP retries, "
-        f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."
+        f"{totals['roce_selective_ack']} selective ACKs, {totals['tcp_ack']} TCP ACKs."
     )
 
 

@@ -61,7 +61,9 @@ from ns.utils.schedule import (
 )
 
 if TYPE_CHECKING:
+    from ns.demux.flow_label import FlowLabels
     from ns.packet.roce_generator import RoCEPacketGenerator
+    from ns.scheduler.trim import Trim
     from ns.topos.routing import SprayFeedback
 
 
@@ -146,8 +148,21 @@ class Host:
         self.receivers: dict[Hashable, Any] = {}
         self.switch_hops: dict[Hashable, int] = {}
 
+        # The labels of the flows that start here and are routed by label.
+        self.flow_labels: dict[Hashable, FlowLabels] = {}
+
+        # The flows that start here and whose packets can overtake each other, because switches
+        # route them by load. Senders with Go-back-N refuse them, and so does BBR.
+        self.reordered_flows: set[Hashable] = set()
+
+        # The flows that start here and are sprayed. BBR refuses them too.
+        self.sprayed_flows: set[Hashable] = set()
+
         # Only flows that avoid marked entropy values need state on this host.
         self.spray_feedback: dict[Hashable, SprayFeedback] = {}
+
+        # The trimming of the switches, if any, for the checks of `SelectiveRoCE`.
+        self.trim: Trim | None = None
 
         # The way out: everything is sent through `tx` onto `out`.
         self.tx = _TransmitQueue(self)
@@ -206,8 +221,13 @@ class Host:
         # A reply that reports congestion puts a hold on the entropy value
         # that its data packet used (see `ns.topos.routing.SprayFeedback`).
         # Apply the echo before the sender can send in response to it.
-        # DCTCP and selective RoCE set ECE. A CNP is itself a mark.
-        if self.spray_feedback and (packet.ece or packet.kind == "dcqcn_cnp"):
+        # DCTCP and selective RoCE set ECE. A CNP is itself a mark. A selective
+        # NACK follows a rule of its own, which only its sender can check.
+        if (
+            self.spray_feedback
+            and (packet.ece or packet.kind == "dcqcn_cnp")
+            and packet.kind != "roce_selective_nack"
+        ):
             spray = self.spray_feedback.get(flow)
             if spray is not None and packet.spray_value is not None:
                 spray.penalize(packet.spray_value, to_ns(self.env.now))
@@ -442,13 +462,17 @@ class _TransmitQueue:
             # The queue had the last place, so the round starts over.
             if choice[0] == 1:  # Feedback leaves the round where it was.
                 self._next = 0
-            elif packet.kind.startswith("swift_"):
-                # A Swift reply says how long it waited at this host for its
+            elif packet.kind.startswith("swift_") or packet.kind == "roce_selective_ack":
+                # A reply for Swift or NSCC says how long it waited at this host for its
                 # turn: from its creation when the data arrived (`packet.time`)
                 # to now, when the card starts to send it, in ns. The sender
                 # leaves this wait out of the fabric delay. The time to send the
                 # reply itself still counts, so the stamp is taken at the start.
                 packet.turnaround_ns = start - to_ns(packet.time)
+            elif packet.kind.startswith("falcon_"):
+                # Falcon counts from the last arrival, which can be earlier than the reply.
+                assert packet.turnaround_ns is not None
+                packet.turnaround_ns += start - to_ns(packet.time)
         else:
             # A sender's turn: move the round past it, then let it build the
             # frame. It learns when the card is free again, and may leave the

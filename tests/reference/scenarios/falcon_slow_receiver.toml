@@ -1,0 +1,98 @@
+# Falcon against small receivers: a buffer of 4 packets that is read slowly, and a window of 6
+# packets, which reports drops beyond it.
+seed = 5
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 8
+gpus_per_server = 1
+nics_per_asw = 8
+psws = 1
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 9
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 50000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+rx_packets = 4
+rx_service_gbps = 2
+min_tlp_ns = 20000
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 6]]
+[flow.traffic]
+initial_delay = 0.0
+size = 50000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+rx_window_packets = 6
+recovery = "distance"
+initial_fcwnd_packets = 12
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[2, 6]]
+[flow.traffic]
+initial_delay = 0.0
+size = 50000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+rx_window_packets = 6
+recovery = "distance"
+ooo_threshold = 0
+initial_fcwnd_packets = 12
+tx_window_packets = 10
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 6]]
+[flow.traffic]
+initial_delay = 0.0
+size = 30000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 100000
+[flow.traffic.falcon]
+min_cwnd_packets = 0.25
+initial_fcwnd_packets = 0.5
+base_target_ns = 2000
+hop_ns = 0

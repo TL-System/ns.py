@@ -24,7 +24,9 @@ from typing import cast
 import networkx as nx
 import simpy
 
+from ns.demux.adaptive import AdaptivePorts, Drill
 from ns.demux.fib_demux import SprayPorts
+from ns.demux.flow_label import FlowLabels, LabelPorts
 from ns.host.host import Host
 from ns.packet.packet import Packet
 from ns.port.port import Port
@@ -33,9 +35,10 @@ from ns.scheduler.base import Classifier, Scheduler, by_flow
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
+from ns.scheduler.trim import Trim
 from ns.switch.switch import FairPacketSwitch, SimplePacketSwitch
 from ns.topos.order import sort_nodes
-from ns.topos.routing import SprayFeedback, entropy_paths, spray_indices
+from ns.topos.routing import SprayFeedback, entropy_paths, spray_flow_key, spray_indices
 from ns.utils.schedule import Origin, to_ns
 
 # One direction of an edge, as (sending node, receiving node).
@@ -109,9 +112,10 @@ class Network:
     Traffic
     -------
     Call `route(flow_id, path)` for a fixed path or `spray(flow_id, paths)` to
-    spread packets over several paths. Replies have one fixed path in either
-    case. Send via `hosts[src].tx` (make it the `out` of a source) and
-    register receivers on the destination, as
+    spread packets over several paths. In both cases a reply retraces the packet
+    it answers unless you give a fixed return path. `route_by_label` and
+    `route_adaptive` let the switches choose. Send via `hosts[src].tx` (make it
+    the `out` of a source) and register receivers on the destination, as
     `hosts[dst].receivers[flow_id]`. Give TCP and RoCE endpoints `host=hosts[node]`.
 
     Measuring
@@ -186,6 +190,11 @@ class Network:
         whether every switch output stamps HPCC data packets with its queue and
         link state (HPCC is a congestion control that reads these stamps).
         Defaults to False.
+    trim: Trim or None
+        cuts data of `SelectiveRoCE` that finds no room at a switch output down
+        to its headers, instead of dropping it (see `ns.scheduler.trim`). Needs
+        `waiting_limit` or `ecn`. Not together with `pfc`, `credit`,
+        `buffer_size` or "WFQ". Defaults to None.
 
     Example
     -------
@@ -235,12 +244,15 @@ class Network:
         pfc: PFC | None = None,
         credit: Credit | None = None,
         telemetry: bool = False,
+        trim: Trim | None = None,
     ) -> None:
         # Refuse input that would otherwise fail later with a puzzling message.
         if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
             raise ValueError("Use a simple undirected graph without self-loops.")
         if waiting_limit < 0 or (buffer_size is not None and buffer_size < 0):
             raise ValueError("Packet limits must be nonnegative.")
+        if trim is not None and buffer_size is not None:
+            raise ValueError("Trimming needs a waiting_limit, not a buffer size.")
 
         for node, kind in graph.nodes(data="type"):
             if kind not in ("host", "switch"):
@@ -276,6 +288,9 @@ class Network:
         self.telemetry = telemetry
         self._routed: set[Hashable] = set()
 
+        # The switches that choose among equal links by load (`route_adaptive`), by node name.
+        self.drills: dict[Hashable, Drill] = {}
+
         # Every attempt to send a packet gets a unique ID. Each host takes every
         # `process_count`-th number, starting at its own origin number, where
         # the count is that of all senders: two for each edge.
@@ -296,6 +311,9 @@ class Network:
                 # A host spends credits only if its link leads into a switch.
                 credit=credit if graph.nodes[v]["type"] == "switch" else None,
             )
+
+            # Its selective RoCE senders check their settings against this.
+            host.trim = trim
 
             # The host is also the sender of its link.
             self.hosts[u] = self.ports[u, v] = host
@@ -324,6 +342,7 @@ class Network:
                     pfc=pfc,
                     credit=pools,
                     telemetry=telemetry,
+                    trim=trim is not None,
                 )
             else:
                 switch = FairPacketSwitch(
@@ -357,6 +376,9 @@ class Network:
                 # An ECN ramp limits the queue in bytes, which replaces the limit
                 # in packets.
                 port.waiting_limit = waiting_limit if ecn is None else 0
+                if trim is not None:
+                    assert isinstance(port, Scheduler)
+                    port.set_trim(trim, last_hop=v in self.hosts)
 
                 self.ports[u, v] = port
                 self.port_numbers[u, v] = i
@@ -423,7 +445,7 @@ class Network:
         # Skip the first link, since a host has only one way out.
         self._check_path(path)
         outputs = {u: self.port_numbers[u, v] for u, v in pairwise(path[1:])}
-        self._install(flow_id, outputs, path, reply_path)
+        self._install(flow_id, outputs, path, self._reply_ports(path, reply_path))
 
     def spray(
         self,
@@ -457,11 +479,13 @@ class Network:
         The key defaults to an integer flow ID. For a Days replay pass its
         `spray_flow_key`.
 
-        Replies retrace the first path unless you give a fixed `reply_path`.
+        Each reply retraces the packet it answers. A reply takes no turn
+        in the sequence. Give a fixed `reply_path` to override this choice.
         Paths can have different delays. Reordering can cause duplicate TCP
         ACKs and Go-back-N RoCE treats it as loss. Use selective recovery for
         RoCE. Days refuses to spray Go-back-N, HPCC and Swift. This method does
-        not know the transport, so it cannot check.
+        not check them. It refuses only BBR, which would measure every
+        reordered packet as a loss.
         """
         key = flow_id if flow_key is None else flow_key
         if not isinstance(key, int):
@@ -485,6 +509,7 @@ class Network:
         # locally first. A switch may be on just a few of the paths.
         first = paths[0]
         outputs: defaultdict[Hashable, SprayPorts] = defaultdict(SprayPorts)
+        reverse: defaultdict[Hashable, SprayPorts] = defaultdict(SprayPorts)
         for index, path in enumerate(paths):
             self._check_path(path)
             if path[0] != first[0] or path[-1] != first[-1]:
@@ -494,6 +519,16 @@ class Network:
 
             for u, v in pairwise(path[1:]):
                 outputs[u].ports[index] = self.port_numbers[u, v]
+            if reply_path is None:
+                # Index both directions by the forward choice. Even at a
+                # shared switch the reply then knows which way to go.
+                for u, v in pairwise(path[-2::-1]):
+                    reverse[u].ports[index] = self.port_numbers[u, v]
+
+        replies = reverse if reply_path is None else self._reply_ports(first, reply_path)
+        host = self.hosts[first[0]]
+        if not getattr(host.senders.get(flow_id), "accepts_spraying", True):
+            raise ValueError("BBR takes reordered packets for lost.")
 
         if mode != "feedback" and (hold is not None or saturated_pct is not None):
             raise ValueError("Only feedback spraying uses hold and saturated_pct.")
@@ -518,17 +553,18 @@ class Network:
 
                 # A mark may return while the packet waits at the host. Only
                 # the marks known at enqueue time can affect its path.
-                self._install(flow_id, outputs, first, reply_path)
-                sender = self.hosts[first[0]]
-                sender.spray_feedback[flow_id] = SprayFeedback(
+                self._install(flow_id, outputs, first, replies)
+                host.sprayed_flows.add(flow_id)
+                host.spray_feedback[flow_id] = SprayFeedback(
                     path_of, entropy_count, key, seed, hold_ns, saturated_pct
                 )
                 return
 
             # "ecmp": visit every value once per round, in the order that
             # "permute" uses for paths, and look up the path of each.
-            values = spray_indices(entropy_count, key, "permute", seed)
-            choices = (path_of(value) for value in values)
+            choices = spray_indices(entropy_count, key, "permute", seed)
+            if outputs:
+                outputs[first[1]].path_of = path_of
         else:
             if entropy_count is not None:
                 raise ValueError("Only ecmp and feedback spraying use entropy_count.")
@@ -544,19 +580,159 @@ class Network:
         if outputs:
             outputs[first[1]].choices = choices
 
-        self._install(flow_id, outputs, first, reply_path)
+        self._install(flow_id, outputs, first, replies)
+        host.sprayed_flows.add(flow_id)
 
-    def _install(
+    def route_by_label(
         self,
         flow_id: Hashable,
-        outputs: Mapping[Hashable, int | SprayPorts],
+        paths: Sequence[Sequence[Hashable]],
+        *,
+        seed: int = 0,
+        keys: tuple[int, int] | None = None,
+    ) -> None:
+        """Let every switch choose among equal links by a hash of the packet's flow label.
+
+        Give all shortest paths between two hosts of a fat tree (`ns.topos.fattree`) or a rail fabric
+        (`ns.topos.rail`), in the order of `ns.topos.routing.all_shortest_paths`. Data and replies
+        choose separately: a reply carries the label of the data packet that it answers, and its
+        switches hash it with a key of its own.
+
+        Both `SwiftRoCE` and `FalconRoCE` set labels. They keep the first label unless you pass
+        `plb=PLB()`. Call this method before creating the sender, which takes its labels from here.
+
+        The seed (default 0) fixes all choices. `keys` holds the number that stands for the flow in
+        the hashes, for data and for replies. By default both come from the seed, an integer flow ID
+        and the numbers of the two hosts, through `spray_flow_key`.
+        """
+        if not isinstance(seed, int):
+            raise ValueError("Give an integer seed for routing by label.")
+
+        # Check everything first, so that a bad path leaves every switch untouched.
+        self._check_equal_paths(paths, "routing by label")
+        src, dst = paths[0][0], paths[0][-1]
+
+        if keys is None:
+            if not isinstance(flow_id, int):
+                raise ValueError("Give keys= for a flow ID that is not an integer.")
+            a, b = self.hosts[src].origin.number, self.hosts[dst].origin.number
+            keys = (
+                spray_flow_key(seed, flow_id, a, b),
+                spray_flow_key(seed, flow_id, b, a, direction=1),
+            )
+
+        # One table for the data, one for the replies.
+        data = self._label_ports(paths, seed, keys[0])
+        reply = self._label_ports([path[::-1] for path in paths], seed, keys[1])
+        self._install(flow_id, data, paths[0], reply)
+        self.hosts[src].flow_labels[flow_id] = FlowLabels(seed, keys[0])
+
+    def _label_ports(
+        self, paths: Sequence[Sequence[Hashable]], seed: int, key: int
+    ) -> dict[Hashable, LabelPorts]:
+        """Collect the outputs of every switch on the paths, and its place on the way."""
+
+        # The hash takes the number of the switch in the network, not its name.
+        numbers = {switch: i for i, switch in enumerate(self.switches)}
+        hops = {u: hop for path in paths for hop, u in enumerate(path[1:-1])}
+        return {
+            u: LabelPorts(seed=seed, key=key, switch=numbers[u], hop=hops[u], outputs=outputs)
+            for u, outputs in self._outputs(paths).items()
+        }
+
+    def _outputs(self, paths: Sequence[Sequence[Hashable]]) -> dict[Hashable, list[int]]:
+        """List the outputs of each switch on the paths, in the order of the nodes behind them."""
+        outputs: defaultdict[Hashable, set[int]] = defaultdict(set)
+        for path in paths:
+            for u, v in pairwise(path[1:]):
+                outputs[u].add(self.port_numbers[u, v])
+        return {u: sorted(ports) for u, ports in outputs.items()}
+
+    def _check_equal_paths(self, paths: Sequence[Sequence[Hashable]], method: str) -> None:
+        """Check paths between two hosts of a fabric in which every switch knows the way."""
+        if not paths:
+            raise ValueError(f"Give at least one path for {method}.")
+        for path in paths:
+            self._check_path(path)
+            if (path[0], path[-1], len(path)) != (paths[0][0], paths[0][-1], len(paths[0])):
+                raise ValueError("Give paths of equal length between the same pair of hosts.")
+        for leaf in (paths[0][1], paths[0][-2]):
+            if self.graph.nodes[leaf].get("layer") not in ("edge", "rail"):
+                raise ValueError(f"{method.capitalize()} needs a fat tree or a rail fabric.")
+
+    def route_adaptive(
+        self, flow_id: Hashable, paths: Sequence[Sequence[Hashable]], *, seed: int = 0
+    ) -> None:
+        """Let every switch send each packet to a lightly loaded one of its equal links.
+
+        This is DRILL (see `ns.demux.adaptive`). Give all shortest paths between two hosts of a fat
+        tree (`ns.topos.fattree`) or a rail fabric (`ns.topos.rail`), in the order of
+        `ns.topos.routing.all_shortest_paths`. Links between the same two layers of switches need the
+        same rate. ACKs, NACKs and CNPs choose just as data do. They share each switch's
+        sequence of samples and its last choice with data going the same way.
+
+        Packets can overtake each other, which a Go-back-N sender takes for loss. So
+        `RoCEPacketGenerator` and `SwiftRoCE` refuse such a flow if it has more than one path. Use
+        `SelectiveRoCE`, TCP, or a source without recovery.
+
+        The seed (default 0) fixes the random samples and must be the same for all flows.
+        `drills[switch]` holds the state of a switch that has a choice.
+        """
+        if not isinstance(seed, int):
+            raise ValueError("Give an integer seed for adaptive routing.")
+        self._check_equal_paths(paths, "adaptive routing")
+        self._check_stage_rates()
+
+        # Check everything first, so that a bad call leaves every switch untouched.
+        numbers = {switch: i for i, switch in enumerate(self.switches)}
+        host = self.hosts[paths[0][0]]
+        drills: dict[Hashable, Drill] = {}
+
+        def ports_for(u: Hashable, ports: list[int]) -> AdaptivePorts:
+            # With one way out, draw nothing even if other traffic has a choice here.
+            if len(ports) == 1:
+                return AdaptivePorts(outputs=ports)
+            drill = drills.get(u) or self.drills.get(u)
+            if drill is None:
+                buffers = self.switches[u].egress_ports
+                drill = Drill(host.env, seed, numbers[u], buffers, ports)
+            if drill.seed != seed:
+                raise ValueError("Use the same seed for all flows with adaptive routing.")
+            if drill.outputs != ports:
+                raise ValueError(f"Switch {u!r} has other outputs too. Give all shortest paths.")
+            drills[u] = drill
+            return AdaptivePorts(outputs=ports, drill=drill)
+
+        data = {u: ports_for(u, ports) for u, ports in self._outputs(paths).items()}
+        reverse = self._outputs([path[::-1] for path in paths])
+        replies = {u: ports_for(u, ports) for u, ports in reverse.items()}
+        if drills:
+            sender = host.senders.get(flow_id)
+            if sender is not None and not getattr(sender, "accepts_reordering", True):
+                raise ValueError("Go-back-N and BBR take reordered packets for lost.")
+
+        self._install(flow_id, data, paths[0], replies)
+        self.drills.update(drills)
+        if drills:
+            host.reordered_flows.add(flow_id)
+
+    def _check_stage_rates(self) -> None:
+        """Refuse links of different rates between the same two layers (DRILL, section 3.4.3)."""
+        rates: dict[frozenset[Hashable], float] = {}
+        for (u, v), sender in self.ports.items():
+            if u in self.switches and v in self.switches:
+                stage = frozenset(self.graph.nodes[w].get("layer") for w in (u, v))
+                if rates.setdefault(stage, sender.rate) != sender.rate:
+                    raise ValueError(
+                        "Adaptive routing needs the same rate on all links of a stage."
+                    )
+
+    def _reply_ports(
+        self,
         path: Sequence[Hashable],
         reply_path: Sequence[Hashable] | None,
-    ) -> None:
-        """Check the return path before writing either forwarding table."""
-        if flow_id in self._routed:
-            raise ValueError(f"Flow {flow_id!r} is already routed.")
-
+    ) -> dict[Hashable, int]:
+        """Check a fixed return path and list its switch outputs."""
         # On an undirected graph the reverse of a valid path is always valid.
         if reply_path is None:
             reply_path = path[::-1]
@@ -564,14 +740,26 @@ class Network:
             self._check_path(reply_path)
             if reply_path[0] != path[-1] or reply_path[-1] != path[0]:
                 raise ValueError(f"The reply path must go from {path[-1]!r} back to {path[0]!r}.")
+        return {u: self.port_numbers[u, v] for u, v in pairwise(reply_path[1:])}
+
+    def _install(
+        self,
+        flow_id: Hashable,
+        outputs: Mapping[Hashable, int | SprayPorts],
+        path: Sequence[Hashable],
+        replies: Mapping[Hashable, int | SprayPorts],
+    ) -> None:
+        """Install both forwarding tables after all paths have been checked."""
+        if flow_id in self._routed:
+            raise ValueError(f"Flow {flow_id!r} is already routed.")
 
         # A switch visited in just one direction needs only that table entry.
         for u, output in outputs.items():
             fib = cast(dict[Hashable, int | SprayPorts], self.switches[u].demux.fib)
             fib[flow_id] = output
 
-        for u, v in pairwise(reply_path[1:]):
-            self.switches[u].demux.feedback[flow_id] = self.port_numbers[u, v]
+        for u, output in replies.items():
+            self.switches[u].demux.feedback[flow_id] = output
 
         # The sending host keeps the number of switches. An HPCC frame grows by
         # one stamp at each, and Swift allows more delay on a longer path.

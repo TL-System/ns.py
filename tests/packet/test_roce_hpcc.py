@@ -123,7 +123,7 @@ def test_short_tail_nacks_the_gap_and_retry_waits_a_full_wire_mtu() -> None:
         assert reply.hops == frame.hops and len(reply.hops) == 1
         assert reply.sent_time == frame.time
     assert sender.retransmissions == 2 and sender.timeouts == 0
-    assert cc.ai_bytes == 100
+    assert cc.ai_bytes == 80
     assert sender.snd_una == sender.bytes_emitted == sink.bytes_delivered == 150
     assert sink.bytes_received[0] == 224
 
@@ -348,6 +348,7 @@ def test_credits_must_cover_telemetry_even_for_a_single_short_frame() -> None:
         ({"min_rate": LINK + 1}, "min_rate"),
         ({"max_stage": 0}, "max_stage"),
         ({"target_ppm": 1000001}, "target_ppm"),
+        ({"mtu": 0}, "mtu"),
         ({"ai_bytes": 0}, "ai_bytes"),
         ({"int_bytes_per_hop": -1}, "int_bytes_per_hop"),
     ],

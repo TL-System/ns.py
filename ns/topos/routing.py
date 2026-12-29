@@ -268,16 +268,17 @@ def fat_tree_ecmp(paths: Sequence[list[int]], flow_hash: int) -> list[int]:
     return paths[group * width + core]
 
 
-def spray_flow_key(seed: int, semantic_seed: int, src: int, dst: int) -> int:
-    """Use Days' generator seed and host IDs to key the forward direction.
+def spray_flow_key(seed: int, semantic_seed: int, src: int, dst: int, *, direction: int = 0) -> int:
+    """Use Days' generator seed and host IDs to key one direction of a flow.
 
     Returns the `flow_key` that `spray` needs to repeat Days' choices. `seed` is
     the scenario's seed, and `semantic_seed` is the flow's generator seed in
     Days, a hash of the traffic the flow carries. `src` and `dst` are Days' host
-    numbers. Only data is sprayed, so the direction word is always zero.
+    numbers. The direction is zero for data. Only replies that are routed by label
+    have a key too, with `direction` 1 and `src` and `dst` exchanged.
     """
 
-    return mix(seed ^ int.from_bytes(b"SPRAY_KE"), semantic_seed, 0, src, dst)
+    return mix(seed ^ int.from_bytes(b"SPRAY_KE"), semantic_seed, direction, src, dst)
 
 
 @lru_cache(maxsize=4096)

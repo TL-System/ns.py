@@ -71,15 +71,16 @@ def test_partial_ack_deflation_and_duplicate_inflation() -> None:
         assert not cc.on_ack(0, 0, 0, ece=True)  # no flight
     for _ in range(3):
         cc.on_ack(10000, 0, 20000, ece=True)
-    assert (cc.cwnd, cc.ssthresh, cc.alpha) == (13000, 10000, 1)
+    # Only the two-segment window counts, so the minimum threshold applies.
+    assert (cc.cwnd, cc.ssthresh, cc.alpha) == (5000, 2000, 1)
     assert cc.on_ack(20000, 500, 20000, ece=False)
-    assert (cc.cwnd, cc.alpha) == (12500, 15 / 16)
+    assert (cc.cwnd, cc.alpha) == (4500, 15 / 16)
     assert not cc.on_ack(30000, 500, 20000, ece=True)
-    assert cc.cwnd == 13500
+    assert cc.cwnd == 5500
     assert cc.on_ack(40000, 19000, 20000, ece=True)
     assert cc.cwnd == 1000  # even a large partial ACK leaves one MSS
     cc.on_ack(50000, 21000, 22000, ece=True)
-    assert cc.cwnd == 10000
+    assert cc.cwnd == 2000
 
 
 def test_timeout_preserves_marks_and_guarded_acks_grow_even_with_ece() -> None:
@@ -87,13 +88,13 @@ def test_timeout_preserves_marks_and_guarded_acks_grow_even_with_ece() -> None:
     cc.on_ack(0, 1000, 2000, ece=False)
     cc.on_ack(10000, 2000, 10000, ece=True)
     cc.on_timeout(now_ns=20000, next_seq=10000)
-    assert (cc.cwnd, cc.ssthresh) == (1000, 4000)
+    assert (cc.cwnd, cc.ssthresh) == (1000, 2000)
     assert cc.on_ack(30000, 3000, 10000, ece=True)
     assert (cc.cwnd, cc.alpha) == (2000, 241 / 256)
     assert not cc.on_ack(40000, 11000, 12000, ece=True)
-    assert cc.cwnd == 3000
+    assert cc.cwnd == 4000
     cc.on_ack(50000, 13000, 14000, ece=True)
-    assert cc.cwnd == 3000 * (131072 - cc.alpha_q16) // 131072
+    assert cc.cwnd == 4000 * (131072 - cc.alpha_q16) // 131072
 
 
 def test_more_marked_bytes_never_give_a_larger_window() -> None:
@@ -127,9 +128,9 @@ def test_ack_is_capped_at_sent_bytes_and_cuts_stop_at_one_mss() -> None:
     assert (cc.cwnd, cc.window_end) == (100, 200)
 
 
-def test_days_trace_rounds_marked_bytes_loss_and_credit() -> None:
-    # Days fa99eb3, TcpCongestionControl::dctcp(1001). The partial bytes
-    # give a non-binary marked fraction and the third duplicate an odd flight.
+def test_rounding_of_marked_bytes_loss_and_credit() -> None:
+    # Replay the inputs of Days fa99eb3 with the new loss rule. On the third duplicate
+    # 5005 bytes are outstanding, but the mark left a window of just 1816.
     cc = DCTCP(mss=1001)
     events = [
         # SND.NXT, ACK, ECE, alpha * 65536, cwnd, ssthresh, CA credit
@@ -139,12 +140,12 @@ def test_days_trace_rounds_marked_bytes_loss_and_credit() -> None:
         (6006, 3004, True, 59647, 1816, 1816, 0),
         (8008, 3004, True, 59647, 1816, 1816, 0),
         (8008, 3004, True, 59647, 1816, 1816, 0),
-        (8009, 3004, True, 59647, 5505, 2502, 0),
-        (9009, 3505, False, 59647, 5004, 2502, 0),
-        (9009, 8009, True, 59605, 2502, 2502, 0),
-        (10010, 8010, False, 59605, 2502, 2502, 1),
-        (11011, 9100, True, 59972, 1357, 1357, 0),
-        (11011, 10200, False, 59972, 1357, 1357, 1100),
+        (8009, 3004, True, 59647, 5005, 2002, 0),
+        (9009, 3505, False, 59647, 4504, 2002, 0),
+        (9009, 8009, True, 59605, 2002, 2002, 0),
+        (10010, 8010, False, 59605, 2002, 2002, 1),
+        (11011, 9100, True, 59972, 1085, 1085, 0),
+        (11011, 10200, False, 59972, 2086, 1085, 15),
     ]
     for now, (nxt, ack, ece, alpha, cwnd, threshold, credit) in enumerate(events, 17):
         cc.on_ack(now, ack, nxt, ece)

@@ -225,6 +225,19 @@ def test_lost_first_frame_replays_the_suffix_including_a_short_tail() -> None:
     assert to_ns(env.now) == 330
 
 
+def test_delayed_ack_with_one_packet_window_can_stall_without_a_timeout() -> None:
+    env = simpy.Environment()
+    a, b = Host(env, LINK), Host(env, LINK)
+    a.out, b.out = b, a
+    sink = SwiftSink(env, host=b, size=3000, ack_every_packets=3)
+    sender = SwiftRoCE(
+        env, Flow(0, 0, 1, size=3000), host=a, mtu=1000, rto=0, sink=sink, cc=Swift()
+    )
+    env.run()
+    assert sink.bytes_delivered == sender.bytes_emitted == 1000
+    assert sender.snd_una == 0 and not sender.action.triggered
+
+
 def test_only_a_frame_in_flight_can_time_out() -> None:
     env = simpy.Environment()
     a, b = Host(env, LINK), Host(env, LINK)

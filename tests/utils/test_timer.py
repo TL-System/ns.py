@@ -1,7 +1,21 @@
 import pytest
 import simpy
 
+from ns.utils.schedule import seconds
 from ns.utils.timer import Timer
+
+
+def test_long_backoff_does_not_requeue_the_same_deadline() -> None:
+    # After 42 doublings of a 30 µs timeout the next expiry rounds down
+    # by 16 ns when the SimPy clock is converted back to nanoseconds.
+    env = simpy.Environment(initial_time=seconds((2**42 - 1) * 30_000))
+    seen: list[int] = []
+    Timer(env, 1, seen.append, seconds(2**42 * 30_000))
+    for _ in range(10):
+        if seen:
+            break
+        env.step()
+    assert seen == [1]
 
 
 def test_timer_calls_a_one_shot_callback_once_and_finishes():

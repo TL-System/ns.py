@@ -77,7 +77,7 @@ def model(
     slots = [i for i, weight in enumerate(weights) for _ in range(weight)]
     quantum = [1500 * weight // min(weights) for weight in weights]
     credit = [0] * len(weights)
-    cursor = 0
+    cursor = len(weights) - 1 if name == "drr" else 0
 
     while pending or waiting:
         if not waiting:
@@ -105,18 +105,13 @@ def model(
             chosen = next(p for p in waiting if p.cls == slots[cursor])
             cursor = (cursor + 1) % len(slots)
         elif name == "drr":
-            # Keep only the first arrival of each class. Try all affordable
-            # heads from the cursor onward before any new round of grants.
+            # Finish this visit, then walk one class at a time. Give credit
+            # only on reaching a class whose first packet needs it.
             heads = {p.cls: p for p in reversed(waiting)}
-            while True:
-                ready = [c for c, p in heads.items() if c >= cursor and p.size <= credit[c]]
-                if ready:
-                    cursor = min(ready)
-                    break
-                cursor = 0
-                for c, p in heads.items():
-                    if p.size > credit[c]:
-                        credit[c] += quantum[c]
+            while cursor not in heads or heads[cursor].size > credit[cursor]:
+                cursor = (cursor + 1) % len(weights)
+                if cursor in heads and heads[cursor].size > credit[cursor]:
+                    credit[cursor] += quantum[cursor]
             chosen = heads[cursor]
             credit[cursor] -= chosen.size
             if sum(p.cls == cursor for p in waiting) == 1:

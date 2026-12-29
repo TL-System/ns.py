@@ -166,7 +166,7 @@ class DCTCP(TCPReno):
         if self.in_fast_recovery:
             self.more_dupacks_received()
         elif self.duplicate_acks == 3 and not self.recovery_high_sequence:
-            # Enter fast recovery as Reno does, halving from the bytes in flight.
+            # A cut for marks may already have shrunk the window. Reno halves at most that window.
             self.set_before_control(now_ns, next_seq - self._last_ack)
             self.consecutive_dupacks_received()
             self.in_fast_recovery = True
@@ -178,6 +178,8 @@ class DCTCP(TCPReno):
     def on_timeout(self, now_ns: int, next_seq: int) -> None:
         """Enter Reno slow start without resetting the ECN observation."""
         self.set_before_control(now_ns, next_seq - self._last_ack)
+        if self.in_fast_recovery or self._last_ack < self.recovery_high_sequence:
+            self.retransmission_lost(self.in_fast_recovery)
         self.timer_expired()
 
         # End any fast recovery, and set the guard at the data sent so far.

@@ -63,7 +63,7 @@ PFC counts whole bytes and rounds a fractional packet size up. A PAUSE and a RES
 - If several receivers hold a priority, all of them must resume it before the sender transmits it.
 - A paused priority also holds its packets for other destinations. Other priorities remain eligible, even within the same scheduling class.
 - A stopped link finishes its current transmission, then schedules nothing until a packet can go.
-- While paused, DRR keeps unused bytes, WRR can end a visit, and WFQ keeps the finish tags while its fluid clock advances.
+- A fully paused DRR class keeps its unused credit and earns nothing. On its next visit it spends that credit first if it covers the next eligible packet. WRR can end a visit during a pause. WFQ keeps the finish tags while its fluid clock advances.
 
 ## Which senders can pause
 

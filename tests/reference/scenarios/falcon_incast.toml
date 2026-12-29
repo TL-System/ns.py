@@ -1,0 +1,92 @@
+# Four Falcon flows to one host over a short queue. Three find their losses by RACK, a probe or the
+# timeout, one by distance.
+seed = 3
+duration = 1.0
+
+[topology]
+category = "SpectrumX"
+[topology.spectrum_x]
+gpus = 8
+gpus_per_server = 1
+nics_per_asw = 8
+psws = 1
+gpu_type = "H100"
+nic_rate_bps = 8000000000
+uplink_rate_bps = 8000000000
+nvlink_rate_bps = 2400000000000
+link_delay_ns = 300
+nvlink_delay_ns = 25
+[routing]
+policy = "SimAiEcmp"
+
+[switch]
+capacity = 10
+discipline = "FIFO"
+drop = "TailDrop"
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60040
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[1, 7]]
+[flow.traffic]
+initial_delay = 0.0
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+min_tlp_ns = 20000
+initial_fcwnd_packets = 16
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[2, 7]]
+[flow.traffic]
+initial_delay = 0.000002
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 150000
+[flow.traffic.falcon]
+recovery = "distance"
+initial_fcwnd_packets = 6
+base_target_ns = 6000
+hop_ns = 500
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[3, 7]]
+[flow.traffic]
+initial_delay = 0.000004
+size = 40000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "falcon"
+retransmit_timeout_ns = 60000
+[flow.traffic.falcon]
+rack_rtt_factor = 1.5
+ack_request_log2 = 2
+ack_timeout_ns = 2000
+base_target_ns = 6000
+hop_ns = 500

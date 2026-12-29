@@ -9,8 +9,8 @@ doubles every round trip (RTT). Once it reaches `ssthresh`, the slow-start thres
 "congestion avoidance" and grows by about one segment per round trip. A segment is the most data one
 packet carries, `mss` bytes. Three duplicate ACKs (the receiver asking for the same byte again)
 reveal one lost segment: the sender resends it at once ("fast retransmit"), sets the threshold to
-half of what was in flight, and stays in "fast recovery" until the hole is filled. A retransmission
-timeout is a worse sign: the window falls back to one segment and slow start begins again.
+half the flight covered by the window, and stays in "fast recovery" until the hole is filled.
+After a timeout the window falls back to one segment and slow start begins again.
 
 Windows, flight sizes, and ACK credit are bytes. The transport, meaning the TCP sender in
 `ns/packet/tcp_generator.py`, owns recovery frontiers (up to which byte a recovery lasts);
@@ -20,8 +20,9 @@ controllers choose the window response to each feedback event.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from enum import Enum, auto
-from typing import Final
+from typing import Final, Literal
 
 
 class LossEvent(Enum):
@@ -45,7 +46,8 @@ class CongestionControl:
     * `partial_ack_received`, when an ACK in fast recovery acknowledges some new data, but not all
       that was in flight when recovery began.
     * `dupack_over`, when an ACK covers all of it: leave fast recovery.
-    * `timer_expired`, when the retransmission timer fires.
+    * `timer_expired`, when the retransmission timer fires. If the segment that it is for belongs to an
+      earlier loss that is still being repaired, `retransmission_lost` comes just before.
 
     `DCTCP` is the exception: the sender hands it each ACK and timeout through methods of its own.
 
@@ -99,6 +101,13 @@ class CongestionControl:
         """Actions to be taken when a timer expired."""
         raise NotImplementedError("timer_expired must be implemented by subclasses.")
 
+    def retransmission_lost(self, in_fast_recovery: bool) -> None:
+        """Optional hook just before `timer_expired`: an earlier loss is not yet repaired.
+
+        Either a fast recovery goes on, or the oldest missing byte was sent before an earlier timeout.
+        """
+        _ = in_fast_recovery
+
     def dupack_over(self) -> None:
         """Actions to be taken when a new ack is received after previous dupacks."""
         raise NotImplementedError("dupack_over must be implemented by subclasses.")
@@ -133,6 +142,48 @@ class CongestionControl:
         _ = (acknowledged_bytes, current_time)
 
 
+# What a timeout interrupts: a fast recovery, or the repair after an earlier timeout.
+type Repair = Literal["fast_recovery", "timeout"]
+
+
+def loss_flight(flight: float | None, window_bytes: float) -> float:
+    """Bytes to count at fast retransmit or timeout.
+
+    Data sent on duplicate ACKs can still be outstanding after the window shrinks.
+    Count at most the uninflated window. A direct call may have no flight measurement.
+    """
+    return window_bytes if flight is None else min(flight, window_bytes)
+
+
+def windows_after_timeout[W: (int, float)](
+    repair: Repair | None,
+    flight: float | None,
+    cwnd: W,
+    ssthresh: W,
+    one: W,
+    prior: W,
+    to_bytes: Callable[[W], float],
+    cut: Callable[[float], W],
+) -> tuple[W, W]:
+    """The new threshold at a timeout, and the window that CUBIC remembers from before it.
+
+    In fast recovery the old threshold is the window before duplicate ACKs inflated it.
+    When a retransmission is lost the threshold cannot rise (RFC 5681 §4.3).
+
+    Windows can have any unit: `one` is a segment, `to_bytes` converts to bytes, and `cut` gives the
+    threshold for a number of bytes in flight. `prior` is the window that CUBIC remembers now.
+    """
+    if repair == "timeout" and cwnd == one:
+        # No ACK has let the window grow since the last timeout, so it is the same segment again.
+        # RFC 5681 §3.1 holds the threshold then.
+        return ssthresh, prior
+    window = ssthresh if repair == "fast_recovery" else cwnd
+    threshold = cut(loss_flight(flight, to_bytes(window)))
+    if repair is not None:
+        threshold = min(ssthresh, threshold)
+    return threshold, window
+
+
 class LossBasedCongestionControl(CongestionControl):
     """Shared bookkeeping for Reno-like algorithms that respond to loss.
 
@@ -143,8 +194,8 @@ class LossBasedCongestionControl(CongestionControl):
     The parameters are those of `CongestionControl`.
     """
 
-    # The fraction of the bytes in flight that a loss takes away from the threshold, after three
-    # duplicate ACKs and after a timeout. (CUBIC gives `beta` the opposite meaning, what is kept.)
+    # The fraction taken off the covered flight after three duplicate ACKs or a timeout.
+    # CUBIC gives `beta` the opposite meaning, what is kept.
     beta: float = 0.5
     beta_timeout: Final[float] = 0.5
 
@@ -163,6 +214,9 @@ class LossBasedCongestionControl(CongestionControl):
         self.flight_size: float | None = None
         self.current_time: float = 0
 
+        # Set by `retransmission_lost` until the timeout that follows.
+        self._repair: Repair | None = None
+
         # Acknowledged bytes not yet spent on a window increase in congestion avoidance.
         self.ca_credit: float = 0
 
@@ -170,6 +224,10 @@ class LossBasedCongestionControl(CongestionControl):
         """Record time in seconds and outstanding bytes before applying feedback."""
         self.current_time = current_time
         self.flight_size = packet_in_flight
+
+    def retransmission_lost(self, in_fast_recovery: bool) -> None:
+        """Remember what the timeout interrupts."""
+        self._repair = "fast_recovery" if in_fast_recovery else "timeout"
 
     def ack_received_bytes(
         self, acknowledged_bytes: int, rtt: float | None, current_time: float
@@ -198,12 +256,18 @@ class LossBasedCongestionControl(CongestionControl):
 
     def timer_expired(self, packet: object | None = None) -> None:
         """RFC 5681 timeout handling: lower the threshold and restart from one segment."""
-        # The new threshold is based on the bytes in flight. Without that number, the window
-        # stands in for it.
         prev_cwnd = self.cwnd
-        flight = prev_cwnd if self.flight_size is None else self.flight_size
-        self.flight_size = None
-        self.ssthresh = self._ssthresh_after_loss(flight, LossEvent.TIMEOUT)
+        self.ssthresh, _ = windows_after_timeout(
+            self._repair,
+            self.flight_size,
+            prev_cwnd,
+            self.ssthresh,
+            self.mss,
+            0,
+            to_bytes=lambda window: window,
+            cut=lambda size: self._ssthresh_after_loss(size, LossEvent.TIMEOUT),
+        )
+        self.flight_size = self._repair = None
 
         # Reset to one MSS per RFC 5681 §3.1, so slow start follows.
         self.cwnd = self.mss
@@ -230,9 +294,8 @@ class LossBasedCongestionControl(CongestionControl):
 
     def consecutive_dupacks_received(self, packet: object | None = None) -> None:
         """Standard fast retransmit / fast recovery entry."""
-        # As for a timeout, the threshold follows the bytes in flight.
         prev_cwnd = self.cwnd
-        flight = prev_cwnd if self.flight_size is None else self.flight_size
+        flight = loss_flight(self.flight_size, prev_cwnd)
         self.flight_size = None
         self.ssthresh = self._ssthresh_after_loss(flight, LossEvent.FAST_LOSS)
 

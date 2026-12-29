@@ -1,0 +1,99 @@
+---
+title: NSCC
+description: Control the window by ECN marks and queueing delay together, the congestion control of Ultra Ethernet.
+---
+
+**Not yet compared with Days.** The [ns.py tests](../../../../tests/packet/test_roce_nscc.py) cover both trimmed and dropped packets.
+
+NSCC (network-signal congestion control) keeps a window of bytes. Each ACK brings an ECN mark or none, and a round trip, from which the sender takes the delay in queues. Together they decide what happens to the window. The [controller](../../../../ns/flow/nscc.py) follows section 3.6.13 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). It works with [`SelectiveRoCE`](selective-recovery.mdx).
+
+Two hosts send to a third one over links of 100 Gbit/s. The bandwidth-delay product is 58,000 bytes. The second one starts 100 µs later, and the two windows become about equal:
+
+```python title="nscc.py"
+import networkx as nx
+import simpy
+
+from ns.flow.flow import Flow
+from ns.flow.nscc import NSCC
+from ns.packet.roce_generator import SelectiveRoCE
+from ns.packet.roce_sink import SelectiveRoCESink
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.trim import Trim
+from ns.topos.network import Network
+
+graph = nx.star_graph(["switch", "a", "b", "c"])
+for node in graph:
+    graph.nodes[node]["type"] = "switch" if node == "switch" else "host"
+
+env = simpy.Environment()
+ramp = ECNRamp(12_000, 46_000, pmax=1, capacity=290_000, mark_at="departure")
+net = Network(env, graph, rate=100e9, delay=1e-6, ecn=ramp, trim=Trim(capacity=58_000))
+
+windows = []
+for src, start in (("a", 0), ("b", 100e-6)):
+    net.route(src, [src, "switch", "c"])
+    sink = SelectiveRoCESink(env, host=net.hosts["c"], size=5_000_000, mtu=4000)
+    flow = Flow(src, src, "c", size=5_000_000, start_time=start)
+    cc = NSCC(base_rtt_ns=4_660)
+    SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, cc=cc)
+    windows.append(cc)
+
+for us in (50, 110, 150, 200, 300, 400):
+    env.run(until=us * 1e-6)
+    print(us, "us:", [cc.cwnd for cc in windows], net.ports["switch", "c"].total_packets(), "waiting")
+```
+
+```text title="Output"
+50 us: [87225, 87375] 0 waiting
+110 us: [87225, 87375] 28 waiting
+150 us: [64938, 64163] 24 waiting
+200 us: [45111, 44302] 8 waiting
+300 us: [52247, 51646] 9 waiting
+400 us: [48682, 51828] 10 waiting
+```
+
+## The four cases
+
+"Delay" is the round trip of the packet minus the shortest round trip seen so far, and without the time that the ACK waited at the card of the receiver.
+
+| | Delay below the target | Delay at the target or above |
+| --- | --- | --- |
+| **Not marked** | Proportional increase: the less delay, the more. | Fair increase, the same for every flow. |
+| **Marked** | Nothing. | Decrease by up to one half, if the average delay is above the target too. At most once per round trip. |
+
+An increase is applied after 8 packets have arrived, or after one base round trip. Two more rules handle the extremes:
+
+- **Fast increase.** When a whole window of bytes saw less than 1 µs of delay, the window grows with every ACK.
+- **Quick adapt.** Once per round trip and target delay, the sender looks at how much has arrived. If packets were [trimmed](../queues/trimming.mdx) and less than an eighth of the largest window arrived, the window becomes what arrived.
+
+A trimmed packet, and each packet that a timeout takes for lost, also takes its size from the window. The [selective sender](selective-recovery.mdx#timeouts) doubles its wait on a timeout. A NACK uses up no retry.
+
+## Parameters
+
+`NSCC(base_rtt_ns, target_qdelay_ns=None, qa_threshold_ns=None)`. Give each flow its own.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `base_rtt_ns` | Round trip of a full packet on the longest path without queues. | required |
+| `target_qdelay_ns` | Target of the queueing delay. | `base_rtt_ns`, or 3/4 of it with trimming |
+| `qa_threshold_ns` | A longer delay also starts quick adapt. | 4 times `base_rtt_ns`, or never with trimming |
+
+`base_rtt_ns` counts from the start of the data packet to the arrival of its ACK, so it includes the time to send the packet on every link. Rather choose it too long than too short. Shorter samples lower it, but nothing raises it.
+
+The largest window, with which every flow starts, is 1.5 times the product of `base_rtt_ns` and the rate of the slower link of the two hosts. Read `cc.cwnd`, `cc.inflight` and `cc.avg_delay_q16` (in 1/65536 ns) while the simulation runs.
+
+## With the sender
+
+- Repeated packets wait for the window as well. With other controllers they pass it.
+- The sender paces at the rate of the slower link of the two hosts. `window` and `rate` must stay unset.
+- [Marks at departure](../queues/ecn.mdx#mark-at-departure) suit NSCC better than marks at arrival. The specification recommends `kmin` and `kmax` of 0.2 and 0.8 bandwidth-delay products with `pmax=1`.
+- Without trimming, only the timeout finds a loss. It takes all packets on their way for lost, so the window falls by all their bytes.
+
+## Differences from the specification
+
+- Each flow has its own controller. In Ultra Ethernet all connections between two hosts in one traffic class share one.
+- The controller of the receiver, which can limit the senders by credits, is left out.
+- If an ACK arrives for a packet that a timeout took for lost, and that is not yet sent again, its bytes are added back to `inflight`. The pseudocode would subtract them twice.
+- Values are integers, and divisions round down. The specification leaves this open.
+
+[`examples/nscc.py`](../../../../examples/nscc.py) compares NSCC with a fixed rate in an incast of eight hosts.

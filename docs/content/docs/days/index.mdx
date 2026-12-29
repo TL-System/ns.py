@@ -5,6 +5,8 @@ description: What it means that ns.py and Days agree byte for byte, and how to c
 
 Two simulators of one protocol usually differ in small ways: which of two packets that arrive together goes first, or how a time is rounded. ns.py settles each of these like [Days](https://days.sh), a network simulator written in Rust by the same author, from which large parts of ns.py are ported. So you can study a protocol in readable Python and check the run against a second simulator.
 
+The newer protocols are listed under [Not yet compared with Days](#not-yet-compared-with-days).
+
 For one scenario, **exact** means that all bytes of these three CSV files match a Days run with `--engine scalar --observe full`:
 
 | File | Contents |
@@ -14,6 +16,13 @@ For one scenario, **exact** means that all bytes of these three CSV files match 
 | `packets.csv` | Its flow, size, route and congestion mark. |
 
 This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. It holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and its congestion controls, routing and spraying, and the collectives. The [protocols](../protocols.mdx) page lists what both have.
+
+## Not yet compared with Days
+
+- [TCP with SACK](../transport/sack.mdx), [BBR](../transport/bbr.mdx), [NSCC](../transport/nscc.mdx) and [Falcon](../transport/falcon.mdx).
+- [Protective load balancing (PLB)](../transport/plb.mdx), [packet trimming](../queues/trimming.mdx) and [clear-to-send](../collectives/clear-to-send.mdx).
+- [Adaptive routing](../routing/adaptive.mdx) for both data and replies.
+- [ECN marks at departure](../queues/ecn.mdx#mark-at-departure).
 
 ## Run the check
 
@@ -40,7 +49,7 @@ The [checker](../../../../scripts/compare_days.py) builds hosts, switch ports an
 
 ## Run Days yourself
 
-With a Days binary ([how to build it](../../../../tests/reference/days/README.md#regeneration)), compare a new TOML scenario, or run 200 random incasts (many senders into one port) for one queue discipline:
+With Days [built from `c2ea0aa7f`](../../../../tests/reference/days/README.md#fresh-comparisons), you can compare a new TOML scenario or run 200 random incasts (many senders into one port) for each queue discipline.
 
 ```sh
 DAYS=/path/to/days
@@ -57,7 +66,7 @@ do
     uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
         --mechanism "$mechanism" --seed 20261226 --cases 200
 done
-for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed dcqcn dcqcn-mixed \
+for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed \
     selective selective-mixed selective-dcqcn selective-dcqcn-mixed hpcc hpcc-mixed \
     swift swift-mixed
 do
@@ -68,14 +77,16 @@ done
 
 Days writes into a temporary directory. Further scripts for routing and collectives are on [Scenarios and their options](scenarios.mdx). What each script builds:
 
-- The [incasts](../../../../tests/exact/random_fifo.py) use fractional transmission times and make packets from different senders reach the same port in the same nanosecond. The lower sending port number wins the first waiting slot, even when its packet left later. Each scenario must have a tie where some packets enter and others drop. Without `--discipline` the queue is FIFO. The four runs with a scheduler use more flows than classes and include packets larger than the base quantum of DRR (the bytes a class gets per round).
+- The [incasts](../../../../tests/exact/random_fifo.py) use fractional transmission times and make packets from different senders reach the same port in the same nanosecond. The lower sending port number wins the first waiting slot, even when its packet left later. Each scenario must have a tie where some packets enter and others drop. Without `--discipline` the queue is FIFO. The four runs with a scheduler use more flows than classes and include packets larger than the base quantum of [DRR](../queues/schedulers.mdx#deficit-round-robin), the smallest grant in bytes at the start of a visit.
 - The [fabric cases](../../../../tests/exact/random_fabric.py) rotate through all five disciplines. Add `--discipline DRR` to run every case with DRR, for example. Each sender has two constant flows that share a card and a trunk to different destinations. Rates and delays vary per edge. PFC cases turn control of the hosts on and off. Some runs combine marking with PFC or credits. Each run must drain, and a mismatch prints the seed, the scenario and the first record that differs.
 
 ## Where a run stops
 
 A Days run includes the last nanosecond of its `duration`, while SimPy stops just before `until`. For a duration of `d` nanoseconds, run until `seconds(d + 1)`, with `seconds` from `ns.utils.schedule`.
 
-Give the same time to sources that can still have packets to send then: `finish` for a `ConstantSource`, and `finish_time` of the `Flow` for a `DCQCNSource`. These sources reserve the ID of their next packet in advance. As in Days, they then reserve none for a packet after the stop, except for the first packet of each flow. Without the stop time, later packets of the same host would have different IDs than in Days.
+Pass the same stop time as `finish` to `ConstantSource` and as `Flow.finish_time` to `DCQCNSource`. These sources reserve packet IDs in advance. After the first packet, the stop time keeps them from reserving IDs for packets beyond the run.
+
+For [clear-to-send](../collectives/clear-to-send.mdx#flow-and-packet-ids) with `consume_ns`, pass the stop time as `finish` to `RendezvousCollective`. In ns.py a copy that would end at or after the stop takes no packet ID.
 
 To write these CSVs from your own simulation, see [monitors](../building/monitors.mdx).
 

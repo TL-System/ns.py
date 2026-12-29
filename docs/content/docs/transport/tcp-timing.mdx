@@ -51,7 +51,7 @@ The sink saw 246 bytes arrive and delivered 123.
 
 ## What the models leave out
 
-This transport model omits connection handshakes, TCP timestamps, SACK (selective acknowledgment), receive-window limits and delayed ACKs.
+This transport model omits connection handshakes, TCP timestamps, receive-window limits and delayed ACKs. `TCPPacketGenerator` also omits SACK (selective acknowledgment), which has [a sender of its own](sack.mdx).
 
 ## Units and segments
 
@@ -115,6 +115,10 @@ Each connection has one retransmission timer, for its oldest outstanding range.
 | Partial ACK in fast recovery | The next hole is retransmitted. The recovery frontier stays. |
 | ACK that covers the bytes outstanding at entry | Fast recovery ends. |
 | Advancing ACK below the recovery point after a timeout | The next hole is retransmitted too. |
+
+At fast retransmit and timeout the sender counts at most one window of the bytes in flight. In fast recovery it uses the old threshold as the window, since duplicate ACKs have added to the window. Even after the ACK that ends recovery, many more bytes can still be in flight than the window allows.
+
+At a timeout the window falls to one segment. If the sender is still repairing a loss, the new threshold cannot exceed the old one (RFC 5681 section 4.3). If the timer expires again for the same segment, the threshold stays the same (section 3.1). CUBIC also keeps the window it saved at the last cut, including any fraction of a byte (RFC 9438 section 4.1.2).
 
 The send loop finishes the current `put()` before it retransmits, and checks that the requested range is still missing.
 

@@ -232,17 +232,17 @@ def test_exhaustion_stops_a_paced_flow_and_ignores_late_acks() -> None:
         Flow(0, 0, 1, size=300),
         host=a,
         sink=sink,
-        rate=1e9,
+        rate=5e8,
         retry_limit=2,
         rto=seconds(200),
     )
-    # The next turn (800 ns) is later than all three timeout instants.
+    # The next turn (1600 ns) is later than the expiries at 200, 600 and 1400 ns.
     assert env.run(until=sender.action) is False
-    assert to_ns(env.now) == 600 and sender.exhausted
+    assert to_ns(env.now) == 1400 and sender.exhausted
     assert sender.retry_count == 2 and sender.timeouts == 3
     assert sender.retransmissions == 0
     env.run()
-    assert to_ns(env.now) == 600
+    assert to_ns(env.now) == 1400
     b.resume(0)
     env.run()
     assert sender.snd_una == 0 and sender.bytes_emitted == 100
@@ -315,14 +315,14 @@ def test_the_end_freezes_dcqcn_and_releases_a_paused_turn(by_timeout: bool) -> N
     a, b = Host(env, 8e9), Host(env, 8e9)
     a.out = sent = PacketSink(env)
     sink = SelectiveRoCESink(env, host=b, size=200, mtu=100)
-    cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=199)
+    cc = DCQCN(8e9, g=0, rate_decrease_interval_ns=359)
     sender = SelectiveRoCE(
         env,
         Flow(0, 0, 1, size=200),
         host=a,
         sink=sink,
         cc=cc,
-        rto=seconds(160 if by_timeout else 400),
+        rto=seconds(160 if by_timeout else 600),
         retry_limit=1,
     )
     marked = SelectiveAck(0, 64, 100)
@@ -333,13 +333,13 @@ def test_the_end_freezes_dcqcn_and_releases_a_paused_turn(by_timeout: bool) -> N
     if not by_timeout:
         last = SelectiveAck(0, 64, 0)
         last.ack = 200
-        call_at(env, 320, sender.put, last)
+        call_at(env, 480, sender.put, last)
     env.run(until=seconds(310))
     assert sender.waiting == by_timeout  # The repair is held on the card.
     call_at(env, 500, a.resume, 0)
     env.run()
     assert sender.exhausted == by_timeout and not sender.waiting
-    # The cut due at 320 precedes a timeout, but follows an arriving ACK.
+    # The cut due at 480 precedes a timeout, but follows an arriving ACK.
     assert sender.rate == cc.rate == (4_000_000_000 if by_timeout else 8_000_000_000)
     assert sent.packets_received[0] == 2 and sender.retransmissions == 0
 

@@ -112,12 +112,12 @@ for buffer_size in (10, 100, 1000):
 ```
 
 ```text title="Output"
-Room for 10: 1277 dropped, done at 4099 and 3120 ms
-Room for 100: 391 dropped, done at 1096 and 174 ms
+Room for 10: 61 dropped, done at 80 and 1101 ms
+Room for 100: 65 dropped, done at 1096 and 160 ms
 Room for 1000: 0 dropped, done at 101 and 160 ms
 ```
 
-With room for 1000 packets nothing is lost, and both flows are done after the 160 ms that 2 MB need on this link. With less room, some flows take seconds. When so many packets are lost that too few ACKs come back to report the loss, TCP waits for its retransmission timeout, which is at least one second.
+With room for 1000 packets nothing is lost, and both flows are done after the 160 ms that 2 MB need on this link. With room for 10 or 100 packets, one flow takes over a second. When too few ACKs come back to report a loss, TCP waits for its retransmission timeout, which is at least one second.
 
 ## Where to go next
 

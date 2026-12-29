@@ -1,0 +1,126 @@
+---
+title: Falcon
+description: Repair single packets after a loss, found by time or by distance, with the two windows of Swift.
+---
+
+**Not yet compared with Days.** The [ns.py tests](../../../../tests/packet/test_roce_falcon.py) cover both ways of detecting loss.
+
+Falcon is a reliable transport in the network card. The receiver keeps packets that arrive out of order and reports them in a bitmap, and the sender repeats only what it takes for lost. Two windows of [Swift](swift.mdx) limit the sender, and [PLB](plb.mdx) can move the flow to another path. The [rules of the sender](../../../../ns/flow/falcon.py) and [both ends](../../../../ns/packet/falcon.py) follow the [Falcon Networking Transport Protocol Specification 1.2.0](https://www.opencompute.org/wp-content/uploads/2026/11/Falcon-Networking-Transport-Protocol-v1.2.0.pdf) of the Open Compute Project.
+
+One packet of a small flow is lost on the wire. The program prints each data packet as it leaves and each reply as it arrives:
+
+```python title="falcon.py"
+import simpy
+
+from ns.flow.falcon import Falcon
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.falcon import FalconRoCE, FalconSink
+from ns.port.wire import Wire
+from ns.utils.recorder import Tap
+
+env = simpy.Environment()
+a, b = Host(env, 100e9), Host(env, 100e9)
+there, back = Wire(env, 5e-6), Wire(env, 5e-6)
+there.out, b.out = b, back
+
+flow = Flow(0, "a", "b", size=20_000)
+sink = FalconSink(env, host=b, size=20_000, ack_timeout=1e-6)
+cc = Falcon(ack_request_log2=2)
+sender = FalconRoCE(env, flow, host=a, mtu=1000, rto=100e-6, cc=cc, sink=sink)
+
+
+def data(packet):
+    number = packet.packet_id // 1000
+    lost = number == 5 and not packet.retransmission
+    if lost or packet.retransmission:
+        print(f"{env.now * 1e6:5.2f} us: packet {number}", "is lost" if lost else "leaves again")
+    if not lost:
+        there.put(packet)
+
+
+def replies(packet):
+    a.put(packet)
+    print(f"{env.now * 1e6:5.2f} us: {packet.kind}, base {packet.ack // 1000}, bitmap {packet.bitmap:b}")
+
+
+a.out, back.out = Tap(data), Tap(replies)
+env.run()
+print(sender.retransmissions, "repeated,", sender.timeouts, "timeouts")
+```
+
+```text title="Output"
+ 0.48 us: packet 5 is lost
+10.33 us: falcon_ack, base 4, bitmap 0
+10.65 us: falcon_eack, base 5, bitmap 110
+10.97 us: falcon_eack, base 5, bitmap 1111110
+11.29 us: falcon_eack, base 5, bitmap 11111111110
+11.61 us: falcon_eack, base 5, bitmap 111111111111110
+13.09 us: packet 5 leaves again
+24.10 us: falcon_ack, base 20, bitmap 0
+1 repeated, 0 timeouts
+```
+
+Bit 0 stands for the base, which is the first packet that is missing.
+
+## Replies
+
+| Kind | Meaning | Bytes in Falcon |
+| --- | --- | --- |
+| `falcon_ack` | Every packet below the base has arrived. | 32 |
+| `falcon_eack` | Also a bitmap of the 128 packets from the base on. | 72 |
+| `falcon_nack` | A packet found no room in the receive buffer. | 40 |
+
+An ACK leaves at once if the packet asks for it, and otherwise after `ack_timeout`, for all packets that arrived in the meantime. It is extended if a packet is missing.
+
+## Which packets are lost
+
+| `recovery` | Rule |
+| --- | --- |
+| `"rack_tlp"` | A packet is lost if one that left no earlier has arrived, and one round trip plus `rack_rtt_factor` smoothed round trips have passed since it left. |
+| `"distance"` | A packet is lost if one more than `ooo_threshold` numbers ahead has arrived, and a round trip has passed since it left. |
+
+With `"rack_tlp"` there is also a **probe**. If no packet leaves and no reply arrives for two round trips (`tlp_rtt_factor`), the sender repeats the oldest packet and asks for an extended ACK.
+
+Each packet has a timeout as well. A packet that is found lost waits for the windows and for its turn, before any new packet.
+
+## The windows
+
+| Window | Follows | Limits |
+| --- | --- | --- |
+| `fcwnd` | The delay in the network. | How far a packet may be ahead of the base. |
+| `ncwnd` | The fill of the receive buffer. | How many packets are on their way. For repeated packets it counts only repeated ones. |
+
+The first loss of a packet cuts `fcwnd` by `max_cut`, at most once per round trip. The fifth sets it to `min_cwnd`. Here a round trip is the smoothed one, while an ACK moves the start of the count to one of its *own* round trips ago. So if the extended ACK that finds the loss was faster than the average, the window stays as it is: the specification takes the smoothed round trip for a loss, which has no measurement of its own (Table 24).
+
+## Parameters
+
+`Falcon(...)` takes the parameters of [`Swift`](swift.mdx#controller) except `initial_cwnd`, and:
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `initial_fcwnd`, `initial_ncwnd` | First windows in packets. | 32, 64 |
+| `recovery` | How losses are found. | `"rack_tlp"` |
+| `ooo_threshold` | See above, 0 to 127. | 2 |
+| `rack_rtt_factor`, `tlp_rtt_factor` | See above. | 0.25, 2 |
+| `min_tlp_ns` | Shortest time before a probe, in ns. | 50,000 |
+| `tx_window` | Most packets from the base to the last one sent, up to 1024. | 512 |
+| `ack_request_cwnd` | While `fcwnd` is at most this, each packet asks for an ACK at once. | 2 |
+| `ack_request_log2` | Otherwise each 2<sup>n</sup>-th packet does. | 4 |
+| `max_timeouts`, `max_early_retransmissions` | How often one packet may be repeated for each reason. | 2<sup>32</sup> - 1 |
+
+Falcon prints no default values. Most of these come from Isekai, the simulator of its authors.
+
+`FalconSink(env, host=..., size=...)` takes `rx_window` (512 packets), `ack_timeout` (8e-6 seconds), `overhead` (62 bytes for Ethernet, IPv6 and UDP around each reply), and the parameters of the buffer of [`SwiftSink`](swift.mdx#sink).
+
+`FalconRoCE(env, flow, host=..., mtu=..., rto=..., cc=..., sink=...)` takes `priority` and `plb` as well. `rto` is the first and the smallest timeout. It must be positive, and longer than a round trip. Yield `action`: its value is `True` after the last ACK and `False` if a packet was lost more often than allowed.
+
+Packets of a Falcon flow may overtake each other, so it can use [spraying](../routing/spraying.mdx) and [adaptive routing](../routing/adaptive.mdx).
+
+## Left out
+
+- A flow has one connection with one path at a time, and data in one direction.
+- There are no transactions, no encryption and no Resync packets.
+- The header of a data packet (28 bytes) takes no time on a link.
+
+[`examples/falcon.py`](../../../../examples/falcon.py) compares Falcon with Swift over Go-back-N in an incast of sixteen hosts.

@@ -45,7 +45,7 @@ def test_reply_echoes_the_triggering_value_even_on_a_duplicate(transport: str) -
 
     assert [reply.spray_value for reply in replies] == [2, 0]
     assert [reply.ece for reply in replies] == [False, True]
-    assert [reply.spray_index for reply in replies] == [None, None]
+    assert [reply.spray_index for reply in replies] == [1, 1]
 
 
 def test_cnp_echoes_only_the_mark_that_earned_a_notification() -> None:
@@ -67,7 +67,7 @@ def test_cnp_echoes_only_the_mark_that_earned_a_notification() -> None:
     assert [reply.spray_value for reply in replies] == [3, 1]
 
 
-def test_feedback_matches_days_when_every_dctcp_packet_is_marked() -> None:
+def test_feedback_when_every_dctcp_packet_is_marked() -> None:
     env = simpy.Environment()
     graph = fattree.build(4)
     graph.remove_nodes_from(range(21, 36, 2))
@@ -97,10 +97,10 @@ def test_feedback_matches_days_when_every_dctcp_packet_is_marked() -> None:
     tcp.out = Tap(enqueue)
     env.run()
 
-    # Days uses 14 positions for 12 sends. Values 1 and 2 share core 1
-    # but have independent holds. All twelve ACKs return through core 0.
+    # Values 1 and 2 share core 1 but have independent holds. Each data
+    # packet and its ACK pass the same core.
     assert values == [0, 1, 2, 2, 1, 0, 0, 2, 1, 1, 0, 2]
-    assert [net.switches[i].demux.packets_received for i in range(4)] == [12, 8, 4, 0]
+    assert [net.switches[i].demux.packets_received for i in range(4)] == [0, 16, 8, 0]
     assert sink.arrivals[0][-1] == seconds(82000)
     assert tcp.last_ack == 12000
 

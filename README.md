@@ -15,10 +15,13 @@ interpreting results as TCP, WFQ or RED behavior. The
 
 **Its results are identical to those of Days, byte for byte.** Days is a network
 simulator written in Rust by the same author. For all
-[34 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
+[33 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
 record of every packet: when it left and reached each link, in which order, and
 whether it was marked or dropped. So you can study a protocol in readable Python and
 [check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
+
+The newer protocols are listed under
+[Not yet compared with Days](docs/content/docs/days/index.mdx#not-yet-compared-with-days).
 
 ## A first simulation
 
@@ -136,12 +139,17 @@ says where to read about each.
   See [TCP in detail](docs/content/docs/transport/tcp-timing.mdx) for the sender/receiver
   segmentation, retransmission, application-deadline, and timing contract.
 * `TCPReno` ([`ns/flow/cc.py`](ns/flow/cc.py)), `TCPCubic` ([`ns/flow/cubic.py`](ns/flow/cubic.py)) and `DCTCP` ([`ns/flow/dctcp.py`](ns/flow/dctcp.py)): congestion control for `TCPPacketGenerator`. `CongestionControl` ([`ns/flow/cc.py`](ns/flow/cc.py)) is the base class for your own.
+* `SackTCP` ([`ns/packet/tcp_sack.py`](ns/packet/tcp_sack.py)): a TCP sender with selective acknowledgments, which repairs several losses of one window at once. `SackSink` in the same file is its receiver.
+* `BBR` ([`ns/flow/bbr.py`](ns/flow/bbr.py)): BBR version 3 for `SackTCP`, which measures the bandwidth and the round-trip time instead of filling the queue.
 * `RoCEPacketGenerator` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): sends a paced Go-back-N flow through a shared host card.
 * `SelectiveRoCE` ([`ns/packet/roce_generator.py`](ns/packet/roce_generator.py)): a RoCE sender that retransmits only missing frames.
 * `DCQCN` ([`ns/flow/dcqcn.py`](ns/flow/dcqcn.py)): sets the pace of a RoCE sender from ECN echoes.
 * `DCQCNSource` ([`ns/packet/dcqcn_source.py`](ns/packet/dcqcn_source.py)): a paced source that slows down on the congestion notifications of a `DCQCNSink`.
 * `HPCC` ([`ns/flow/hpcc.py`](ns/flow/hpcc.py)): sets the window and pace of a RoCE sender from switch telemetry.
 * `SwiftRoCE` ([`ns/packet/swift.py`](ns/packet/swift.py)), with its controller `Swift` ([`ns/flow/swift.py`](ns/flow/swift.py)): a RoCE sender that reacts to delay and to the buffer fill at a `SwiftSink`.
+* `PLB` ([`ns/flow/plb.py`](ns/flow/plb.py)): moves a `SwiftRoCE` flow off a congested path by changing its flow label.
+* `FalconRoCE` and `FalconSink` ([`ns/packet/falcon.py`](ns/packet/falcon.py)), with the rules in `Falcon` ([`ns/flow/falcon.py`](ns/flow/falcon.py)): both ends of Falcon, which repeats only lost packets.
+* `NSCC` ([`ns/flow/nscc.py`](ns/flow/nscc.py)): sets the window of a `SelectiveRoCE` sender from ECN marks and queueing delay.
 
 ### Sinks
 
@@ -217,6 +225,8 @@ schedulers of a switch.
 * `shortest_path`, `all_shortest_paths`, `ecmp` and `fat_tree_ecmp` ([`ns/topos/routing.py`](ns/topos/routing.py)): choose paths, one per flow. `fat_tree_ecmp` uses the hash from `fat_tree_flow_hash` in the same file.
 * `rail.ECMP` ([`ns/topos/rail.py`](ns/topos/rail.py)): the paths of a rail fabric, where data and replies can use different spines.
 * `Network.spray` ([`ns/topos/network.py`](ns/topos/network.py)): spreads the packets of one flow across paths.
+* `Network.route_by_label` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch choose among equal links by a hash of the flow label.
+* `Network.route_adaptive` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch send each packet to a short queue among equal links (DRILL).
 
 ### Topologies and `Network`
 
@@ -229,6 +239,7 @@ schedulers of a switch.
 * `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [Collectives](docs/content/docs/collectives/index.mdx) explains them all.
 * `Collective` ([`ns/collectives/runner.py`](ns/collectives/runner.py)): runs a schedule over TCP or RoCE on a `Network`.
 * `NVLink` ([`ns/collectives/nvlink.py`](ns/collectives/nvlink.py)): times the messages that stay inside one server.
+* `RendezvousCollective` ([`ns/collectives/rendezvous.py`](ns/collectives/rendezvous.py)): runs a schedule in which each receiver sends a clear-to-send for every free buffer, as in NCCL.
 
 ### Shapers and markers
 
@@ -236,6 +247,7 @@ schedulers of a switch.
 * `TwoRateTokenBucketShaper` ([`ns/shaper/two_rate_token_bucket.py`](ns/shaper/two_rate_token_bucket.py)): a two-rate three-color token bucket shaper with both committed and peak rates/burst sizes.
 * `TrTCM` ([`ns/utils/misc.py`](ns/utils/misc.py)): a two rate three color marker that marks packets as green, yellow, or red (refer to RFC 2698 for more details).
 * `ECNRamp` ([`ns/scheduler/ecn.py`](ns/scheduler/ecn.py)): the setting with which a scheduler or switch marks packets that find a long queue.
+* `Trim` ([`ns/scheduler/trim.py`](ns/scheduler/trim.py)): the setting with which the switches of a `Network` cut packets that find no room down to their headers, instead of dropping them.
 * `Delayer` and `StackDelayer` ([`ns/utils/delayer.py`](ns/utils/delayer.py)): hold packets for a random time, or for the time to process them one by one, without reordering them.
 
 ### Monitors and traces
@@ -287,6 +299,7 @@ every protocol.
 ### Marking and link control
 
 * [`ecn.py`](examples/ecn.py): which packets of a burst are marked by an ECN step and by an ECN ramp. It showcases `ECNRamp`.
+* [`trimming.py`](examples/trimming.py): eight hosts send to one through a short queue, with and without packet trimming. It showcases `Trim` and `SelectiveRoCE`.
 * [`pfc.py`](examples/pfc.py): a fast link feeds a slow queue, which drops packets without priority flow control and pauses the sender with it. It showcases `PFC` and `FIFOServer`.
 * [`credits.py`](examples/credits.py): hop-by-hop credits prevent loss, and a small pool limits the speed of a long link. It showcases `Credit`.
 
@@ -295,6 +308,8 @@ every protocol.
 * [`tcp.py`](examples/tcp.py): a TCP sender and receiver joined by a switch and wires, with the congestion window printed as it changes. It showcases `TCPPacketGenerator`, `TCPReno`, `TCPSink`, `Wire`, and `SimplePacketSwitch`.
 * [`cubic.py`](examples/cubic.py): one segment is lost on a long path, and CUBIC and Reno win back their windows. It showcases `TCPCubic`, `TCPReno` and `Wire` loss.
 * [`dctcp.py`](examples/dctcp.py): DCTCP with ECN step marking keeps a queue short where Reno with tail drop fills it. It showcases `DCTCP`, `ECNRamp` and `FIFOServer`.
+* [`sack.py`](examples/sack.py): several lost segments of one window, repaired with and without selective acknowledgments. It showcases `SackTCP` and `SackSink`.
+* [`bbr.py`](examples/bbr.py): BBR and CUBIC on a path with a long queue, without and with random losses. It showcases `BBR`.
 * [`composed_network.py`](examples/composed_network.py): a finite TCP flow recovers its losses through a shaper and a slow bottleneck.
 * [`roce.py`](examples/roce.py): eight Go-back-N flows to one receiver through a shared output with ECN and PFC. It prints each flow's completion time and goodput.
 * [`selective_roce.py`](examples/selective_roce.py): after three lost frames, selective recovery and Go-back-N send very different amounts again. It showcases `SelectiveRoCE` and `RoCEPacketGenerator`.
@@ -302,6 +317,10 @@ every protocol.
 * [`dcqcn_source.py`](examples/dcqcn_source.py): a paced source with a token bucket slows down on congestion notifications. It showcases `DCQCNSource` and `DCQCNSink`.
 * [`hpcc.py`](examples/hpcc.py): four senders share one link, and HPCC uses switch telemetry to keep the queue short. It showcases `HPCC` and `Network` with `telemetry=True`.
 * [`swift.py`](examples/swift.py): the Swift window follows a delay target while other traffic comes and goes. It showcases `Swift`, `SwiftRoCE` and `SwiftSink`.
+* [`plb.py`](examples/plb.py): two flows share a congested uplink until PLB moves one of them. It showcases `PLB`, `SwiftRoCE` and `Network.route_by_label`.
+* [`falcon.py`](examples/falcon.py): sixteen hosts send to one over a short queue, with Go-back-N and with Falcon. It showcases `Falcon`, `FalconRoCE` and `FalconSink`.
+* [`nscc.py`](examples/nscc.py): eight hosts send to one with packet trimming, at a fixed rate and with NSCC. It showcases `NSCC`, `Trim` and `ECNRamp`.
+* [`adaptive_routing.py`](examples/adaptive_routing.py): four flows cross four spines with ECMP, spraying and adaptive routing. It showcases `Network.route_adaptive` and `SelectiveRoCE`.
 
 ### Topologies and routing
 
@@ -328,6 +347,7 @@ every protocol.
 * [`collectives/hierarchical.py`](examples/collectives/hierarchical.py): keeps traffic inside servers and counts the bytes that cross between them.
 * [`collectives/nvls.py`](examples/collectives/nvls.py): times AllReduce inside the NVLink switch with one head and with four.
 * [`collectives/nvlink.py`](examples/collectives/nvlink.py): compares messages timed by NVLink with messages that cross the network.
+* [`clear_to_send.py`](examples/clear_to_send.py): one large message that waits for the free buffers of its receiver. It showcases `RendezvousCollective` and `Rendezvous`.
 
 ### Real traffic
 

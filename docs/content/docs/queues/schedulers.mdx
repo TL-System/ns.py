@@ -106,13 +106,15 @@ It reads `out` at the choice, so rewiring affects the packets still waiting. Wit
 
 ## Deficit round robin
 
-`DRRServer` scans the classes in a fixed order. Each class has a credit in bytes. When the scan passes the last class and starts over, each class with too little credit for its first packet gains
+`DRRServer` visits the classes in a fixed order. The pointer starts on the last class, so its first move takes it to class 0. When the pointer reaches a class, the class gets a grant (a quantum) if it needs more credit for its first eligible packet. The grant is
 
 ```text
 floor(max(1500, mtu_bytes) * weight / min_weight) bytes
 ```
 
-where `min_weight` is the smallest weight. Sending a packet spends credit. A class that empties loses what is left. [Jumbo packets](../../../../tests/scheduler/test_drr.py), larger than one grant, can need several rounds. Rounds take no simulated time.
+where `min_weight` is the smallest weight. The class sends as many packets as it can pay for. It keeps the remaining credit until its next visit, unless the queue empties. An empty or fully [paused](pfc.mdx) class earns nothing. A jumbo packet can need several visits. Moving the pointer takes no simulated time.
+
+For example, give the classes weights 8 and 1. At 8 Gbit/s, each 1,500-byte packet takes 1,500 ns. Class 0 starts with 12,000 bytes of credit. If class 1 [joins at 100 ns](../../../../tests/scheduler/test_drr_visits.py), its first packet starts just after the eighth packet of class 0, at 12,000 ns.
 
 ## Weighted round robin
 

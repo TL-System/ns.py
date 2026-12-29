@@ -24,6 +24,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `uid` | Number of this transmission, different for every retry, or `None`. | A `Host` if it is still `None`; `ConstantSource`, RoCE senders and `DCQCNSource` set their own. |
 | `ect` | The sender supports ECN (explicit congestion notification: a mark instead of a drop). | A TCP sender with DCTCP, RoCE senders, `DCQCNSource`. |
 | `ce` | A queue marked the packet. | A scheduler or switch with an `ECNRamp`. |
+| `trimmable`, `trimmed` | Whether a switch may cut the packet down to its headers, and whether one has (1, or 2 at the last switch). | `SelectiveRoCE`; a switch with [`Trim`](queues/trimming.mdx). |
 | `ece` | A reply reports a mark back. | `TCPSink` for DCTCP data, `RoCESink`, `SelectiveRoCESink`. |
 | `color` | `"green"`, `"yellow"` or `"red"`, or `None`. | `TrTCM`, `TwoRateTokenBucketShaper`. |
 | `prio` | The priority at each `SPServer`, by its element ID. | `SPServer`. |
@@ -31,8 +32,11 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `current_time` | Latest time in seconds at which the packet entered a wire. | `Wire`. |
 | `spray_index`, `spray_value` | The path number that switches read, and the entropy value (a number that picks a path) of a sprayed packet. `None` otherwise. | The sending host and switches. `TCPSink`, `SelectiveRoCESink` and `DCQCNSink` echo `spray_value`. |
 | `hops`, `int_bytes` | HPCC telemetry stamps of the switches, and the bytes of `size` reserved for them. | RoCE sender (`int_bytes`), switches (`hops`); replies copy both. |
-| `rx_level` | Buffer fill of a Swift receiver, from 0 to 31. | `SwiftSink`. |
-| `turnaround_ns` | Nanoseconds that a Swift reply waited at the receiving host. `None` otherwise. | The receiving `Host`. |
+| `rx_level` | Buffer fill of a Swift or Falcon receiver, from 0 to 31. | `SwiftSink`, `FalconSink`. |
+| `turnaround_ns` | Nanoseconds that a reply for Swift, Falcon or NSCC waited at the receiving host. `None` otherwise. | The receiving `Host`. |
+| `flow_label` | The flow label that switches hash for a flow from `Network.route_by_label`. `None` otherwise. | `SwiftRoCE` and `FalconRoCE`; their sinks echo it. |
+| `ack_request`, `eack_request` | Whether a Falcon packet asks for an ACK at once, and for an extended one. | `FalconRoCE`. |
+| `sack_blocks` | The blocks of data that arrived beyond the first missing byte. Empty otherwise. | `SackSink`. |
 
 `is_roce_control` is a property: it is true for RoCE replies and congestion notifications, which a host sends ahead of data.
 
@@ -103,6 +107,7 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `TwoRateTokenBucketShaper` | [`shaper/two_rate_token_bucket.py`](../../../ns/shaper/two_rate_token_bucket.py) | Shapes with a committed and a peak rate, and colors packets. | [Shapers and markers](queues/shapers.mdx) |
 | `TrTCM` | [`utils/misc.py`](../../../ns/utils/misc.py) | Colors packets green, yellow or red without delaying them. | [Shapers and markers](queues/shapers.mdx) |
 | `ECNRamp` | [`scheduler/ecn.py`](../../../ns/scheduler/ecn.py) | Marks packets that find a long queue. | [ECN marking](queues/ecn.mdx) |
+| `Trim` | [`scheduler/trim.py`](../../../ns/scheduler/trim.py) | Cuts packets without room down to their headers instead of dropping them. | [Packet trimming](queues/trimming.mdx) |
 | `PFC` | [`scheduler/pfc.py`](../../../ns/scheduler/pfc.py) | Priority flow control: a long queue pauses the sender before it. | [Priority flow control](queues/pfc.mdx) |
 | `Credit` | [`scheduler/credit.py`](../../../ns/scheduler/credit.py) | A sender sends only what the receiver has room for. | [Link credits](queues/credits.mdx) |
 
@@ -113,6 +118,8 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `TCPPacketGenerator` | [`packet/tcp_generator.py`](../../../ns/packet/tcp_generator.py) | A TCP sender with the congestion control you give it. | [TCP](transport/tcp.mdx), [TCP in detail](transport/tcp-timing.mdx) |
+| `SackTCP` | [`packet/tcp_sack.py`](../../../ns/packet/tcp_sack.py) | A TCP sender that repairs several losses at once from what the receiver reports. | [TCP with SACK](transport/sack.mdx) |
+| `BBR` | [`flow/bbr.py`](../../../ns/flow/bbr.py) | A congestion control for `SackTCP` that measures the bandwidth and the round-trip time. | [BBR](transport/bbr.mdx) |
 | `TCPReno` | [`flow/cc.py`](../../../ns/flow/cc.py) | Reno congestion control. | [TCP](transport/tcp.mdx#reno) |
 | `TCPCubic` | [`flow/cubic.py`](../../../ns/flow/cubic.py) | CUBIC congestion control. | [TCP](transport/tcp.mdx#cubic) |
 | `DCTCP` | [`flow/dctcp.py`](../../../ns/flow/dctcp.py) | DCTCP, which reacts to ECN marks. | [TCP](transport/tcp.mdx#dctcp) |
@@ -123,15 +130,20 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `DCQCNSource` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | A paced source that slows down on congestion notifications. | [DCQCN](transport/dcqcn.mdx#dcqcnsource) |
 | `HPCC` | [`flow/hpcc.py`](../../../ns/flow/hpcc.py) | Sets window and pace of a RoCE sender from switch telemetry. | [HPCC](transport/hpcc.mdx) |
 | `SwiftRoCE`, `Swift` | [`packet/swift.py`](../../../ns/packet/swift.py), [`flow/swift.py`](../../../ns/flow/swift.py) | A RoCE sender and its controller, which react to delay. | [Swift](transport/swift.mdx) |
+| `PLB` | [`flow/plb.py`](../../../ns/flow/plb.py) | Moves a Swift flow off a congested path. | [PLB](transport/plb.mdx) |
+| `FalconRoCE`, `Falcon` | [`packet/falcon.py`](../../../ns/packet/falcon.py), [`flow/falcon.py`](../../../ns/flow/falcon.py) | A sender that repeats single packets, and its rules. | [Falcon](transport/falcon.mdx) |
+| `NSCC` | [`flow/nscc.py`](../../../ns/flow/nscc.py) | Sets the window of a `SelectiveRoCE` sender from ECN marks and delay. | [NSCC](transport/nscc.mdx) |
 
 ### Sinks
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `TCPSink` | [`packet/tcp_sink.py`](../../../ns/packet/tcp_sink.py) | Receives TCP data and returns ACKs. | [TCP in detail](transport/tcp-timing.mdx#what-the-receiver-acknowledges) |
+| `SackSink` | [`packet/tcp_sack.py`](../../../ns/packet/tcp_sack.py) | Receives TCP data and reports in each ACK what arrived beyond a gap. | [TCP with SACK](transport/sack.mdx#what-the-receiver-reports) |
 | `RoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Accepts bytes in order, and reports progress and gaps. | [RoCE](transport/roce.mdx#sink) |
 | `SelectiveRoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Keeps out-of-order frames for a `SelectiveRoCE` sender. | [Selective recovery](transport/selective-recovery.mdx#sink) |
 | `SwiftSink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | The receiver of a `SwiftRoCE` sender. | [Swift](transport/swift.mdx#sink) |
+| `FalconSink` | [`packet/falcon.py`](../../../ns/packet/falcon.py) | The receiver of a `FalconRoCE` sender. | [Falcon](transport/falcon.mdx#replies) |
 | `DCQCNSink` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | The receiver of a `DCQCNSource`. | [DCQCN](transport/dcqcn.mdx#dcqcnsink) |
 
 ## Topologies and routing
@@ -149,6 +161,8 @@ Each `build` function returns a NetworkX graph.
 | `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Topologies and paths](routing/topologies.mdx#paths) |
 | `rail.ECMP` | [`topos/rail.py`](../../../ns/topos/rail.py) | Data and reply paths on a rail fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
 | `Network.spray` | [`topos/network.py`](../../../ns/topos/network.py) | Spreads the packets of one flow over several paths. | [Spraying](routing/spraying.mdx) |
+| `Network.route_by_label` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/flow_label.py`](../../../ns/demux/flow_label.py) | Lets every switch choose by a hash of the flow label. | [PLB](transport/plb.mdx#routing-by-label) |
+| `Network.route_adaptive` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/adaptive.py`](../../../ns/demux/adaptive.py) | Lets every switch send each packet to a short queue among equal links. | [Adaptive routing](routing/adaptive.mdx) |
 | `spray`, `spray_flow_key` | [`topos/routing.py`](../../../ns/topos/routing.py) | Say which path packet number n takes, without a network, and give the flow key that Days would use. | [Spraying](routing/spraying.mdx#one-path-for-packet-number-n) |
 
 ## Collectives
@@ -166,6 +180,7 @@ A collective is a data exchange among a group of hosts. A schedule is the list o
 | `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [Collectives](collectives/index.mdx#details) |
 | `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Collectives](collectives/index.mdx#run-a-schedule) |
 | `NVLink` | [`collectives/nvlink.py`](../../../ns/collectives/nvlink.py) | Times the messages inside a server, over NVLink (the link between its GPUs). | [NVLink](collectives/nvlink.mdx) |
+| `RendezvousCollective`, `Rendezvous` | [`collectives/rendezvous.py`](../../../ns/collectives/rendezvous.py) | Runs a schedule in which receivers send a clear-to-send for each free buffer. | [Clear-to-send](collectives/clear-to-send.mdx) |
 
 ## Emulation
 

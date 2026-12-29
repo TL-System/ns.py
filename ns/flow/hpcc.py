@@ -25,10 +25,9 @@ then paces its packets at W / T.
 
 Days starts utilization at one, measures it in Q32.32 (an integer that counts
 units of 1 / 2^32, so every run computes the same values) and defaults the
-additive step to one MTU (maximum transmission unit, the payload of a full
-packet). It bounds the window before converting it to a pacing rate. ACKs and
-NACKs both carry telemetry, including old ACKs while the flow is active. The
-transport supplies the stamps and paces packets.
+additive step to 80 bytes. It bounds the window before converting it to a
+pacing rate. ACKs and NACKs both carry telemetry, including old ACKs while
+the flow is active. The transport supplies the stamps and paces packets.
 """
 
 from collections.abc import Sequence
@@ -38,6 +37,9 @@ Q32_ONE = 1 << 32
 
 # Convert bytes/ns to bits/s.
 BITS_PER_BYTE_NS = 8 * 1_000_000_000
+
+# The window grows by a fixed number of bytes, independent of the payload MTU.
+DEFAULT_AI_BYTES = 80
 
 # One stamp: waiting bytes, dequeue time in ns, bytes sent, bits/s, optional link ID. "Bytes sent"
 # is a running count of all the link has sent before this packet.
@@ -50,7 +52,7 @@ class HPCC:
     ``base_rtt_ns`` is the unloaded round trip in ns, ``max_rate`` the host link
     rate. Set ``total_bytes`` to skip the completing ACK and later feedback.
     Set ``min_rate`` on links below 100 Mbit/s, or the window cannot shrink.
-    On a RoCE sender, the flow supplies the size and MTU. Each switch adds
+    On a RoCE sender, the flow supplies the size. Each switch adds
     ``int_bytes_per_hop`` to the wire size of both data and feedback.
 
     Parameters
@@ -60,13 +62,13 @@ class HPCC:
     max_rate: float
         the highest pacing rate in bits/s, a positive whole number.
     mtu: int
-        payload bytes of a full packet, used for the default `ai_bytes`.
-        Defaults to 1000.
+        payload bytes of a full packet. Kept for compatibility with earlier
+        callers. To add one MTU per step, pass ``ai_bytes=mtu``.
     target_ppm: int
         target utilization in parts per million, 1 to 1000000. Defaults to
         950,000, which is 95%.
     ai_bytes: int or None
-        additive step of the window in bytes. Defaults to None, one MTU.
+        additive step of the window in bytes. None selects the default of 80.
     max_stage: int
         how many reference updates in a row may only add, before one also
         scales by the utilization. Defaults to 5.
@@ -92,11 +94,15 @@ class HPCC:
         total_bytes: int | None = None,
         int_bytes_per_hop: int = 0,
     ) -> None:
+        if ai_bytes is None:
+            ai_bytes = DEFAULT_AI_BYTES
+
         # Check the settings.
         for name, value in (
             ("base_rtt_ns", base_rtt_ns),
             ("max_stage", max_stage),
-            ("ai_bytes", mtu if ai_bytes is None else ai_bytes),
+            ("mtu", mtu),
+            ("ai_bytes", ai_bytes),
         ):
             if type(value) is not int or value <= 0:
                 raise ValueError(f"HPCC {name} must be a positive integer.")
@@ -119,11 +125,9 @@ class HPCC:
         self.min_rate = int(min_rate)
         self.int_bytes_per_hop = int_bytes_per_hop
 
-        # The target utilization in Q32, the additive step in bytes (`bind`
-        # replaces a default one with the flow's MTU) and the stage limit.
+        # The target utilization in Q32, the additive step in bytes and the stage limit.
         self.target_q32 = target_ppm * Q32_ONE // 1_000_000
-        self._use_mtu = ai_bytes is None
-        self.ai_bytes = mtu if ai_bytes is None else ai_bytes
+        self.ai_bytes = ai_bytes
         self.max_stage = max_stage
 
         # The flow size in bytes, and whether a sender has taken this controller.
@@ -152,15 +156,13 @@ class HPCC:
         self._previous: list[Hop] = []
 
     def bind(self, mtu: int, size: int) -> None:
-        """Take the payload MTU and final byte offset from one RoCE flow."""
+        """Take the final byte offset of one RoCE flow. Its MTU leaves the step unchanged."""
         if self._bound:
             raise ValueError("Use a fresh HPCC controller for each flow.")
         if self.total_bytes is not None and self.total_bytes != size:
             raise ValueError("HPCC total_bytes must match the flow size.")
         self._bound = True
         self.total_bytes = size
-        if self._use_mtu:
-            self.ai_bytes = mtu
 
     @property
     def utilization(self) -> float:

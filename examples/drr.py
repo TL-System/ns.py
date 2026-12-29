@@ -60,9 +60,9 @@ ps = PacketSink(env)
 sink_1 = PacketSink(env)
 sink_2 = PacketSink(env)
 
-# The link is as fast as one source (bit/s). The list gives the weights of flows
-# 0 and 1: DRR adds 1500 and 3000 bytes of credit to them in each round, and a
-# flow sends packets while its credit covers them.
+# The link is as fast as one source (bit/s). The weights give flows 0 and 1
+# grants of 1500 and 3000 bytes. Each gets its grant when its visit starts
+# and sends packets while its credit covers them.
 source_rate = 8.0 * const_size() / packet_arrival()
 drr_server = DRRServer(env, source_rate, [1, 2], debug=True)
 splitter_1 = Splitter()

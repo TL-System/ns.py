@@ -21,7 +21,6 @@ from ns.flow.cubic import TCPCubic
 from ns.flow.dctcp import DCTCP
 from ns.flow.flow import Flow
 from ns.host.host import Host
-from ns.packet.dcqcn_source import DCQCNSink, DCQCNSource
 from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
 from ns.packet.roce_sink import RoCESink, SelectiveRoCESink
@@ -47,8 +46,6 @@ def message(
     if kind in ("TCPReno", "TCPCubic", "DCTCP"):
         transport = "TCP"
         params += f'[flow.traffic.tcp]\ncc_algorithm = "{kind}"'
-    elif kind == "cnp":
-        transport = "DCQCN"
     else:
         transport = "RoCE"
         control = kind if kind in ("dcqcn", "hpcc") else "none"
@@ -59,15 +56,13 @@ feedback_priority = {rng.randrange(2)}
 """
         if kind == "selective":
             params += 'recovery = "selective"\nreorder_packets = 8\nretry_limit = 3\n'
-        if kind == "hpcc":
+        elif kind == "hpcc":
             params += f"""[flow.traffic.hpcc]
 base_rtt_ns = {rng.randint(3000, 20000)}
 int_bytes_per_hop = {rng.choice([1, 8, 12, 24])}
 """
-
-    # Plain DCQCN sends CNPs. RoCE with DCQCN echoes marks on ACKs and NACKs.
-    if kind in ("cnp", "dcqcn"):
-        params += f"[flow.traffic.dcqcn]\nmax_rate_gbps = {gbps}\n"
+        elif kind == "dcqcn":
+            params += f"[flow.traffic.dcqcn]\nmax_rate_gbps = {gbps}\n"
 
     text = flow(transport, params, src, dst)
     return text.replace("graph =", f"priority = {rng.randrange(2)}\ngraph =")
@@ -159,7 +154,7 @@ policy = "SimAiEcmp"
     # Days excludes selective recovery and HPCC from the same scenario.
     kinds = ["TCPReno", "TCPCubic", "go_back_n", "selective" if seed % 2 else "hpcc"]
     if rng.randrange(4):
-        kinds.extend(["DCTCP", "dcqcn", "cnp"])
+        kinds.extend(["DCTCP", "dcqcn"])
         switch += ecn_options(mtu, capacity * largest)
     config = network(
         topology,
@@ -251,22 +246,6 @@ def attach(
             sender, sink = roce_pair(stream, src, dst, key)
         sender.on_frame = rec.source(route=data).put
         sink.out = rec.source(dst.tx, route=reply)
-        return
-
-    # Plain DCQCN and TCP enqueue complete packets on the host.
-    if key.dcqcn:
-        receiver = DCQCNSink(env, host=dst)
-        paced = DCQCNSource(
-            env,
-            stream,
-            key.dcqcn.cc,
-            host=src,
-            sink=receiver,
-            mtu=mtu,
-            pacing_interval=seconds(key.interval_ns),
-        )
-        paced.out = rec.source(src.tx, route=data)
-        receiver.out = rec.source(dst.tx, route=reply)
         return
 
     tcp, ack = tcp_pair(stream, src, dst, key)
@@ -457,7 +436,7 @@ def main() -> None:
         f"{totals['asymmetric']} flows with different spines, {totals['packets']} packets, "
         f"{totals['drops']} drops, {totals['marks']} marks or echoes, "
         f"{totals['roce_nack'] + totals['hpcc_nack']} NACKs, "
-        f"{totals['roce_selective_ack']} selective ACKs, {totals['dcqcn_cnp']} CNPs."
+        f"{totals['roce_selective_ack']} selective ACKs, {totals['tcp_ack']} TCP ACKs."
     )
 
 

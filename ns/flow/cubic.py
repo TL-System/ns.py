@@ -2,8 +2,8 @@
 
 CUBIC is a loss-based TCP controller: a lost packet is its sign of congestion. Its congestion window
 is how many bytes may be in flight (sent and not yet acknowledged). On a loss it sets the slow-start
-threshold, `ssthresh`, to 0.7 of what was in flight. Three duplicate ACKs start "fast recovery",
-after which the window equals that threshold; a retransmission timeout sets the window to one
+threshold, `ssthresh`, to 0.7 of the flight covered by the window. Three duplicate ACKs start
+"fast recovery", after which the window equals that threshold. A timeout sets the window to one
 segment. Below the threshold, in "slow start", the window grows by the acknowledged data, at most
 one segment per ACK. From the threshold on, in "congestion avoidance", the window follows a cubic
 curve of the time since avoidance began, an "epoch":
@@ -33,7 +33,7 @@ in Days' executor/src/tcp.rs.
 import math
 from fractions import Fraction
 
-from ns.flow.cc import LossBasedCongestionControl
+from ns.flow.cc import LossBasedCongestionControl, loss_flight, windows_after_timeout
 from ns.utils.schedule import NS_PER_SECOND, seconds, to_ns
 
 
@@ -150,7 +150,7 @@ class TCPCubic(LossBasedCongestionControl):
     @property
     def cwnd_bytes(self) -> int:
         """Whole bytes the sender may use, without rounding up any residue."""
-        return self.cwnd_scaled * self.mss // self.scale
+        return self._in_bytes(self.cwnd_scaled)
 
     # The window and threshold in bytes, as the base class knows them. Reading one gives a float,
     # which may include a fraction of a byte. Setting one truncates to whole units.
@@ -326,29 +326,28 @@ class TCPCubic(LossBasedCongestionControl):
             step = (target - cwnd) * self.scale // cwnd
             self.cwnd_scaled = min(self._limit, cwnd + step)
 
-    def _reduce(self) -> None:
-        """The part of the reaction to a loss that fast recovery and timeouts share.
+    def _in_bytes(self, window: int) -> int:
+        """Whole bytes in a scaled window."""
+        return window * self.mss // self.scale
 
-        The window itself and the plateau are left to the caller.
-        """
-        # Cut from the bytes in flight if the sender reported them, else from the window.
-        flight = self.cwnd_scaled
-        if self.flight_size is not None:
-            flight = min(self._limit, self._scaled(self.flight_size))
-
-        # The threshold keeps the fraction beta of that, and at least two segments.
+    def _threshold(self, flight: int) -> int:
+        """The fraction beta of a scaled flight, and at least two segments."""
         num, den = self._beta_ratio
-        self.ssthresh_scaled = max(2 * self.scale, flight * num // den)
+        return max(2 * self.scale, min(self._limit, flight) * num // den)
 
-        # Remember the window at the loss, and end the epoch.
-        self.w_last_max_scaled = self.cwnd_scaled
+    def _end_epoch(self) -> None:
+        """A loss ends the epoch. The windows are left to the caller."""
         self.epoch_start_ns = None
         self.k_ns = self.w_est_scaled = 0
         self.flight_size = None
 
     def consecutive_dupacks_received(self, packet: object | None = None) -> None:
-        """Cut from actual flight, applying fast convergence to the peak."""
-        self._reduce()
+        """Cut from the covered flight, applying fast convergence to the peak."""
+        # Only whole bytes count in the cut. The saved window keeps its fraction.
+        flight = loss_flight(self.flight_size, self.cwnd_bytes)
+        self.ssthresh_scaled = self._threshold(self._scaled(flight))
+        self.w_last_max_scaled = self.cwnd_scaled
+        self._end_epoch()
 
         # Set the plateau to the window at the loss. If that is below the previous plateau, the
         # flow's share is shrinking, so fast convergence sets it lower still, at (1 + beta) / 2
@@ -394,7 +393,20 @@ class TCPCubic(LossBasedCongestionControl):
 
         Slow start follows, from one segment up to the new threshold.
         """
-        self._reduce()
+        # RFC 9438 §4.1.2 remembers the window at the time of the last cut. During a fast recovery
+        # that is the threshold, because duplicate ACKs have added to the window.
+        self.ssthresh_scaled, self.w_last_max_scaled = windows_after_timeout(
+            self._repair,
+            self.flight_size,
+            self.cwnd_scaled,
+            self.ssthresh_scaled,
+            self.scale,
+            self.w_last_max_scaled,
+            to_bytes=self._in_bytes,
+            cut=lambda size: self._threshold(self._scaled(size)),
+        )
+        self._repair = None
+        self._end_epoch()
 
         # Back to one segment. A plateau of zero makes the next epoch start its curve at the window
         # it has by then.

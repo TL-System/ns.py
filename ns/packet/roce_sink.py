@@ -16,6 +16,7 @@ from typing import Any
 
 import simpy
 
+from ns.flow.nscc import received_units
 from ns.flow.swift import Q16
 from ns.host.host import Host
 from ns.packet.packet import Packet
@@ -170,6 +171,7 @@ class RoCESink(PacketSink):
         # sender's congestion control reads.
         reply.ack = self.bytes_delivered
         reply.sent_time = packet.sent_time
+        reply.echo_spray(packet)
         self._inform(reply, packet, kind)
         self.out.put(reply)
         return self._accepted
@@ -246,6 +248,9 @@ class SwiftSink(RoCESink):
 
     The others are those of `RoCESink`.
     """
+
+    # The frames that it accepts. FalconSink has its own.
+    _data_kind = "swift_data"
 
     def __init__(
         self,
@@ -348,7 +353,7 @@ class SwiftSink(RoCESink):
         """An arrival needs room in both pools before Go-back-N inspects it."""
 
         # A SwiftRoCE sender must have set up this sink.
-        if packet.kind != "swift_data" or packet.sent_time is None or not self._weight:
+        if packet.kind != self._data_kind or packet.sent_time is None or not self._weight:
             raise ValueError("Connect a SwiftRoCE sender to this SwiftSink with sink=.")
 
         # Free what has been read, then check both limits. A refused frame takes
@@ -373,6 +378,10 @@ class SwiftSink(RoCESink):
         reply.kind = "swift_" + kind
         reply.rx_level = self.rx_level
 
+        # The reply takes the label too, so it follows a flow that PLB has moved.
+        if packet.flow_label is not None:
+            reply.flow_label = packet.flow_label
+
 
 class SelectiveAck(Packet):
     """The triggering byte PSN is packet_id. The 64 SACK bits name byte PSNs.
@@ -385,14 +394,32 @@ class SelectiveAck(Packet):
     kind = "roce_selective_ack"
     sack: frozenset[int] = frozenset()
 
+    # For NSCC: the bytes of all frames that the receiver has accepted, in units of 256, rounded up.
+    received_units = 0
+
+
+class SelectiveNack(Packet):
+    """Say that one frame arrived trimmed. Its byte PSN is packet_id.
+
+    `reason` is the code of Ultra Ethernet 1.1, table 3-68: 1 if a switch on the way trimmed the
+    frame, and 2 if it was the last switch. The mark, the flag `retransmission` and the entropy
+    value of the frame come back as well.
+    """
+
+    kind = "roce_selective_nack"
+    reason = 1
+
 
 class SelectiveRoCESink(PacketSink):
     """Remember out-of-order packets and ACK every arrival within the window.
 
     The window spans ``reorder_packets`` frames from the first missing byte
     onward, and as many behind it for late duplicates. A frame outside both gets
-    no reply, though the statistics still count it. There are no NACKs here: the
-    sender repairs losses after a timeout, using the SACK reports.
+    no reply, though the statistics still count it. The sender repairs losses
+    after a timeout, using the SACK reports.
+
+    A frame that a switch trimmed is not delivered and not counted. If it lies in
+    the window, a NACK asks the sender for this frame at once.
 
     Parameters
     ----------
@@ -445,6 +472,9 @@ class SelectiveRoCESink(PacketSink):
         self.bytes_delivered = 0
         self._buffered: set[int] = set()
 
+        # The bytes of all accepted frames, also of those beyond a gap. A second copy does not count.
+        self.bytes_accepted = 0
+
         # Set by the sender that takes this sink: one flow per sink.
         self._bound = False
 
@@ -453,18 +483,41 @@ class SelectiveRoCESink(PacketSink):
         psn, mtu = packet.packet_id, self.mtu
 
         # Frames start at multiples of the MTU, and only the last one is short.
-        if not 0 <= psn < self.size or psn % mtu or packet.size != min(mtu, self.size - psn):
+        # A trimmed frame has lost its size.
+        size = packet.size if packet.trimmed else min(mtu, self.size - psn)
+        if not 0 <= psn < self.size or psn % mtu or packet.size != size:
             raise ValueError("Expected an MTU-aligned RoCE frame or the short tail.")
-        super().put(packet)
+        if not packet.trimmed:
+            super().put(packet)
 
         # Ignore frames too far ahead to remember or too old to matter.
         span = self.reorder_packets * mtu
         if not -span <= psn - self.bytes_delivered < span:
             return self._accepted
 
+        # A trimmed frame serves only for a NACK, even if a copy is here already.
+        if packet.trimmed:
+            nack = SelectiveNack(
+                self.env.now,
+                self.ack_size,
+                psn,
+                src=packet.dst,
+                dst=packet.src,
+                flow_id=packet.flow_id,
+            )
+            nack.reason = packet.trimmed
+            nack.ece = packet.ce
+            nack.retransmission = packet.retransmission
+            nack.echo_spray(packet)
+            nack.sent_time = packet.sent_time
+            self.out.put(nack)
+            return self._accepted
+
         # Keep a new frame, then move the frontier over all frames that are now
         # contiguous. A duplicate from behind changes nothing.
         if psn >= self.bytes_delivered:
+            if psn not in self._buffered:
+                self.bytes_accepted += int(packet.size)
             self._buffered.add(psn)
             while self.bytes_delivered in self._buffered:
                 self._buffered.remove(self.bytes_delivered)
@@ -481,7 +534,9 @@ class SelectiveRoCESink(PacketSink):
         )
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
-        reply.spray_value = packet.spray_value
+        reply.echo_spray(packet)
+        reply.received_units = received_units(self.bytes_accepted)
+        reply.retransmission = packet.retransmission
 
         # Report 64 frame positions, from the first missing byte on. If this
         # frame lies further ahead, slide the range so that it ends with it.

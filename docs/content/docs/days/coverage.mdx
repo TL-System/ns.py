@@ -7,7 +7,9 @@ The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simul
 
 ## The 34 recorded scenarios
 
-All 34 [references](../../../../tests/reference/days/README.md) are part of `pytest`, which compares their packet records byte for byte.
+The two simulators share [33 protocols](../protocols.mdx). The tests compare all 34 [recorded scenarios](../../../../tests/reference/days/README.md) byte for byte.
+
+Of these scenarios, 33 also ran on Days `c2ea0aa7f` with no change to the packet records. The remaining scenario, [`dcqcn`](../../../../tests/reference/days/dcqcn.json), keeps the recording from `fa99eb32`. It uses a standalone source with a token bucket. Days now runs DCQCN only on RoCE queue pairs. ns.py still has [`DCQCNSource`](../transport/dcqcn.mdx#dcqcnsource) and the [token bucket shaper](../queues/shapers.mdx).
 
 | Scenarios | What runs them | What they cover |
 | --- | --- | --- |
@@ -15,15 +17,19 @@ All 34 [references](../../../../tests/reference/days/README.md) are part of `pyt
 | 4 | The [network tests](../../../../tests/topos/test_days_network.py) for [ECMP](scenarios.mdx) and spraying | `ecmp_fat_tree`, `ecmp_rail`, `spray_random`, `spray_permute`. |
 | 12 | The [collective tests](../../../../tests/collectives/) | The other references. They also compare the time at which each rank finishes. |
 
+The two stored spraying runs carry only data. The selective recovery run has one timeout and no NACKs. The [fresh comparisons](#fresh-random-comparisons) cover replies and repeated timeouts.
+
+The [separate records](../../../../tests/reference/scenarios/README.md) come from ns.py. Two of those scenarios, `selective_backoff` and `tcp_lost_again`, also matched Days `c2ea0aa7f` byte for byte. The [newer protocols](index.mdx#not-yet-compared-with-days) still await comparison.
+
 New runs support explicit flows on custom graphs, including delays and rates per edge. With the shortest path policy, `shortest_path` breaks ties by switch ID as Days does, for both flows and collectives. The [random collective check](scenarios.mdx) also exercises ECMP. Each link rounds serialization up to whole nanoseconds. A queued packet has a descriptor in the records, and a packet still in flight can have a departure without a matching arrival.
 
 ## Which test compares what
 
 | Test | Compares | Days revision |
 | --- | --- | --- |
-| [Packet records](../../../../tests/reference/days/README.md) | The three CSVs of the 34 scenarios. | `fa99eb32` |
+| [Packet records](../../../../tests/reference/days/README.md) | The three CSVs of the 34 scenarios. | `6e1be6e69` for DRR, `fa99eb32` for the other 33 |
 | [TCP](../../../../tests/flow/test_days_tcp_reference.py) | TCP in ns.py with seven recorded Days runs, including loss recovery. Every value must be equal. | `fa99eb32` |
-| [Schedulers, port by port](../../../../tests/scheduler/test_days_scalar.py) | SP, DRR, WRR and WFQ at every switch port. | `fa99eb32` |
+| [Schedulers, port by port](../../../../tests/scheduler/test_days_scalar.py) | SP, DRR, WRR and WFQ at every switch port. | `6e1be6e69` for DRR, `fa99eb32` for the others |
 | [FIFO, port by port](../../../../tests/port/test_fifo_replay.py) | Admission decisions and complete departure rows of FIFO ports without marking, pauses or credits, replayed from the recorded Days scalar runs. Times must agree to the nanosecond. | `fa99eb32` |
 | Older FIFO and scheduler CPU fixtures | Cases recorded from the CPU engine of Days. | `9ff20eac` |
 
@@ -32,3 +38,15 @@ The scheduler replays use a newer Days revision than the older CPU traces. Virtu
 ## Fresh random comparisons
 
 With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [The same results as Days](index.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.
+
+With Days `c2ea0aa7f`, all three CSVs matched byte for byte in the following checks.
+
+| Check | What the runs exercised |
+| --- | --- |
+| [Spraying](scenarios.mdx#per-packet-spraying) | 640 runs in each of four modes, on fat trees and rail fabrics. The 187,124 TCP and selective RoCE ACKs include replies to retransmissions and replies dropped on the way back. |
+| [Selective recovery](../transport/selective-recovery.mdx#timeouts) | 1,080 runs with repeated timeouts and the same 1,080 with NACKs. Each timeout that scheduled a retry doubled the wait. A NACK that queued a repair restarted the current wait without spending a retry. |
+| [TCP](../transport/tcp-timing.mdx#loss-recovery) | 360 runs with Reno, CUBIC and DCTCP competing for short queues, including loss and repeated timeouts. |
+| [Deficit round robin](../queues/schedulers.mdx#deficit-round-robin) | 350 runs with short queues and 350 with priority flow control, with two to eight classes. |
+| [HPCC](../transport/hpcc.mdx) | 401 runs with `ai_bytes` omitted and again with `ai_bytes = 80`. The records were the same at both settings. |
+
+To check the sender's timer and retry count, we gave the receiving host the same NACKs to send in both simulators, using a checkpoint in Days. The replies traveled back over the network. [Packet trimming](../queues/trimming.mdx), which can trigger a NACK at the receiver, still awaits comparison.

@@ -44,7 +44,7 @@ Dropped: 2
 
 ## Parameters
 
-`ECNRamp(kmin, kmax, pmax, capacity, seed=0)`, with `1 <= kmin <= kmax <= capacity`.
+`ECNRamp(kmin, kmax, pmax, capacity, seed=0, mark_at="arrival")`, with `1 <= kmin <= kmax <= capacity`.
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
@@ -53,6 +53,7 @@ Dropped: 2
 | `pmax` | Probability approached just below `kmax`, above 0 and at most 1. | Required |
 | `capacity` | Most bytes waiting in the queue. It replaces `waiting_limit`. | Required |
 | `seed` | Chooses the sequence of random draws. | 0 |
+| `mark_at` | When the ramp decides: at `"arrival"` or at `"departure"`. | `"arrival"` |
 
 ## Marking rule
 
@@ -66,6 +67,47 @@ The depth `d` is the waiting bytes of all classes, including the arriving packet
 | Above `capacity` | The packet is dropped. An exact fit is allowed. |
 
 For a step, a threshold with no ramp, use equal thresholds and `pmax=1`.
+
+## Mark at departure
+
+**Not yet compared with Days.** The Days references use marking on arrival.
+
+By default the ramp decides when a packet joins the queue, so a mark tells of the queue before it. With `mark_at="departure"` it decides when the transmission of the packet starts, from the bytes that it leaves behind. The sender then hears of a growing queue earlier. Section 3.6.4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf) recommends this.
+
+```python title="departure.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.scheduler.ecn import ECNRamp
+from ns.scheduler.fifo import FIFOServer
+
+
+class Marks:
+    """Note whether each packet was marked."""
+
+    marks = ""
+
+    def put(self, packet):
+        self.marks += "x" if packet.ce else "."
+
+
+for mark_at in ("arrival", "departure"):
+    env = simpy.Environment()
+    ramp = ECNRamp(kmin=4000, kmax=4000, pmax=1, capacity=8000, mark_at=mark_at)
+    queue = FIFOServer(env, 8e9, ecn=ramp)
+    queue.out = sink = Marks()
+    for packet_id in range(8):
+        queue.put(Packet(env.now, 1000, packet_id))
+    env.run()
+    print(f"{mark_at:9}", sink.marks)
+```
+
+```text title="Output"
+arrival   ...xxxxx
+departure xxxx....
+```
+
+The leaving packet itself does not count, so a packet that leaves an empty queue behind is never marked. The bytes of all classes count, and so do packets that arrive in the same nanosecond. `capacity` is tested at arrival in both cases. Marks at departure do not go together with [credits](credits.mdx).
 
 ## Which packets get marked
 

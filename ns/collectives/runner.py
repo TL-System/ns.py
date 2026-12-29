@@ -287,6 +287,7 @@ class Collective:
                 src.pause(ready)
                 yield ready
                 sender.priority = priority
+                sender.release()
                 src.resume(ready)
             self.started[m.id] = env.now
 
