@@ -36,6 +36,7 @@ from ns.packet.packet import Packet
 from ns.packet.roce_generator import RoCEPacketGenerator
 from ns.packet.roce_sink import RoCESink
 from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sack import SackSink, SackTCP
 from ns.packet.tcp_sink import TCPSink
 from ns.scheduler.pfc import PFC
 from ns.topos.network import Network
@@ -401,6 +402,27 @@ def check(run: RendezvousCollective, gates: list[int]) -> None:
                 actions = method() if event in ("enter", "copied") else method(i)
                 started |= {j: now for action, j in actions if action == name}
             assert started == {i: to_ns(run.started[numbers[kind, i]]) for i in range(count)}
+
+
+@pytest.mark.parametrize("keyword", [True, False], ids=["keyword", "positional"])
+def test_tcp_factory_carries_both_cts_and_data(keyword: bool) -> None:
+    env = simpy.Environment()
+    net = star(env, "abcd")
+    messages = ring_all_reduce(4, 16_000)
+    hosts = list("abcd")
+    sinks = {}
+
+    def tcp(flow, src, dst):
+        sink = sinks[flow.fid] = SackSink(env, host=dst)
+        return SackTCP(env, flow, TCPReno(mss=1000), host=src), sink
+
+    if keyword:
+        run = RendezvousCollective(net, messages, hosts, tcp=tcp)
+    else:
+        run = RendezvousCollective(net, messages, hosts, tcp)
+    env.run(until=run.done)
+    for message in run.plan.messages:
+        assert sinks[message.id].bytes_delivered == message.size
 
 
 def test_two_slots_give_two_chunks_for_each_round_trip() -> None:

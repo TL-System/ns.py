@@ -33,9 +33,11 @@ import simpy
 
 from ns.collectives.message import Message, Schedule
 from ns.collectives.nvlink import LocalTransfer, NVLink
-from ns.collectives.runner import Collective
+from ns.collectives.runner import Collective, _Pair, _tcp
 from ns.flow.flow import Flow
 from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
 from ns.topos.network import Network
 from ns.utils.schedule import TIMER, ScheduledEvent, seconds, to_ns
 
@@ -355,7 +357,8 @@ class RendezvousCollective(Collective):
         net: Network,
         messages: Sequence[Message],
         hosts: Sequence[Hashable],
-        *args: Any,
+        tcp: _Pair[TCPPacketGenerator, TCPSink] = _tcp,
+        *,
         rendezvous: Rendezvous | None = None,
         enter: Sequence[simpy.Event] | None = None,
         roce: Callable[[Flow, Host, Host], Any] | None = None,
@@ -386,7 +389,7 @@ class RendezvousCollective(Collective):
             net,
             self.plan.messages,
             hosts,
-            *args,
+            tcp,
             first_flow=first_flow,
             compute=compute,
             roce=None if roce is None else self._with_priority(roce),
