@@ -66,6 +66,7 @@ def expire(s: State, flight: int, high: int) -> None:
 def check(s: State, flight: int, high: int, bytes_: int, scaled: int, prior: float) -> None:
     """Let the timer expire and compare everything that a timeout changes."""
     observation = s.dctcp.alpha_q16, s.dctcp.window_end, s.dctcp.bytes_acked, s.dctcp.bytes_marked
+    srtt = s.cubic.srtt_ns
     expire(s, flight, high)
     for cc in (s.reno, s.dctcp):
         assert (cc.cwnd, cc.ssthresh, cc.ca_credit) == (1_000, bytes_, 0)
@@ -75,6 +76,7 @@ def check(s: State, flight: int, high: int, bytes_: int, scaled: int, prior: flo
     assert cubic.w_last_max_scaled == prior * SEG
     assert (cubic.w_max_scaled, cubic.w_est_scaled, cubic.k_ns) == (0, 0, 0)
     assert cubic.epoch_start_ns is None
+    assert cubic.srtt_ns == srtt
     assert not cubic.in_fast_recovery
 
     dctcp = s.dctcp

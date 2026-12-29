@@ -92,6 +92,6 @@ BBR takes packets that overtake each other for lost, so `SackTCP` raises a `Valu
 
 - ECN marks change nothing, because the draft does not define a response. Packets of BBR do not ask for marks.
 - There is no RACK-TLP to find a loss sooner, and nothing is undone if a loss turns out to be none.
-- The window is never below three *send quanta*, each of them the data of 1 ms, up to 64 KB. The draft wants this for hosts that hand many packets to the network card at once, although ns.py sends them one by one. On a short path it is more than a BDP.
+- The target of `drain` and `down` and the usual largest window are at least three *send quanta*, each of them the data of 1 ms, up to 64 KB. The draft wants this for hosts that hand many packets to the network card at once, although ns.py sends them one by one. On a short path it is more than a BDP. After losses and in `probe_rtt` the window can be smaller, down to four segments, and it is one segment after a timeout.
 
 [`examples/bbr.py`](../../../../examples/bbr.py) compares BBR with CUBIC on a path with a long queue, without and with random losses. The tests contain [cases worked out by hand](../../../../tests/flow/test_bbr.py) and [whole runs](../../../../tests/packet/test_tcp_bbr.py).
