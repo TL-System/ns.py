@@ -1,4 +1,4 @@
-"""Timeouts of plain TCP while an earlier loss is still being repaired.
+"""How much of the flight counts at fast retransmit and timeout.
 
 The cases were computed by hand from RFC 5681 (sections 3.1 and 4.3) and RFC 9438 (section 4.1.2). A
 segment has 1,000 bytes. Each case gives the bytes in flight, the threshold of Reno and DCTCP in
@@ -86,6 +86,56 @@ def check(s: State, flight: int, high: int, bytes_: int, scaled: int, prior: flo
     assert after == observation
 
 
+@pytest.mark.parametrize(
+    ("flight", "half", "scaled"), [(7_000, 3_500, 4_900_000_000), (10_000, 5_000, 7 * SEG)]
+)
+def test_flight_within_the_window_counts_in_full(flight: int, half: int, scaled: int) -> None:
+    s = state(10_000, 65_535, 0, cubic=(10, 65.535))
+    for cc in (s.reno, s.cubic, s.dctcp):
+        cc.set_before_control(1, flight)
+        cc.consecutive_dupacks_received()
+    assert s.reno.ssthresh == s.dctcp.ssthresh == half
+    assert s.cubic.ssthresh_scaled == scaled
+    check(state(10_000, 65_535, 0, cubic=(10, 65.535)), flight, flight, half, scaled, 10)
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_cubic_counts_whole_bytes_but_remembers_the_fraction(timeout: bool) -> None:
+    cubic = TCPCubic(mss=1000, cwnd=27_000)
+    s = Sender(cubic, size=27_000)
+    s.ack(20_000)
+    cubic.cwnd_scaled = cubic.ssthresh_scaled = 6_999_300_000
+    assert s.sender.bytes_in_flight == 7_000
+    if timeout:
+        s.expire()
+    else:
+        s.ack(20_000, 3)
+    assert s.sender.recovery_high_sequence == 27_000
+    assert (cubic.ssthresh_scaled, cubic.w_last_max_scaled) == (4_899_300_000, 6_999_300_000)
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_dctcp_loss_after_a_mark_counts_the_reduced_window(timeout: bool) -> None:
+    cc = DCTCP(mss=1000, cwnd=20_000)
+    cc.on_ack(1, 1_000, 20_000, True)
+    assert (cc.alpha_q16, cc.cwnd, cc.ssthresh) == (65_536, 10_000, 10_000)
+    if timeout:
+        cc.on_timeout(2, 20_000)
+    else:
+        assert [cc.on_ack(2, 1_000, 20_000, False) for _ in range(3)] == [False, False, True]
+    assert (cc.ssthresh, cc.cwnd) == (5_000, 1_000 if timeout else 8_000)
+
+
+def test_cubic_floor_can_put_the_epoch_above_the_peak() -> None:
+    cubic = TCPCubic(mss=1000, cwnd=2_000, ssthresh=2_000)
+    cubic.W_max = 3
+    cubic.set_before_control(0, 4_000)
+    cubic.consecutive_dupacks_received()
+    cubic.ack_received_bytes(4_000, 1e-9, 1e-9)
+    cubic.dupack_over(1e-9)
+    assert (cubic.cwnd_scaled, cubic.w_max_scaled, cubic.k_ns) == (2 * SEG, 1_700_000_000, 0)
+
+
 # 1. The retransmission of a fast recovery is lost
 
 
@@ -166,7 +216,13 @@ def test_a_thousand_duplicates() -> None:
 
 
 def test_an_ordinary_timeout_may_raise_the_threshold() -> None:
-    check(state(10_000, 3_000, 0, cubic=(10, 3)), 10_000, 10_000, 5_000, 7 * SEG, 10)
+    # SND.UNA has reached recover. The old threshold of 3,000 no longer caps the cut.
+    check(state(10_000, 3_000, 20_000, cubic=(10, 3)), 10_000, 30_000, 5_000, 7 * SEG, 10)
+
+
+def test_an_ordinary_timeout_with_many_windows_outstanding() -> None:
+    s = state(63_000, 63_000, 0, cubic=(63, 63))
+    check(s, 1_490_000, 1_490_000, 31_500, 44_100_000_000, 63)
 
 
 def test_a_first_window_of_one_segment_is_no_repeat() -> None:
@@ -174,7 +230,7 @@ def test_a_first_window_of_one_segment_is_no_repeat() -> None:
 
 
 def test_after_the_full_ack() -> None:
-    """The ACK has reached the recovery point, so all 40,000 bytes behind it count."""
+    """Of 40,000 bytes still outstanding the deflated windows cover only 10,000 and 14,000."""
     s = recovery(50)
     s.reno.dupack_over()
     s.cubic.ack_received_bytes(20_000, 1, 1)
@@ -182,7 +238,7 @@ def test_after_the_full_ack() -> None:
     s.dctcp._last_ack = 0
     s.dctcp.on_ack(1, 20_000, 60_000, False)
     assert s.dctcp.recovery_high_sequence == 20_000
-    check(s, 40_000, 60_000, 20_000, 28 * SEG, 14)
+    check(s, 40_000, 60_000, 5_000, 9_800_000_000, 14)
 
 
 def test_what_a_timeout_interrupted_is_forgotten_after_it() -> None:
@@ -190,6 +246,7 @@ def test_what_a_timeout_interrupted_is_forgotten_after_it() -> None:
     s = recovery(50)
     expire(s, 60_000, 60_000)
     for cc, threshold in ((s.reno, 20_000), (s.cubic, 28_000)):
+        cc.cwnd = 40_000
         cc.set_before_control(2, 40_000)
         cc.timer_expired()
         assert cc.ssthresh == threshold
@@ -201,11 +258,11 @@ def test_what_a_timeout_interrupted_is_forgotten_after_it() -> None:
 class Sender:
     """A sender whose ACKs are written by hand."""
 
-    def __init__(self, cc: CongestionControl) -> None:
+    def __init__(self, cc: CongestionControl, size: int = 100_000) -> None:
         self.env = simpy.Environment()
         self.cc = cc
         self.sent: list[int] = []
-        self.sender = TCPPacketGenerator(self.env, Flow(0, "a", "b", size=100_000), cc)
+        self.sender = TCPPacketGenerator(self.env, Flow(0, "a", "b", size=size), cc)
         self.sender.out = self
         self.env.run(until=0.1)
 
@@ -231,6 +288,31 @@ class Expected:
     held: float
     after_progress: float
     prior: tuple[float, float, float] | None
+
+
+def test_reno_fast_retransmit_after_recovery() -> None:
+    cc = TCPReno(mss=1000, cwnd=534_000)
+    s = Sender(cc, size=534_000)
+    s.ack(100_000)
+    cc.cwnd = cc.ssthresh = 32_500
+    assert s.sender.bytes_in_flight == 434_000
+    s.ack(100_000, 3)
+    assert s.sent[-1] == 100_000
+    assert (cc.ssthresh, cc.cwnd, s.sender.recovery_high_sequence) == (16_250, 19_250, 534_000)
+
+
+def test_cubic_fast_retransmit_after_recovery() -> None:
+    cc = TCPCubic(mss=1000, cwnd=229_000)
+    s = Sender(cc, size=229_000)
+    s.ack(100_000)
+    cc.cwnd_scaled = cc.ssthresh_scaled = 46_200_000_000
+    cc.w_max_scaled = 66_870_000_000
+    assert s.sender.bytes_in_flight == 129_000
+    s.ack(100_000, 3)
+    assert s.sent[-1] == 100_000
+    assert s.sender.recovery_high_sequence == 229_000
+    assert (cc.ssthresh_scaled, cc.cwnd_scaled) == (32_340_000_000, 35_340_000_000)
+    assert (cc.w_last_max_scaled, cc.w_max_scaled) == (46_200_000_000, 39_270_000_000)
 
 
 @pytest.mark.parametrize(
@@ -274,8 +356,9 @@ def test_a_sender_at_the_recovery_point(cc: CongestionControl, percent: int) -> 
     s.ack(20_000)
     flight = s.sender.bytes_in_flight
     assert flight > 30_000
+    window = cc.cwnd
     s.expire()
-    assert cc.ssthresh == flight * percent // 100
+    assert cc.ssthresh == window * percent // 100
 
 
 def test_a_controller_without_the_hook_still_works() -> None:

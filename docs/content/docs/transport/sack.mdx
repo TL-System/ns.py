@@ -52,13 +52,14 @@ The [rules](../../../../ns/flow/sack.py) are those of [RFC 6675](https://www.rfc
 
 - A byte counts as **lost** if three separate blocks, or more than two segments of data, have arrived beyond it. A recovery starts with that, or with the third ACK that reports new data.
 - The sender estimates how much data is still in the network, which the RFC calls **pipe**. It sends whenever pipe is at least one segment below the window: first the lost holes in order, then new data, then holes that are not known to be lost.
+- At the start of recovery the sender leaves out new bytes sent by Limited Transmit on the first two duplicate ACKs. It counts at most one window of the remaining bytes in flight. At a timeout it also counts at most one window. For example, with 10,000 bytes outstanding and a window of 6,300 bytes, CUBIC sets its threshold to 4,410 bytes.
 - The recovery cuts the window to the new threshold of the congestion control, and the window stays there until everything that was sent before the recovery is acknowledged. There is no extra window for duplicate ACKs, because pipe already leaves out what has arrived.
 - A segment that is lost again waits for the retransmission timer. After a timeout the sender forgets the reports and starts from one segment. Later ACKs report the blocks again, and only the holes are sent.
 
 The RFCs leave some choices open. ns.py makes these:
 
 - A segment that is sent again ends at the next byte that has arrived, so it may be shorter than `mss`. It never mixes old and new data.
-- After a timeout in a recovery, or before the end of an earlier one, the threshold does not rise.
+- After a timeout in a recovery, or before the end of an earlier one, the threshold does not rise. Another timeout of the same segment leaves the threshold and CUBIC's saved window unchanged.
 - DCTCP cuts its window once per window of data, by marks or by a loss, whichever comes first (RFC 8257 section 3.5).
 
 ## What the model leaves out

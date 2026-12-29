@@ -54,7 +54,7 @@ TCPCubic: 100000 bytes, 21 dropped
 | `mss` | Segment size in bytes. A positive integer. | 512 |
 | `cwnd` | Initial window in bytes. | Reno: 512. CUBIC: 512, raised to `mss` if smaller. DCTCP: `None`, which is `2 * mss`. |
 | `ssthresh` | Initial slow-start threshold in bytes. Below it the window grows fast (slow start), from it on slowly. | 65535 |
-| `beta` | CUBIC only: the fraction of the bytes in flight that a loss keeps, between 0 and 1. | 0.7 |
+| `beta` | CUBIC keeps this fraction of the bytes in flight that fit in the window. Choose a value between 0 and 1. | 0.7 |
 | `cubic_constant` | CUBIC only: the constant C of its curve, in segments/s³. Positive. | 0.4 |
 | `debug` | Print debug information. | `False` |
 
@@ -77,17 +77,17 @@ By default all data is ready at the start. To let the application write over tim
 
 ## Reno
 
-Reno counts newly acknowledged bytes. On a loss it halves the bytes that are actually in flight, not the window.
+Reno counts newly acknowledged bytes. At fast retransmit or timeout it takes the smaller of the bytes in flight and the window before duplicate ACKs inflated it. Half of that sets the slow-start threshold, with a minimum of two segments. For a window of ten segments, seven in flight give a threshold of 3½ segments. Forty in flight give five.
 
 ## CUBIC
 
-CUBIC grows its window along a cubic curve of the time since the last loss, so that flows with long round trips are not held back as much as with Reno. It counts windows in integer units, a billion per segment, and floors K (the time the curve takes to get back to the window of the last loss) to whole nanoseconds. On a loss it keeps `beta=0.7` of the bytes in flight by default, with a threshold of at least two segments. Its slow start is that of Reno, without HyStart++ (an extension that ends slow start early when delays rise).
+CUBIC grows its window along a cubic curve of the time since the last loss, so that flows with long round trips are not held back as much as with Reno. It counts windows in integer units, a billion per segment, and floors K (the time the curve takes to get back to the window of the last loss) to whole nanoseconds. On a loss it counts the same whole bytes as Reno and keeps 70% by default, with a threshold of at least two segments. Its slow start is that of Reno, without HyStart++ (an extension that ends slow start early when delays rise).
 
 ## DCTCP
 
 DCTCP (Data Center TCP) sets `ect` (the flag that allows a switch to mark the packet) on data and retries. A queue with an [`ECNRamp`](../queues/ecn.mdx) can mark `ce` (congestion experienced). Give the ramp equal thresholds and `pmax=1` for the step that DCTCP expects. The sink copies that packet's mark to `ece` on its ACK, even for duplicates and out-of-order arrivals. ACKs have `ect` clear.
 
-DCTCP tracks the fraction of marked bytes and can cut its window once when an observation window (about one round trip of data) closes. Reno and CUBIC ignore marks.
+DCTCP tracks the fraction of marked bytes and can cut its window once when an observation window (about one round trip of data) closes. If a loss follows, plain DCTCP applies Reno's rule to the reduced window. For example, if a mark halves a window of 20 segments and 19 are still in flight, a loss gives a threshold of five. [DCTCP with SACK](sack.mdx) cuts only once for that window of data. Reno and CUBIC ignore marks.
 
 ## Write your own
 

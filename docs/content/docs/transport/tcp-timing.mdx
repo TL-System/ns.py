@@ -116,7 +116,9 @@ Each connection has one retransmission timer, for its oldest outstanding range.
 | ACK that covers the bytes outstanding at entry | Fast recovery ends. |
 | Advancing ACK below the recovery point after a timeout | The next hole is retransmitted too. |
 
-At a timeout the window becomes one segment, and the threshold for slow start follows the bytes in flight. But if an earlier loss is still being repaired, a segment that was sent again has been lost, and duplicate ACKs may have let much new data out since then. The threshold then follows at most one window (in fast recovery, the old threshold), and it never rises (RFC 5681 section 4.3). If the timer expires again for the same segment, it stays (section 3.1). CUBIC remembers the window that belongs to the threshold (RFC 9438 section 4.1.2).
+At fast retransmit and timeout the sender counts at most one window of the bytes in flight. In fast recovery it uses the old threshold as the window, since duplicate ACKs have added to the window. Even after the ACK that ends recovery, many more bytes can still be in flight than the window allows.
+
+At a timeout the window falls to one segment. If the sender is still repairing a loss, the new threshold cannot exceed the old one (RFC 5681 section 4.3). If the timer expires again for the same segment, the threshold stays the same (section 3.1). CUBIC also keeps the window it saved at the last cut, including any fraction of a byte (RFC 9438 section 4.1.2).
 
 The send loop finishes the current `put()` before it retransmits, and checks that the requested range is still missing.
 

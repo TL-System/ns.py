@@ -166,7 +166,7 @@ class DCTCP(TCPReno):
         if self.in_fast_recovery:
             self.more_dupacks_received()
         elif self.duplicate_acks == 3 and not self.recovery_high_sequence:
-            # Enter fast recovery as Reno does, halving from the bytes in flight.
+            # A cut for marks may already have shrunk the window. Reno halves at most that window.
             self.set_before_control(now_ns, next_seq - self._last_ack)
             self.consecutive_dupacks_received()
             self.in_fast_recovery = True

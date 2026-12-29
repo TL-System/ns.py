@@ -225,11 +225,12 @@ def test_step_2_one_ack_that_reports_3000_bytes_starts_the_recovery():
     assert view(s) == (0, 10000, [(1000, 4000)], "recovery", 1, 5000)
 
 
-def test_step_1_three_duplicates_of_100_bytes_start_the_recovery():
-    s = flow(0, 5000, reno(1000))
+@pytest.mark.parametrize(("window", "threshold"), [(5000, 2500), (1000, 2000)])
+def test_step_1_three_duplicates_of_100_bytes_start_the_recovery(window, threshold):
+    s = flow(0, 5000, reno(window))
     acks = [(0, [(1000, 1100)]), (0, [(1000, 1200)]), (0, [(1000, 1300)])]
     assert run(s, acks) == [[], [], [(0, 1000, True)]]
-    assert view(s) == (0, 5000, [(1000, 1300)], "recovery", 3, 2500)
+    assert view(s) == (0, 5000, [(1000, 1300)], "recovery", 3, threshold)
     # The segment at 0 is not lost and was sent again, so it counts twice: 2000 + 3700.
     assert pipe(1000, s.sacked, 0, 5000, s.high_rxt, 0) == 5700
 
@@ -386,10 +387,24 @@ def test_the_threshold_does_not_rise_after_a_timeout():
     assert s.control.cc.ssthresh == 3000
 
 
-def test_a_timeout_outside_a_recovery_halves_what_is_outstanding():
+def test_a_timeout_outside_a_recovery_can_raise_the_threshold():
     s = flow(0, 10000, reno(10000, ssthresh=3000))
     s.on_timeout(777)
     assert s.control.cc.ssthresh == 5000
+
+
+@pytest.mark.parametrize(
+    ("controller", "threshold"), [(TCPReno, 31_500), (DCTCP, 31_500), (TCPCubic, 44_100)]
+)
+def test_sack_limits_even_an_ordinary_timeout_to_one_window(controller, threshold):
+    cc = controller(mss=1000, cwnd=63_000, ssthresh=63_000)
+    s = flow(0, 1_490_000, cc, total=1_490_000)
+    assert s.on_timeout(777) == [(0, 1000, True)]
+    assert cc.ssthresh == threshold
+    assert s.on_timeout(777 + 2 * SECOND) == [(0, 1000, True)]
+    assert cc.ssthresh == threshold
+    if isinstance(cc, TCPCubic):
+        assert cc.w_last_max_scaled == 63 * SEG
 
 
 @pytest.mark.parametrize(
@@ -454,6 +469,28 @@ def test_cubic_timeout_in_the_recovery():
     ack(s, 0, [(1000, 4000)])
     s.on_timeout(1000 + SECOND)
     assert cc.ssthresh_scaled == 4_900_000_000
+
+
+def test_cubic_two_successive_windows():
+    """Losses at 8000, 17000 and 19000. The second recovery covers only 6300 of 10000 bytes."""
+    cc = TCPCubic(mss=1000)
+    s = SackSender(29_000, cc)
+    s.begin(0)
+    for edge in range(1000, 9000, 1000):
+        ack(s, edge)
+    for stop in range(10000, 18000, 1000):
+        ack(s, 8000, [(9000, stop)])
+    ack(s, 8000, [(18000, 19000), (9000, 17000)])
+    ack(s, 17000, [(18000, 19000)])
+    for stop in range(21000, 26000, 1000):
+        ack(s, 17000, [(20000, stop), (18000, 19000)])
+    ack(s, 19000, [(20000, 25000)])
+    assert view(s) == (19000, 29000, [(20000, 25000)], "ordinary", 0, 6300)
+    assert ack(s, 19000, [(20000, 26000)]) == [(19000, 1000, True)]
+    assert view(s) == (19000, 29000, [(20000, 26000)], "recovery", 1, 4410)
+    assert cc.cwnd_scaled == cc.ssthresh_scaled == 4_410_000_000
+    assert (cc.w_max_scaled, cc.w_last_max_scaled) == (5_355_000_000, 6_300_000_000)
+    assert (cc.srtt_ns, s.control.recovery_point) == (1000, 29000)
 
 
 def test_dctcp_cuts_as_reno_and_goes_on_measuring():

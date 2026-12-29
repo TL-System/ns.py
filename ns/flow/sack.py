@@ -625,13 +625,10 @@ class SackSender:
             self.timer_restarted = False
             return []
 
-        # A timeout in a recovery, or before the end of an earlier one, means that a retransmission
-        # was lost (RFC 5681 §4.3). SND.UNA stands still then while new data goes on, so only the
-        # window limits what is in the network.
+        # The controller limits the flight to the window at every loss. A lost retransmission
+        # also prevents a rise in the threshold (RFC 5681 §4.3).
         flight = self.nxt - self.una
         ordinary = self.mode == "ordinary"
-        if not ordinary:
-            flight = min(flight, self.control.window)
 
         # If the timer has sent this segment again already, the threshold is held (§3.1).
         hold = self.una < self.by_timer
