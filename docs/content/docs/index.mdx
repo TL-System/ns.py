@@ -1,12 +1,12 @@
 ---
 title: ns.py
-description: ns.py, a discrete-event network simulator in Python. A simulation is one file, and its results are identical to those of Days, byte for byte.
+description: Build and run a discrete-event network simulation in one Python file.
 icon: Network
 ---
 
 ns.py simulates packet networks in pure Python. You put a network together from small components, or let `Network` build it from a graph, and run it. A simulation is one Python file. There is nothing to compile and no configuration file.
 
-Its results are identical to those of [Days](https://days.sh), byte for byte. Days is a network simulator written in Rust by the same author. For all 34 protocols that both have, the same scenario gives the same record of every packet: when it left and reached each link, in which order, and whether it was marked or dropped. So you can study a protocol in readable Python and check the run against a second simulator.
+Packet records matched [Days](https://days.sh) byte for byte in 34 stored scenarios and in many random runs with the revised rules for plain TCP and DRR. See [what has yet to be compared](days/index.mdx#not-yet-compared-with-days).
 
 <Cards>
   <Card title="Installation" href="install.mdx" />

@@ -13,12 +13,11 @@ interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/content/docs/protocols.mdx) shows what is here, and the
 [changelog](CHANGELOG.md) what changed in version 0.6.1.
 
-**Its results are identical to those of Days, byte for byte.** Days is a network
-simulator written in Rust by the same author. For all
-[34 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
-record of every packet: when it left and reached each link, in which order, and
-whether it was marked or dropped. So you can study a protocol in readable Python and
-[check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
+**Packet records matched Days byte for byte** in [34 stored scenarios](tests/reference/days/)
+and in many random runs with the revised rules for plain TCP and DRR. Days is a
+network simulator written in Rust by the same author. See
+[how to check a run](#the-same-results-as-days-byte-for-byte)
+and [what has yet to be compared](docs/content/docs/days/index.mdx#not-yet-compared-with-days).
 
 ## A first simulation
 
@@ -352,19 +351,14 @@ every protocol.
 
 ## The same results as Days, byte for byte
 
-Two simulators of one protocol usually differ in small ways: which of two packets
-that arrive together goes first, or how a time is rounded. ns.py settles each of
-these like Days, from which large parts of it are ported. Both write three CSV
-files, and for the same scenario all bytes of them are equal:
+On every change, the tests compare three CSV files from ns.py with the stored
+Days runs. Even the order of packets that arrive together must match.
 
 * `departures.csv`: when each packet left each link, in nanoseconds.
 * `arrivals.csv`: when it arrived, and whether it was admitted, dropped or delivered.
 * `packets.csv`: its flow, size, route and congestion mark.
 
-This holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and
-its congestion controls, routing and spraying, and the collectives. The tests compare
-ns.py with a recorded Days run in 34 scenarios, on every change. You can do the same
-without installing Days:
+You can check the stored Swift run without installing Days.
 
 ```shell
 uv run --locked python scripts/compare_days.py tests/reference/days/swift

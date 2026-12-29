@@ -15,7 +15,7 @@ All 34 [references](../../../../tests/reference/days/README.md) are part of `pyt
 | 4 | The [network tests](../../../../tests/topos/test_days_network.py) for [ECMP](scenarios.mdx) and spraying | `ecmp_fat_tree`, `ecmp_rail`, `spray_random`, `spray_permute`. |
 | 12 | The [collective tests](../../../../tests/collectives/) | The other references. They also compare the time at which each rank finishes. |
 
-The spraying references have data only. The selective reference has one timeout. The [separate recordings](../../../../tests/reference/scenarios/README.md) for sprayed replies, consecutive timeouts, NACKs and adaptive routing come from ns.py. Their status is **Not yet compared with Days**.
+The spraying runs carry only data. The selective recovery run has one timeout and no NACKs. For [protocols and rules still awaiting comparison](index.mdx#not-yet-compared-with-days), the [separate records](../../../../tests/reference/scenarios/README.md) come from ns.py.
 
 New runs support explicit flows on custom graphs, including delays and rates per edge. With the shortest path policy, `shortest_path` breaks ties by switch ID as Days does, for both flows and collectives. The [random collective check](scenarios.mdx) also exercises ECMP. Each link rounds serialization up to whole nanoseconds. A queued packet has a descriptor in the records, and a packet still in flight can have a departure without a matching arrival.
 

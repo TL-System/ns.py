@@ -1,9 +1,9 @@
 ---
 title: Protocols
-description: Find each protocol that ns.py shares with the Days simulator, the class or function that models it, an example and the page that explains it.
+description: Find each protocol in ns.py, the class or function that models it, an example and the page that explains it.
 ---
 
-This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. [The same results as Days](days/index.mdx) shows how to compare their packet records byte for byte. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
+Find each protocol below or [compare packet records with Days](days/index.mdx), a network simulator written in Rust by the same author. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
 
 ## Queues and schedulers
 
@@ -46,7 +46,7 @@ RoCE (RDMA over Converged Ethernet) is a transport that runs on the network card
 
 ## Routing
 
-ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet. The recorded spraying cases cover data only. The way back is [not yet compared with Days](routing/spraying.mdx#the-way-back).
+ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet. The two Days references for spraying carry only data. The way back is [not yet compared with Days](routing/spraying.mdx#the-way-back).
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ A collective is a data exchange that a whole group of processes takes part in. E
 
 ## Not yet compared with Days
 
-The table lists protocols whose packet records have yet to be checked. Two rules in the tables above also await comparison. The [spraying](routing/spraying.mdx#the-way-back) runs have no replies and the [selective recovery](transport/selective-recovery.mdx#timeouts) run has just one timeout and no NACKs.
+The [full list](days/index.mdx#not-yet-compared-with-days) also includes rules for protocols in the tables above.
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |

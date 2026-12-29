@@ -1,9 +1,9 @@
 ---
 title: The same results as Days
-description: What it means that ns.py and Days agree byte for byte, and how to check it yourself.
+description: Which runs matched Days and how to compare packet records yourself.
 ---
 
-Two simulators of one protocol usually differ in small ways: which of two packets that arrive together goes first, or how a time is rounded. ns.py settles each of these like [Days](https://days.sh), a network simulator written in Rust by the same author, from which large parts of ns.py are ported. So you can study a protocol in readable Python and check the run against a second simulator.
+The packet records of ns.py and [Days](https://days.sh) matched byte for byte in all 34 [stored scenarios](../../../../tests/reference/days/). They also matched in many random runs with the revised rules for [loss recovery in plain TCP](../transport/tcp-timing.mdx#loss-recovery) and [DRR](../queues/schedulers.mdx#deficit-round-robin).
 
 For one scenario, **exact** means that all bytes of these three CSV files match a Days run with `--engine scalar --observe full`:
 
@@ -13,17 +13,19 @@ For one scenario, **exact** means that all bytes of these three CSV files match 
 | `arrivals.csv` | When it arrived, and whether it was admitted, dropped or delivered. |
 | `packets.csv` | Its flow, size, route and congestion mark. |
 
-This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. See [what the tests cover](coverage.mdx) and [which protocols the simulators share](../protocols.mdx).
+The check includes packet IDs, the order of events at the same time, headers and line endings. It skips internal state and the files of protocol transitions. See [what the tests cover](coverage.mdx).
 
-**Not yet compared with Days**
+## Not yet compared with Days
 
-- [Replies to sprayed packets](../routing/spraying.mdx#the-way-back)
-- [Repeated timeouts and NACKs in selective recovery](../transport/selective-recovery.mdx#timeouts)
-- [Adaptive routing](../routing/adaptive.mdx)
+- [TCP with SACK](../transport/sack.mdx), [BBR](../transport/bbr.mdx), [NSCC](../transport/nscc.mdx) and [Falcon](../transport/falcon.mdx).
+- [Protective load balancing (PLB)](../transport/plb.mdx), [packet trimming](../queues/trimming.mdx) and [clear-to-send](../collectives/clear-to-send.mdx).
+- [Adaptive routing](../routing/adaptive.mdx) for both data and replies.
+- [ECN marks at departure](../queues/ecn.mdx#mark-at-departure) and [replies to sprayed packets](../routing/spraying.mdx#the-way-back).
+- In [selective recovery](../transport/selective-recovery.mdx#timeouts), each timeout without progress doubles the wait. A NACK that queues a repair restarts the same wait without using a retry.
 
 ## Run the check
 
-You need no Days installation: the repository holds [recorded Days runs](../../../../tests/reference/days/) in 34 scenarios, and the tests compare ns.py with them on every change. From the repository root:
+The tests check the stored runs on every change. You can check Swift from the repository root without installing Days.
 
 ```sh
 uv run --locked python scripts/compare_days.py tests/reference/days/swift
@@ -81,7 +83,9 @@ Days writes into a temporary directory. Further scripts for routing and collecti
 
 A Days run includes the last nanosecond of its `duration`, while SimPy stops just before `until`. For a duration of `d` nanoseconds, run until `seconds(d + 1)`, with `seconds` from `ns.utils.schedule`.
 
-Give the same time to sources that can still have packets to send then: `finish` for a `ConstantSource` and for a `RendezvousCollective` with `consume_ns`, and `finish_time` of the `Flow` for a `DCQCNSource`. These sources reserve the ID of their next packet in advance. As in Days, they then reserve none for a packet after the stop, except for the first packet of each flow. Without the stop time, later packets of the same host would have different IDs than in Days.
+Pass the same stop time as `finish` to `ConstantSource` and as `Flow.finish_time` to `DCQCNSource`. These sources reserve packet IDs in advance. After the first packet, the stop time keeps them from reserving IDs for packets beyond the run.
+
+For [clear-to-send](../collectives/clear-to-send.mdx#flow-and-packet-ids) with `consume_ns`, pass the stop time as `finish` to `RendezvousCollective`. In ns.py a copy that would end at or after the stop takes no packet ID.
 
 To write these CSVs from your own simulation, see [monitors](../building/monitors.mdx).
 
