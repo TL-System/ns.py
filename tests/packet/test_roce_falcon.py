@@ -684,7 +684,7 @@ def test_a_sprayed_flow_is_not_repeated_in_vain(routing: str) -> None:
     """Falcon accepts packets that overtake each other."""
     env = simpy.Environment()
     graph = fattree.build(4)
-    net = Network(env, graph, LINK, delay=1e-6)
+    net = Network(env, graph, LINK, delay=1e-6, adaptive=routing == "adaptive")
     hosts: list[Any] = list(net.hosts)
     a, b = hosts[0], hosts[-1]
     paths = all_shortest_paths(graph, a, b)

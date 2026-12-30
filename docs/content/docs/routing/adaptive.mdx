@@ -24,7 +24,7 @@ spines = [path[2] for path in paths]
 
 for mode in ("random", "adaptive"):
     env = simpy.Environment()
-    net = Network(env, graph, rate=8e9)
+    net = Network(env, graph, rate=8e9, adaptive=mode == "adaptive")
     net.route(0, all_shortest_paths(graph, 2, 3)[0])
     if mode == "adaptive":
         net.route_adaptive(1, paths, seed=7)

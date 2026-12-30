@@ -337,13 +337,13 @@ def test_paths_that_reorder_are_refused():
     paths = all_shortest_paths(graph, source, target)
     flow = Flow(0, source, target, size=1000)
     for prepare in (Network.spray, Network.route_adaptive):
-        net = Network(simpy.Environment(), graph, rate=1e9)
+        net = Network(simpy.Environment(), graph, rate=1e9, adaptive=True)
         prepare(net, 0, paths)
         with pytest.raises(ValueError, match="BBR takes reordered packets for lost"):
             SackTCP(net.hosts[source].env, flow, bbr(), host=net.hosts[source])
         assert not net.hosts[source].senders
 
-        net = Network(simpy.Environment(), graph, rate=1e9)
+        net = Network(simpy.Environment(), graph, rate=1e9, adaptive=True)
         SackTCP(net.hosts[source].env, flow, bbr(), host=net.hosts[source])
         with pytest.raises(ValueError, match="BBR take"):
             prepare(net, 0, paths)

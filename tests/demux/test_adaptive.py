@@ -23,6 +23,7 @@ from ns.packet.roce_generator import RoCEPacketGenerator, SelectiveRoCE
 from ns.packet.roce_sink import RoCESink, SelectiveRoCESink, SwiftSink
 from ns.packet.sink import PacketSink
 from ns.packet.swift import SwiftRoCE
+from ns.scheduler.base import Scheduler
 from ns.scheduler.ecn import ECNRamp
 from ns.topos import dragonfly, fattree, rail
 from ns.topos.network import Network
@@ -105,7 +106,7 @@ def host_at(net: Network, leaf: int) -> int:
 
 
 def routed(graph: nx.Graph, src_leaf: int, dst_leaf: int, **options) -> Network:
-    net = Network(simpy.Environment(), graph, 8e9, **options)
+    net = Network(simpy.Environment(), graph, 8e9, adaptive=True, **options)
     src, dst = host_at(net, src_leaf), host_at(net, dst_leaf)
     net.route_adaptive(0, all_shortest_paths(graph, src, dst), seed=7)
     return net
@@ -165,7 +166,7 @@ class Leaf:
     """Leaf 0 alone. Packets go straight into the switch, and links of 1 byte per ns follow it."""
 
     def __init__(self, **options) -> None:
-        self.net = Network(simpy.Environment(), RAIL, 8e9, **options)
+        self.net = Network(simpy.Environment(), RAIL, 8e9, adaptive=True, **options)
         self.net.route_adaptive(0, all_shortest_paths(RAIL, 0, 9), seed=7)
         self.net.route_adaptive(1, all_shortest_paths(RAIL, 9, 0), seed=7)
         self.env = next(iter(self.net.hosts.values())).env
@@ -382,6 +383,13 @@ def test_two_acks_choose_at_both_levels_of_a_fat_tree() -> None:
 # 15. What is refused
 
 
+def test_the_network_must_be_adaptive_from_the_start() -> None:
+    net = Network(simpy.Environment(), RAIL, 8e9)
+    src, dst = host_at(net, 0), host_at(net, 1)
+    with pytest.raises(ValueError, match="adaptive=True"):
+        net.route_adaptive(0, all_shortest_paths(RAIL, src, dst), seed=7)
+
+
 def test_equal_rates_within_a_stage_are_enough() -> None:
     graph = TREE.copy()
     for u, v in graph.edges:
@@ -446,7 +454,7 @@ def test_go_back_n_is_refused(kind: str) -> None:
 
 
 def test_go_back_n_is_refused_if_the_sender_is_there_first() -> None:
-    net = Network(simpy.Environment(), RAIL, 8e9)
+    net = Network(simpy.Environment(), RAIL, 8e9, adaptive=True)
     src, dst = host_at(net, 0), host_at(net, 1)
     start(net, "go_back_n", src, dst)
     with pytest.raises(ValueError, match="Go-back-N"):
@@ -454,11 +462,57 @@ def test_go_back_n_is_refused_if_the_sender_is_there_first() -> None:
 
 
 def test_go_back_n_is_allowed_where_there_is_only_one_path() -> None:
-    net = Network(simpy.Environment(), rail.build(8, 2, 2, 4), 8e9)
+    net = Network(simpy.Environment(), rail.build(8, 2, 2, 4), 8e9, adaptive=True)
     leaf = next(iter(net.switches))
     src, dst = [v for v in net.graph[leaf] if v in net.hosts][:2]
     net.route_adaptive(0, all_shortest_paths(net.graph, src, dst), seed=7)
     start(net, "go_back_n", src, dst)
+
+
+# One switch counts as one sender
+
+
+def test_the_outputs_of_a_switch_share_its_number_and_its_sequence() -> None:
+    net = Network(simpy.Environment(), RAIL, 8e9, adaptive=True)
+    hosts = len(net.hosts)
+    for i, (u, switch) in enumerate(net.switches.items()):
+        origins = [port.origin for port in switch.ports]
+        assert {origin.number for origin in origins} == {hosts + i}
+        assert [origin.slot for origin in origins] == list(range(len(origins)))
+        assert all(net.ports[u, v].origin is net.wires[u, v].origin for v in RAIL[u])
+
+        # One count for all of them, so the events go in the order in which they were made.
+        keys = [origin.draw() for origin in [*origins, *reversed(origins)]]
+        assert keys == list(range(keys[0], keys[0] + len(keys)))
+
+    # Links keep numbers of their own, and a host takes every (hosts + switches)-th packet ID.
+    assert [wire.wire_id for wire in net.wires.values()] == list(range(2 * RAIL.number_of_edges()))
+    host = list(net.hosts.values())[3]
+    assert [host.next_packet_id() for _ in range(2)] == [3, 3 + hosts + len(net.switches)]
+
+
+def test_a_mark_is_drawn_by_the_switch_and_its_port() -> None:
+    """With a ramp from 1 to 2,000 bytes, a packet of 1,000 bytes is marked in half of the draws."""
+    marks = {}
+    for adaptive in (False, True):
+        ramp = ECNRamp(1, 2001, 1, 10**9, seed=5)
+        net = Network(simpy.Environment(), RAIL, 8e9, ecn=ramp, adaptive=adaptive)
+        ports = list(net.switches.values())[1].ports
+        for port in ports:
+            for uid in range(50):
+                packet = Packet(0, 1000, uid, flow_id=0)
+                packet.uid = uid
+                assert isinstance(port, Scheduler)
+                port._mark(packet, 1001)
+                marks[adaptive, port.origin.number, port.origin.slot, uid] = packet.ce
+
+    # The draws are those of the formula, with the number of the sender and its slot.
+    for (_, number, slot, uid), marked in marks.items():
+        draw = mix(5 ^ int.from_bytes(b"ECN_RAMP"), number, slot, uid)
+        assert marked == (draw < 1 << 63)
+    numbers = {(adaptive, number) for adaptive, number, _, _ in marks}
+    assert len([n for adaptive, n in numbers if adaptive]) == 1
+    assert len([n for adaptive, n in numbers if not adaptive]) == len(ports)
 
 
 # Whole runs
@@ -469,7 +523,7 @@ def test_a_flow_with_selective_recovery_repairs_its_losses(per_receiver: int) ->
     """Every packet goes to the least loaded of two samples and the memory, on every switch."""
     graph = fattree.build(4)
     env = simpy.Environment()
-    net = Network(env, graph, 8e9, delay=1e-6, waiting_limit=2)
+    net = Network(env, graph, 8e9, delay=1e-6, waiting_limit=2, adaptive=True)
     hosts = sorted(v for v in graph if v in net.hosts)
 
     # Check each decision against the loads just before it.
@@ -524,7 +578,7 @@ def test_a_decision_avoids_a_busy_spine() -> None:
     """With two spines both are samples, so no packet joins the longer queue."""
     graph = rail.build(4, 2, 2, 2)
     env = simpy.Environment()
-    net = Network(env, graph, 8e9)
+    net = Network(env, graph, 8e9, adaptive=True)
     src, dst = host_at(net, 0), host_at(net, 1)
     net.route_adaptive(0, all_shortest_paths(graph, src, dst))
     sink = net.hosts[dst].receivers[0] = PacketSink(env)

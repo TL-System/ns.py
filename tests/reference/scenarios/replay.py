@@ -13,6 +13,7 @@ import json
 import tomllib
 from collections.abc import Callable, Hashable, Sequence
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,7 +46,7 @@ from ns.topos import rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, fat_tree_ecmp, spray_flow_key
 from ns.utils.recorder import Recorder, Tap, _Record
-from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, serialization_ns, to_ns
 from scripts.compare_days import Flow as FlowKey
 from scripts.compare_days import Table, Transport, flow_key
 from tests.exact.random_collective import Exchange, exchanges, stage_hash
@@ -63,6 +64,10 @@ class Trace:
 
     A fixed route, a flow label or a spray index gives the whole route when the packet leaves its
     host. A switch that chooses by its queues decides on arrival, so the route grows link by link.
+
+    A link has the number of its sender in the order of `net.ports`, and a node that of its origin.
+    Every output of a switch is a node of its own, but not in an adaptive network, where a node is a
+    whole switch.
     """
 
     def __init__(self, net: Network, env: simpy.Environment) -> None:
@@ -73,14 +78,21 @@ class Trace:
         self.departures: dict[tuple[int, int], list[int]] = {}
         self.arrivals: list[list[Any]] = []
 
+        # In an adaptive network: when each transmission of a switch started, and the arrival that
+        # came first at an output in each nanosecond. See `_ranks`.
+        self.starts: dict[tuple[int, int], int] = {}
+        self.first: dict[tuple[int, int], int] = {}
+
         # The devices behind each link, for walking the forwarding tables.
+        self.links = {edge: link for link, edge in enumerate(net.ports)}
+        self.senders = list(net.ports.values())
         for (u, v), device in net.ports.items():
-            link = device.origin.number
+            link = self.links[u, v]
             wire = net.wires[u, v]
-            device.out = self._departure(wire, link)
+            device.out = self._departure(wire, link, v)
             wire.out = self._arrival(wire.out, link, v)
         for u, switch in net.switches.items():
-            links = [net.ports[u, v].origin.number for v in self._neighbors(u)]
+            links = [self.links[u, v] for v in self._neighbors(u)]
             outs = list(switch.demux.outs)
             switch.demux.outs = [
                 Tap(self._choice(out, link)) for out, link in zip(outs, links, strict=True)
@@ -109,13 +121,13 @@ class Trace:
                 port = port.ports[packet.spray_index]
             assert isinstance(port, int)
             following = self._neighbors(node)[port]
-            route.append(net.ports[node, following].origin.number)
+            route.append(self.links[node, following])
             node = following
         return route
 
-    def _departure(self, wire: Any, link: int) -> Tap:
+    def _departure(self, wire: Any, link: int, far_end: Hashable) -> Tap:
         source_is_host = link < len(self.net.hosts)
-        far_end = next(v for (u, v), d in self.net.ports.items() if d.origin.number == link)
+        sender = self.senders[link]
 
         def put(packet: Packet) -> Any:
             assert packet.uid is not None
@@ -131,8 +143,10 @@ class Trace:
                 record.route = self._route(packet, link, far_end)
                 assert packet.uid not in self.rec.packets
                 self.rec.packets[packet.uid] = record
-            row = [packet.uid, to_ns(self.env.now), link, link, -1]
-            self.departures[packet.uid, link] = row
+            now = to_ns(self.env.now)
+            self.departures[packet.uid, link] = [packet.uid, now, link, sender.origin.number, -1]
+            if self.net.adaptive and not source_is_host:
+                self.starts[packet.uid, link] = now - serialization_ns(packet.size, sender.rate)
             return wire.put(packet)
 
         return Tap(put)
@@ -171,17 +185,55 @@ class Trace:
             row = self.arrivals[-1]
             assert row[0] == packet.uid
             record = self.rec.packets[packet.uid]
-            row[3] = self.departures[packet.uid, row[4]][4] = link
+            node = self.senders[link].origin.number
+            row[3] = self.departures[packet.uid, row[4]][4] = node
             if len(record.route) == record.hop:
                 record.route.append(link)
             assert record.route[record.hop] == link
+            self.first.setdefault((link, row[1]), len(self.arrivals))
             return out.put(packet)
 
         return put
 
+    def _ranks(self) -> dict[tuple[int, int], int]:
+        """Number the transmissions of adaptive switches in the order in which they started.
+
+        Two outputs of one switch can finish in one nanosecond. Days then goes by their starts, and
+        among equal starts by what made the output ready. First come the idle outputs, in the order
+        of the arrivals that woke them. Then come those that had just finished a packet, in the
+        order in which they finished, which is again that of the starts.
+        """
+        ranks: dict[tuple[int, int], int] = {}
+        last: dict[int, tuple[int, int]] = {}  # The end and the rank of the latest one, by link.
+
+        def ready(service: tuple[int, int]) -> tuple[bool, int]:
+            link, start = service[1], self.starts[service]
+            end, rank = last.get(link, (-1, -1))
+            return (True, rank) if end == start else (False, self.first[link, start])
+
+        by_start = sorted(self.starts, key=self.starts.__getitem__)
+        for _, group in groupby(by_start, key=self.starts.__getitem__):
+            for service in sorted(group, key=ready):
+                ranks[service] = len(ranks)
+                last[service[1]] = self.departures[service][1], ranks[service]
+        return ranks
+
     def write(self, output: Path) -> None:
         # Every packet must have arrived, or its next output would be missing.
         assert all(row[4] >= 0 for row in self.departures.values())
+
+        # Go by time, by sender, and by the starts at one adaptive switch.
+        if self.net.adaptive:
+            ranks = self._ranks()
+
+            def place(uid: int, time: int, link: int) -> tuple[int, int, int]:
+                return time, self.senders[link].origin.number, ranks.get((uid, link), 0)
+
+            self.departures = dict(
+                sorted(self.departures.items(), key=lambda x: place(x[0][0], x[1][1], x[0][1]))
+            )
+            self.arrivals.sort(key=lambda row: place(row[0], row[1], row[4]))
+
         self.rec.departures = [
             (row[0], row[1], row[2], row[3], row[4]) for row in self.departures.values()
         ]
@@ -422,10 +474,14 @@ def controller(traffic: Table) -> Controls | None:
 
 
 class HashedNetwork(Network):
-    """Send the flows in `chosen` over their own paths, not over the one that a collective asks for."""
+    """Send the flows in `chosen` over their own paths, not over the one that a collective asks for.
 
-    def __init__(self, *args: Any, **options: Any) -> None:
+    With adaptive routing the switches choose the paths of all flows.
+    """
+
+    def __init__(self, *args: Any, seed: int, **options: Any) -> None:
         super().__init__(*args, **options)
+        self.seed = seed
         self.chosen: dict[Hashable, list[int]] = {}
 
     def route(
@@ -434,7 +490,12 @@ class HashedNetwork(Network):
         path: Sequence[Hashable],
         reply_path: Sequence[Hashable] | None = None,
     ) -> None:
-        super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
+        if self.adaptive:
+            a, b = path[0], path[-1]
+            assert isinstance(a, int) and isinstance(b, int)
+            self.route_adaptive(flow_id, all_shortest_paths(self.graph, a, b), seed=self.seed)
+        else:
+            super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
 
 
 def hash_stages(
@@ -538,7 +599,10 @@ def trimming(config: Table) -> Callable[..., Network]:
     def network(*args: Any, ecn: ECNRamp | None, **options: Any) -> Network:
         if ecn is not None:
             ecn = ECNRamp(ecn.kmin, ecn.kmax, ecn.pmax, ecn.capacity, ecn.seed, mark_at=mark_at)
-        return HashedNetwork(*args, ecn=ecn, trim=trim, **options)
+        adaptive = config.get("routing", {}).get("policy") == "Adaptive"
+        return HashedNetwork(
+            *args, seed=config["seed"], ecn=ecn, trim=trim, adaptive=adaptive, **options
+        )
 
     return network
 

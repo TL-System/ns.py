@@ -109,6 +109,10 @@ class Network:
       give slots, as in a fat tree or a Dragonfly. Elsewhere hosts simply go by
       name.
 
+    With `adaptive`, the outputs of a switch choose together, so the switch counts
+    as one sender: all its outputs have the same number, and `origin.slot` is the
+    port number. After the hosts, the switches go by the order above.
+
     Traffic
     -------
     Call `route(flow_id, path)` for a fixed path or `spray(flow_id, paths)` to
@@ -195,6 +199,9 @@ class Network:
         to its headers, instead of dropping it (see `ns.scheduler.trim`). Needs
         `waiting_limit` or `ecn`. Not together with `pfc`, `credit`,
         `buffer_size` or "WFQ". Defaults to None.
+    adaptive: bool
+        whether switches may choose by load, with `route_adaptive`. All outputs
+        of a switch then share its number (see above). Defaults to False.
 
     Example
     -------
@@ -245,6 +252,7 @@ class Network:
         credit: Credit | None = None,
         telemetry: bool = False,
         trim: Trim | None = None,
+        adaptive: bool = False,
     ) -> None:
         # Refuse input that would otherwise fail later with a puzzling message.
         if graph.is_directed() or graph.is_multigraph() or any(nx.selfloop_edges(graph)):
@@ -288,13 +296,16 @@ class Network:
         self.telemetry = telemetry
         self._routed: set[Hashable] = set()
 
-        # The switches that choose among equal links by load (`route_adaptive`), by node name.
+        # Whether switches may choose among equal links by load (`route_adaptive`), and those that
+        # do, by node name.
+        self.adaptive = adaptive
         self.drills: dict[Hashable, Drill] = {}
 
         # Every attempt to send a packet gets a unique ID. Each host takes every
         # `process_count`-th number, starting at its own origin number, where
-        # the count is that of all senders: two for each edge.
-        process_count = 2 * graph.number_of_edges()
+        # the count is that of all senders: two for each edge, or one for each
+        # node if a switch counts as one sender.
+        process_count = len(order) if adaptive else 2 * graph.number_of_edges()
 
         # Create the hosts first. They are entered into `ports` in order, so host
         # number i has origin number i.
@@ -360,6 +371,9 @@ class Network:
                     telemetry=telemetry,
                 )
 
+            # The one sequence of events of a switch whose outputs choose together.
+            process = Origin(order[u])
+
             # Complain about a packet whose flow has no route, rather than drop it.
             switch.demux.default = _NoRoute()
             self.switches[u] = switch
@@ -369,9 +383,11 @@ class Network:
                 port = switch.ports[i]
                 port.rate = graph[u][v].get("rate", rate)
 
-                # The next free number in the network. The buffer in front of a
-                # scheduler gets the same one (for a plain port they are one object).
-                port.origin = switch.egress_ports[i].origin = Origin(len(self.ports))
+                # The next free number in the network, or that of the switch. The
+                # buffer in front of a scheduler gets the same one (for a plain
+                # port they are one object).
+                origin = process.output(i) if adaptive else Origin(len(self.ports))
+                port.origin = switch.egress_ports[i].origin = origin
 
                 # An ECN ramp limits the queue in bytes, which replaces the limit
                 # in packets.
@@ -384,7 +400,7 @@ class Network:
                 self.port_numbers[u, v] = i
 
         # Every node exists now, so each sender can be connected to the far end.
-        for (u, v), tx in self.ports.items():
+        for link, ((u, v), tx) in enumerate(self.ports.items()):
             latency = graph[u][v].get("delay", delay)
 
             # Check the values that are actually used, from the edge or the default.
@@ -395,7 +411,7 @@ class Network:
 
             # Give the wire its sender's origin so arrivals use the link's
             # number to break ties, even when a sender books them ahead.
-            wire = Wire(env, latency, wire_id=tx.origin.number, origin=tx.origin)
+            wire = Wire(env, latency, wire_id=link, origin=tx.origin)
             tx.out = self.wires[u, v] = wire
             wire.out = self.hosts[v] if v in self.hosts else self.switches[v]
 
@@ -677,7 +693,12 @@ class Network:
 
         The seed (default 0) fixes the random samples and must be the same for all flows.
         `drills[switch]` holds the state of a switch that has a choice.
+
+        The network must be made with `adaptive=True`, since that decides the numbers of its ports
+        and packets.
         """
+        if not self.adaptive:
+            raise ValueError("Make the network with adaptive=True for adaptive routing.")
         if not isinstance(seed, int):
             raise ValueError("Give an integer seed for adaptive routing.")
         self._check_equal_paths(paths, "adaptive routing")
