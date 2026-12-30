@@ -1,8 +1,8 @@
 """Run one scenario file through ns.py and write its packet records.
 
 The files are Days scenarios in TOML, so that both simulators can read the same input. They cover
-protocols that Days does not have yet, or not in the revision of tests/reference/days, so the
-records beside them come from ns.py alone. Write them again with
+protocols that the revision of Days in tests/reference/days does not have. Days writes the same
+records from them, byte for byte. Write them again with
 
     uv run --locked python -m tests.reference.scenarios.replay
 

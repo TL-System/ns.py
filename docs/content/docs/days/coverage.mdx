@@ -19,7 +19,7 @@ Of these scenarios, 33 also ran on Days `c2ea0aa7f` with no change to the packet
 
 The two stored spraying runs carry only data. The selective recovery run has one timeout and no NACKs. The [fresh comparisons](#fresh-random-comparisons) cover replies and repeated timeouts.
 
-The [separate records](../../../../tests/reference/scenarios/README.md) come from ns.py. Two of those scenarios, `selective_backoff` and `tcp_lost_again`, also matched Days `c2ea0aa7f` byte for byte. The [newer protocols](index.mdx#not-yet-compared-with-days) still await comparison.
+The [newer protocols](index.mdx#not-yet-in-published-days) have [30 scenarios of their own](../../../../tests/reference/scenarios/README.md), also with the exact records of Days. Two of these, `selective_backoff` and `tcp_lost_again`, need no new protocol and run on Days `c2ea0aa7f` too.
 
 New runs support explicit flows on custom graphs, including delays and rates per edge. With the shortest path policy, `shortest_path` breaks ties by switch ID as Days does, for both flows and collectives. The [random collective check](scenarios.mdx) also exercises ECMP. Each link rounds serialization up to whole nanoseconds. A queued packet has a descriptor in the records, and a packet still in flight can have a departure without a matching arrival.
 
@@ -49,4 +49,4 @@ With Days `c2ea0aa7f`, all three CSVs matched byte for byte in the following che
 | [Deficit round robin](../queues/schedulers.mdx#deficit-round-robin) | 350 runs with short queues and 350 with priority flow control, with two to eight classes. |
 | [HPCC](../transport/hpcc.mdx) | 401 runs with `ai_bytes` omitted and again with `ai_bytes = 80`. The records were the same at both settings. |
 
-To check the sender's timer and retry count, we gave the receiving host the same NACKs to send in both simulators, using a checkpoint in Days. The replies traveled back over the network. [Packet trimming](../queues/trimming.mdx), which can trigger a NACK at the receiver, still awaits comparison.
+To check the sender's timer and retry count, we gave the receiving host the same NACKs to send in both simulators, using a checkpoint in Days. The replies traveled back over the network. With [packet trimming](../queues/trimming.mdx) the receiver asks for a repair itself. We compared that with the [development version](index.mdx#not-yet-in-published-days).

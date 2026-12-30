@@ -3,8 +3,6 @@ title: Protective load balancing
 description: Let a Swift flow leave a congested path by changing the flow label that switches hash.
 ---
 
-**Not yet compared with Days.** The [ns.py tests](../../../../tests/packet/test_swift_plb.py) check which label a retransmission carries.
-
 ECMP (equal-cost multipath) hashes each flow onto one of several equal paths. Two large flows can land on the same path and stay there while others are idle. With PLB (protective load balancing), a [Swift](swift.mdx) sender that keeps seeing long delays changes its **flow label**, a 20-bit number in every packet that the switches include in the hash. Its next packets then most likely take another path.
 
 Two flows start on the same uplink of a fat tree. The program prints when each one finishes:

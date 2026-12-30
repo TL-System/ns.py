@@ -3,8 +3,6 @@ title: Falcon
 description: Repair single packets after a loss, found by time or by distance, with the two windows of Swift.
 ---
 
-**Not yet compared with Days.** The [ns.py tests](../../../../tests/packet/test_roce_falcon.py) cover both ways of detecting loss.
-
 Falcon is a reliable transport in the network card. The receiver keeps packets that arrive out of order and reports them in a bitmap, and the sender repeats only what it takes for lost. Two windows of [Swift](swift.mdx) limit the sender, and [PLB](plb.mdx) can move the flow to another path. The [rules of the sender](../../../../ns/flow/falcon.py) and [both ends](../../../../ns/packet/falcon.py) follow the [Falcon Networking Transport Protocol Specification 1.2.0](https://www.opencompute.org/wp-content/uploads/2026/11/Falcon-Networking-Transport-Protocol-v1.2.0.pdf) of the Open Compute Project.
 
 One packet of a small flow is lost on the wire. The program prints each data packet as it leaves and each reply as it arrives:

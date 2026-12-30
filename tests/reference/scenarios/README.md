@@ -1,12 +1,13 @@
 # Scenarios for comparison with Days
 
-Each `<name>.toml` describes a small scenario. The folder `<name>/` holds the packet records
-of **ns.py** in the same format as the [Days recordings](../days/). These files keep the
-results of ns.py from changing unnoticed.
+Each `<name>.toml` describes a small scenario of Days. The folder `<name>/` holds its packet records
+in the same format as the [Days recordings](../days/). ns.py wrote these files, and **Days writes the
+same three files** (`departures.csv`, `arrivals.csv` and `packets.csv`) from the same TOML, byte for
+byte, for all 30 scenarios.
 
-For `selective_backoff` and `tcp_lost_again`, all three files (`departures.csv`, `arrivals.csv`
-and `packets.csv`) matched Days `c2ea0aa7f` byte for byte. The [newer protocols](../../../docs/content/docs/days/index.mdx#not-yet-compared-with-days)
-still await comparison.
+`selective_backoff` and `tcp_lost_again` run on Days `c2ea0aa7f`. The others need the
+[newer protocols](../../../docs/content/docs/days/index.mdx#not-yet-in-published-days). We compared them
+with a development version of Days that is not published yet.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
 runs a scenario of Days without a new protocol through the same code, and compares that with the
@@ -17,17 +18,17 @@ records of Days.
 uv run --locked python -m tests.reference.scenarios.replay
 ```
 
-## What a comparison needs
+## What to know for a comparison
 
-- The tables of the new protocols (listed below) must have the same names in Days.
 - Days numbers the flows in the order of their settings. No scenario has two flows that differ only in
   a new table, so the numbers do not depend on where Days sorts it.
-- In the hashes, a flow is represented by a number that Days derives from all its settings, the new
-  ones included. ns.py takes the flow ID unless `<name>.json` lists other numbers, one per flow in the
-  order of the flow IDs. Put the numbers of Days there and write the records again before comparing.
+- Days derives a seed for each flow from all its settings. `<name>.json` lists these **flow seeds**, one
+  per flow in the order of the flow IDs. ns.py makes the hash keys for PLB, spraying and BBR from them,
+  together with the endpoints and the seed of the scenario, as Days does. If you change a flow, take its
+  new seed from Days. A scenario without the file needs no seed, and ns.py then takes the flow ID.
 - With `cc_algorithm = "BBR"`, a flow waits for the next departure with an event in the phase of the
-  timers. It takes a number of the host for its order and no packet ID. The random waits between two
-  probes use the number of the flow that spraying uses.
+  timers. It takes a number of the host for its order, and one packet ID when the flow starts, after
+  the IDs of its first packets.
 - With `[collective.rendezvous]`, every clear-to-send, every chunk and every time to empty a buffer has
   a flow number, as Days has decided: first the messages inside a server, then the clear-to-send
   messages, the chunks and the times to empty a buffer, each by the number of the chunk and then by the
@@ -36,11 +37,15 @@ uv run --locked python -m tests.reference.scenarios.replay
   hash these three count as phases 6, 7 and 8 of the collective, with channel 0, the connection as the
   rank and the chunk as the step.
 - With `policy = "Adaptive"`, switches choose the route of each packet link by link, including
-  ACKs, NACKs and CNPs. A dropped packet has the links up to the output that dropped it.
+  ACKs, NACKs and CNPs. A dropped packet has the links up to the output that dropped it. A node in the
+  records is then a whole switch, not one of its outputs. When two outputs of a switch finish in the
+  same nanosecond, the one that started first comes first.
+- A scenario must run until every packet has arrived. The records of a packet that is still at its host
+  or on a link at the end would be incomplete.
 - With `[switch.trim]`, the row of `arrivals.csv` says `trimmed` where a switch trims a packet and keeps
   it, and where a trimmed packet reaches its receiver. A trimmed packet at a later switch is
   `admitted`. `packets.csv` has the size before trimming. The NACK has the kind `roce_selective_nack`.
-  Days must use these names, or they must be translated.
+- A TCP ACK that reports SACK blocks has the kind `tcp_sack_ack`, and the ACK of NSCC `roce_nscc_ack`.
 
 | Scenario | Table | What happens |
 | --- | --- | --- |
@@ -52,7 +57,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `sack_timeouts` | the same | A queue of two packets loses a segment that was sent again, so its timer expires in the recovery. |
 | `tcp_lost_again` | none | Six plain TCP flows at a queue of four. Segments that were sent again are lost: in a fast recovery, below the recovery point of an earlier timeout, and twice in a row. |
 | `bbr_states` | `cc_algorithm = "BBR"` with `sack = true` | One flow over a slow path goes through every state. ProbeRTT comes after 10 s. |
-| `bbr_shared` | the same, two flows with `initial_rtt` (seconds) | Four flows lose packets at one link. Loss ends their start, and some wait for a timeout. |
+| `bbr_shared` | the same, two flows with `initial_rtt_ns` | Four flows lose packets at one link. Loss ends their start, and some wait for a timeout. |
 | `bbr_cubic` | the same | BBR beside CUBIC with SACK at one link. |
 | `bbr_probe_loss` | the same | Losses end probes at a slow uplink. The window falls below what is in flight, so the packet waits for ACKs before it is sent again. |
 | `cts_ring` | `[collective.rendezvous]` | A ring all-reduce with two buffers per connection and three chunks per step. |
@@ -66,7 +71,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `trim_incast` | `[switch.trim]` | Four senders, one queue of three packets at the last switch, and little room for headers, so timeouts repair the rest. One tail of 40 bytes keeps its size. |
 | `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |
 | `trim_classes` | the same, `ecn_mark = "departure"` | Two DRR classes. TCP and Go-back-N RoCE lose packets, selective RoCE has them trimmed, and all replies go first. |
-| `ecn_departure` | `ecn_mark = "departure"` in `[switch]` | DCTCP and DCQCN share a queue with a ramp of marks. |
+| `ecn_departure` | `ecn_mark = "departure"` in `[switch]` | DCTCP, DCQCN and selective RoCE share a queue with a ramp of marks. |
 | `falcon_incast` | `[flow.traffic.falcon]` | Four flows over a short queue. Losses are found by RACK, by a probe, by distance and by timeouts. |
 | `falcon_slow_receiver` | the same | A receive buffer that is read slowly refuses packets, and a small window at the receiver drops some. One flow has a window below one packet. |
 | `falcon_plb` | `[flow.traffic.falcon.plb]` | Three flows of one edge switch of a fat tree, two of which move. |

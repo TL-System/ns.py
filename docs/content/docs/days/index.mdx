@@ -5,7 +5,7 @@ description: What it means that ns.py and Days agree byte for byte, and how to c
 
 Two simulators of one protocol usually differ in small ways: which of two packets that arrive together goes first, or how a time is rounded. ns.py settles each of these like [Days](https://days.sh), a network simulator written in Rust by the same author, from which large parts of ns.py are ported. So you can study a protocol in readable Python and check the run against a second simulator.
 
-The newer protocols are listed under [Not yet compared with Days](#not-yet-compared-with-days).
+The newer protocols are listed under [Not yet in published Days](#not-yet-in-published-days).
 
 For one scenario, **exact** means that all bytes of these three CSV files match a Days run with `--engine scalar --observe full`:
 
@@ -17,12 +17,16 @@ For one scenario, **exact** means that all bytes of these three CSV files match 
 
 This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. It holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and its congestion controls, routing and spraying, and the collectives. The [protocols](../protocols.mdx) page lists what both have.
 
-## Not yet compared with Days
+## Not yet in published Days
+
+We compared these protocols with a development version of Days that has all of them:
 
 - [TCP with SACK](../transport/sack.mdx), [BBR](../transport/bbr.mdx), [NSCC](../transport/nscc.mdx) and [Falcon](../transport/falcon.mdx).
 - [Protective load balancing (PLB)](../transport/plb.mdx), [packet trimming](../queues/trimming.mdx) and [clear-to-send](../collectives/clear-to-send.mdx).
 - [Adaptive routing](../routing/adaptive.mdx) for both data and replies.
 - [ECN marks at departure](../queues/ecn.mdx#mark-at-departure).
+
+All three files were equal byte for byte in the 30 [stored scenarios](../../../../tests/reference/scenarios/) and in more than 1,800 random ones, of which about 590 combine several of the protocols. Published Days refuses these scenarios, so you cannot repeat this comparison yet. The tests run the stored scenarios on every change.
 
 ## Run the check
 

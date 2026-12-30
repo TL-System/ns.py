@@ -78,8 +78,6 @@ A flow is a stream of packets with the same `flow_id`.
 
 A packet without a route raises an error. [Spraying](../routing/spraying.mdx) spreads one flow over several paths. By default a reply retraces the packet it answers. With [adaptive routing](../routing/adaptive.mdx), each switch chooses a short queue for data and replies alike. [Rail ECMP](../routing/rail-ecmp.mdx) gives data and replies paths of their own.
 
-**Not yet compared with Days** for adaptive routing of data and replies.
-
 ## What is in a network
 
 | Attribute | What it holds |
@@ -102,4 +100,4 @@ A sender may book an arrival on its wire in advance, so watch departures with a 
 ## Details
 
 - Output numbers start at 0. Host neighbors come first, then switch neighbors, each group in a fixed node order that follows from node names, layers and edges, not from the order in which you added them.
-- Every sender has a number of its own, `net.ports[u, v].origin.number`. When events fall into the same nanosecond, the lower number goes first, so it decides for example which of two packets gets the last place in a full queue. [The class](../../../../ns/topos/network.py) documents the numbering, which follows Days, a network simulator written in Rust.
+- Every sender has a number of its own, `net.ports[u, v].origin.number`. With `adaptive=True` the outputs of a switch share one. When events fall into the same nanosecond, the lower number goes first, so it decides for example which of two packets gets the last place in a full queue. [The class](../../../../ns/topos/network.py) documents the numbering, which follows Days, a network simulator written in Rust.

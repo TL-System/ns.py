@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+The packet records of the newer protocols are now equal to those of Days, byte for byte.
+They are TCP with SACK, BBR, NSCC, Falcon, protective load balancing, packet trimming, ECN
+marks at departure, clear-to-send and adaptive routing. If you already use them from
+GitHub, these things change:
+
+- Adaptive routing needs `Network(..., adaptive=True)`. Without it `route_adaptive` raises
+  a `ValueError`.
+- In such a network a switch is one sender. Its outputs share one `origin.number` and one
+  count of events, and `origin.slot` is the port number. This can change which of two
+  packets goes first in the same nanosecond, and which packets get an ECN mark. Other
+  networks do not change.
+- The ACKs of NSCC have the `kind` `roce_nscc_ack`. Old: `roce_selective_ack`.
+- A TCP flow with BBR takes one more packet ID of its host when it starts, so later IDs of
+  that host change.
+
 ## 0.6.1 (December 27, 2026)
 
 Repairs emulation mode. Scripts for 0.6.0 run unchanged, except those that forgot a

@@ -5,7 +5,7 @@ description: Find each protocol that ns.py shares with the Days simulator, the c
 
 This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/index.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
 
-The newer protocols are listed under [Not yet compared with Days](#not-yet-compared-with-days).
+The newer protocols are listed under [Not yet in published Days](#not-yet-in-published-days).
 
 ## Queues and schedulers
 
@@ -75,7 +75,9 @@ A collective is a data exchange that a whole group of processes takes part in. E
 | NVLS AllReduce | `nvls_all_reduce` | [`nvls.py`](../../../examples/collectives/nvls.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLink delay | `NVLink` | [`nvlink.py`](../../../examples/collectives/nvlink.py) | [NVLink](collectives/nvlink.mdx) |
 
-## Not yet compared with Days
+## Not yet in published Days
+
+A development version of Days has these protocols too, and [its records are equal](days/index.mdx#not-yet-in-published-days) byte for byte.
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
