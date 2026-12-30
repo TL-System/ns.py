@@ -30,7 +30,7 @@ def test_a_dropped_sprayed_reply_keeps_its_whole_route(tmp_path: Path) -> None:
     """A high queue that fits just one trimmed packet drops a NACK at the first switch."""
     config = load("trim_spray")
     config["switch"]["trim"]["trimmed_capacity_bytes"] = 80
-    trace = simulate(config, tmp_path)
+    trace = simulate(config, tmp_path, flow_seeds("trim_spray"))
     dropped = [trace.rec.packets[row[0]] for row in trace.arrivals if row[2] == "dropped"]
     assert any(p.kind == "roce_selective_nack" and p.hop == 1 for p in dropped)
     # Each path in this rail fabric has four links, however far the packet got.

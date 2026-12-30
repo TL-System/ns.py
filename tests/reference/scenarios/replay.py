@@ -190,7 +190,7 @@ class Trace:
 
 
 def route_label(net: Network, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
-    """Route a flow by its label. `flow_seed` stands for the flow in the hashes."""
+    """Route a flow by its label, with keys that come from the seed of the flow."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
@@ -259,7 +259,7 @@ def route_flow(
 ) -> None:
     """Route a flow by its hosts and number on a rail fabric, by the load of the switches, or spray it.
 
-    `spray` has the table `[routing]` and the number of the flow in the hashes.
+    `spray` has the table `[routing]` and the seed of the flow.
     """
     if router is not None:
         net.route(fid, *router.routes(key.source, key.target))
@@ -280,7 +280,7 @@ def route_flow(
         paths,
         mode=policy["spray"],
         seed=seed,
-        flow_key=flow_seed,
+        flow_key=spray_flow_key(seed, flow_seed, key.source, key.target),
         entropy_count=policy["entropy_count"],
         hold=seconds(policy["hold_ns"]),
         saturated_pct=policy["saturated_pct"],
@@ -366,7 +366,7 @@ def bbr_table(traffic: Table) -> Table | None:
         return None
     assert tcp["sack"]
     tcp["cc_algorithm"] = "TCPReno"
-    return {"initial_rtt": tcp.pop("initial_rtt", None)}
+    return {"initial_rtt_ns": tcp.pop("initial_rtt_ns", None)}
 
 
 def attach_flow(
@@ -544,9 +544,9 @@ def trimming(config: Table) -> Callable[..., Network]:
 
 
 def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -> Trace:
-    """Run the scenario to its end. `flow_seeds` stand for the flows in the hashes.
+    """Run the scenario to its end, with one seed for each flow, by flow ID.
 
-    Days derives this number from all settings of a flow. Without it, ns.py takes the flow ID.
+    Days derives the seed of a flow from all its settings. Without it, ns.py takes the flow ID.
     """
     env = simpy.Environment()
 
@@ -605,10 +605,10 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         else:
             bbr = None
             if table["bbr"] is not None:
-                rtt = table["bbr"]["initial_rtt"]
+                rtt = table["bbr"]["initial_rtt_ns"]
                 bbr = BBR(
                     mss=key.packet_size,
-                    initial_rtt=None if rtt is None else float(rtt),
+                    initial_rtt=None if rtt is None else seconds(rtt),
                     seed=config["seed"],
                     key=spray_flow_key(config["seed"], flow_seed, key.source, key.target),
                 )
@@ -630,7 +630,7 @@ def load(name: str) -> Table:
 
 
 def flow_seeds(name: str) -> list[int] | None:
-    """Read the numbers of the flows from `<name>.json`, if there is one."""
+    """Read the seeds of the flows from `<name>.json`, if there is one."""
     path = FOLDER / f"{name}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
