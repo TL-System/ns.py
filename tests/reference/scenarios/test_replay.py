@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ns.topos import rail
 from ns.topos.routing import all_shortest_paths, fat_tree_ecmp
 from ns.utils.splitmix import mix
 from scripts.compare_days import first_difference
@@ -69,6 +70,16 @@ def test_the_hash_of_a_clear_to_send_and_a_chunk(tmp_path: Path) -> None:
                 number = 108 + 48 * (phase - 6) + 4 * chunk + connection
                 paths = all_shortest_paths(net.graph, src, dst)
                 assert net.chosen[number] == fat_tree_ecmp(paths, value(phase, connection, chunk))
+
+
+def test_a_flow_with_a_label_takes_a_source_port_too(tmp_path: Path) -> None:
+    """On a rail fabric, the next message from GPU 0 to GPU 9 is the second one of this pair."""
+    net = simulate(load("plb_short_queue"), tmp_path).net
+    assert isinstance(net, HashedNetwork) and net.router is not None
+    fresh = rail.ECMP(net.graph)
+    first, second = fresh.routes(0, 9), fresh.routes(0, 9)
+    assert first != second
+    assert net.router.routes(0, 9) == second
 
 
 def test_a_message_has_the_hash_of_its_place() -> None:

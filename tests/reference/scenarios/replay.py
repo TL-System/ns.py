@@ -241,11 +241,13 @@ class Trace:
         self.rec.write(output)
 
 
-def route_label(net: Network, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
+def route_label(net: HashedNetwork, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
     """Route a flow by its label, with keys that come from the seed of the flow."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
+    if net.router is not None:
+        net.router.routes(a, b)  # On a rail fabric this message takes a source port like any other.
     keys = (
         spray_flow_key(seed, flow_seed, key.source, key.target),
         spray_flow_key(seed, flow_seed, key.target, key.source, direction=1),
@@ -268,8 +270,8 @@ def plb_of(table: Table) -> PLB:
     )
 
 
-def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table) -> None:
-    """Connect one Swift flow with PLB, which is routed by label."""
+def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table | None) -> None:
+    """Connect one Swift flow. With PLB it is routed by label."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     pair = key.roce
@@ -297,13 +299,12 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table) -> None:
         cc=swift.cc,
         sink=sink,
         priority=key.priority,
-        plb=plb_of(plb),
+        plb=None if plb is None else plb_of(plb),
     )
 
 
 def route_flow(
-    net: Network,
-    router: rail.ECMP | None,
+    net: HashedNetwork,
     fid: int,
     key: FlowKey,
     seed: int,
@@ -313,14 +314,11 @@ def route_flow(
 
     `spray` has the table `[routing]` and the seed of the flow.
     """
-    if router is not None:
-        net.route(fid, *router.routes(key.source, key.target))
-        return
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
     paths = all_shortest_paths(net.graph, a, b)
-    if len(paths) == 1:
+    if net.router is not None or len(paths) == 1:
         net.route(fid, paths[0])
         return
     if spray is None:
@@ -421,6 +419,19 @@ def bbr_table(traffic: Table) -> Table | None:
     return {"initial_rtt_ns": tcp.pop("initial_rtt_ns", None)}
 
 
+def sack_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey, bbr: BBR | None = None
+) -> tuple[SackTCP, SackSink]:
+    """Connect a TCP pair with SACK. Days opens Reno and DCTCP with two segments, and CUBIC with one."""
+    mss = key.packet_size
+    cc = {
+        Transport.RENO: TCPReno(mss=mss, cwnd=2 * mss),
+        Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
+        Transport.DCTCP: DCTCP(mss=mss),
+    }[Transport(key.transport)]
+    return SackTCP(src.env, stream, bbr or cc, host=src), SackSink(dst.env, host=dst)
+
+
 def attach_flow(
     net: Network,
     fid: int,
@@ -438,15 +449,7 @@ def attach_flow(
     if key.roce is not None:
         new_pair(stream, src, dst, key, controls)
     elif sack:
-        # Days opens Reno and DCTCP with two segments, and CUBIC with one.
-        mss = key.packet_size
-        cc = {
-            Transport.RENO: TCPReno(mss=mss, cwnd=2 * mss),
-            Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
-            Transport.DCTCP: DCTCP(mss=mss),
-        }[Transport(key.transport)]
-        SackTCP(src.env, stream, bbr or cc, host=src)
-        dst.receivers[fid] = SackSink(dst.env, host=dst)
+        _, dst.receivers[fid] = sack_pair(stream, src, dst, key, bbr)
     else:
         _, dst.receivers[fid] = tcp_pair(stream, src, dst, key)
 
@@ -476,13 +479,15 @@ def controller(traffic: Table) -> Controls | None:
 class HashedNetwork(Network):
     """Send the flows in `chosen` over their own paths, not over the one that a collective asks for.
 
-    With adaptive routing the switches choose the paths of all flows.
+    A rail fabric with ECMP routes every message by its hosts and number. With adaptive routing the
+    switches choose the paths of all flows.
     """
 
     def __init__(self, *args: Any, seed: int, **options: Any) -> None:
         super().__init__(*args, **options)
         self.seed = seed
         self.chosen: dict[Hashable, list[int]] = {}
+        self.router: rail.ECMP | None = None
 
     def route(
         self,
@@ -490,10 +495,12 @@ class HashedNetwork(Network):
         path: Sequence[Hashable],
         reply_path: Sequence[Hashable] | None = None,
     ) -> None:
+        a, b = path[0], path[-1]
+        assert isinstance(a, int) and isinstance(b, int)
         if self.adaptive:
-            a, b = path[0], path[-1]
-            assert isinstance(a, int) and isinstance(b, int)
             self.route_adaptive(flow_id, all_shortest_paths(self.graph, a, b), seed=self.seed)
+        elif self.router is not None:
+            super().route(flow_id, *self.router.routes(a, b))
         else:
             super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
 
@@ -531,6 +538,7 @@ def collective(
     first: int,
     table: Table | None,
     controls: Controls | None,
+    sack: bool,
     computes: dict[tuple[str, int], ScheduledEvent],
 ) -> int:
     """Start one collective after its compute groups, with clear-to-send if it has the table.
@@ -544,7 +552,7 @@ def collective(
     hosts = [names[h] for h in ranks]
 
     def tcp(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
-        return tcp_pair(flow, src, dst, job.key)
+        return (sack_pair if sack else tcp_pair)(flow, src, dst, job.key)
 
     def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
         return new_pair(flow, src, dst, job.key, controls)
@@ -642,6 +650,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     collectives = config.get("collective", [])
     rendezvous = [spec.pop("rendezvous", None) for spec in collectives]
     controls = [controller(spec["traffic"]) for spec in collectives]
+    sacks = [spec["traffic"].get("tcp", {}).pop("sack", False) for spec in collectives]
     jobs = exchanges(config, flows)
 
     policy = config.get("routing", {}).get("policy")
@@ -653,9 +662,9 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         graph=star(config) if "edges" in config else None,
     )
     trace = Trace(net, env)
-    router = None
+    assert isinstance(net, HashedNetwork)
     if "spectrum_x" in config.get("topology", {}) and policy not in ("Adaptive", "Spray"):
-        router = rail.ECMP(net.graph)
+        net.router = rail.ECMP(net.graph)
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
         flow_seed = fid if flow_seeds is None else flow_seeds[fid]
@@ -663,8 +672,8 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
             route_label(net, fid, key, config["seed"], flow_seed)
         else:
             spray = (config["routing"], flow_seed) if policy == "Spray" else None
-            route_flow(net, router, fid, key, config["seed"], spray)
-        if table["plb"] is not None:
+            route_flow(net, fid, key, config["seed"], spray)
+        if key.roce is not None and key.roce.swift is not None:
             swift_flow(net, fid, key, table["plb"])
         else:
             bbr = None
@@ -680,8 +689,8 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
 
     more = 0
     computes: dict[tuple[str, int], ScheduledEvent] = {}
-    for job, table, control in zip(jobs, rendezvous, controls, strict=True):
-        more += collective(net, config, job, job.first + more, table, control, computes)
+    for job, table, control, sack in zip(jobs, rendezvous, controls, sacks, strict=True):
+        more += collective(net, config, job, job.first + more, table, control, sack, computes)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)

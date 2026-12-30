@@ -168,7 +168,9 @@ class ECMP:
     def routes(self, src: int, dst: int) -> tuple[list[int], list[int]]:
         """Return the data path and the feedback path of the next message.
 
-        Call once per routed message in flow order for data and feedback. Both
+        Call once per message that crosses the network, in flow order, also for
+        one that a label routes (`Network.route_by_label`), as it takes a source
+        port too. A call gives the paths of data and feedback. Both
         paths are lists of node IDs that start at their sender: the first runs
         from `src` to `dst`, the second from `dst` back to `src`. Feedback means
         ACKs, NACKs and congestion notifications.
