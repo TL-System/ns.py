@@ -5,7 +5,7 @@ description: Route GPU messages through a rail fabric, with separate paths for d
 
 In a [rail fabric](../../../../ns/topos/rail.py), the GPUs at the same position in their servers form a rail and share a rail switch. A GPU sends through its rail switch. When the destination is on another rail switch, each rail switch independently hashes the header of the outgoing packet to choose a spine switch. This is equal-cost multipath routing (ECMP). `rail.ECMP` computes these paths as Days (a network simulator written in Rust) does.
 
-Keep one `rail.ECMP` per run, and call `routes` once per message, in flow order. Each new message from GPU 1 to GPU 2 gets the next source port, so it can take a different path. Retries keep the same paths.
+Keep one `rail.ECMP` per run, and call `routes` once per message, in flow order. Each new message from GPU 1 to GPU 2 gets the next source port, so it can take a different path. Retries keep the same paths. Call it also for a flow that you route with `net.route_by_label`: its message takes a source port like any other, although its label decides the path.
 
 ```python title="rail_replies.py"
 import simpy

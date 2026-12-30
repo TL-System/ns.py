@@ -467,6 +467,10 @@ class SelectiveRoCESink(PacketSink):
         self.reorder_packets, self.ack_size = reorder_packets, ack_size
         self.out: Any = host.tx
 
+        # What an ACK is called in the records. A sender with NSCC changes it, since such an ACK
+        # also says how much has arrived and how long it waited here.
+        self.ack_kind = SelectiveAck.kind
+
         # The bytes received in order, and the PSNs of the frames that arrived
         # beyond the first gap.
         self.bytes_delivered = 0
@@ -532,6 +536,7 @@ class SelectiveRoCESink(PacketSink):
             dst=packet.src,
             flow_id=packet.flow_id,
         )
+        reply.kind = self.ack_kind
         reply.ack = self.bytes_delivered
         reply.ece = packet.ce
         reply.echo_spray(packet)

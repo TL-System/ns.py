@@ -45,7 +45,7 @@ def run(mode: str, seed: int = 1) -> tuple[float, float]:
     """Return the completion time in microseconds and the longest queue in kilobytes."""
     env = simpy.Environment()
     graph = rail.build(gpus=8, gpus_per_server=2, nics_per_asw=4, psws=4)
-    net = Network(env, graph, rate=100e9, delay=500e-9)
+    net = Network(env, graph, rate=100e9, delay=500e-9, adaptive=mode == "adaptive")
 
     # Watch the outputs of the first switch that lead to a spine.
     leaf = next(iter(net.switches))

@@ -94,11 +94,12 @@ class ECNRamp:
         self.seed = seed
         self._draws = count()
 
-    def mark(self, packet: Packet, depth: float, port: int | None = None) -> None:
+    def mark(self, packet: Packet, depth: float, port: int | None = None, slot: int = 0) -> None:
         """Keep any earlier CE mark and draw only inside the ramp.
 
         `depth` is in bytes. It includes this packet at arrival, but not at
-        departure. `port` is the number of the port's origin, or None.
+        departure. `port` is the number of the port's origin, or None, and `slot`
+        its place there, for a switch whose ports share one number.
 
         A numbered port draws by port and transmission ID, as in Days. Any
         other port takes the next number, since its IDs can repeat.
@@ -116,11 +117,11 @@ class ECNRamp:
         # Choose what identifies this draw.
         number = packet.uid
         if port is None or number is None:
-            port, number = 0, next(self._draws)
+            port, slot, number = 0, 0, next(self._draws)
 
-        # Days' ECN_RAMP domain, port origin, sole queue slot, attempt ID.
+        # Days' ECN_RAMP domain, number and slot of the port origin, attempt ID.
         # The constant spells "ECN_RAMP" in ASCII.
-        draw = mix(self.seed ^ 0x45434E5F52414D50, port, 0, number)
+        draw = mix(self.seed ^ 0x45434E5F52414D50, port, slot, number)
 
         # Mark if draw / 2**64, a number in [0, 1), is below the probability.
         # Both sides are multiplied out to whole numbers and fractions, so the

@@ -1,8 +1,8 @@
 """Run one scenario file through ns.py and write its packet records.
 
 The files are Days scenarios in TOML, so that both simulators can read the same input. They cover
-protocols that Days does not have yet, or not in the revision of tests/reference/days, so the
-records beside them come from ns.py alone. Write them again with
+protocols that the revision of Days in tests/reference/days does not have. Days writes the same
+records from them, byte for byte. Write them again with
 
     uv run --locked python -m tests.reference.scenarios.replay
 
@@ -13,6 +13,7 @@ import json
 import tomllib
 from collections.abc import Callable, Hashable, Sequence
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,7 +46,7 @@ from ns.topos import rail
 from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, fat_tree_ecmp, spray_flow_key
 from ns.utils.recorder import Recorder, Tap, _Record
-from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, to_ns
+from ns.utils.schedule import TIMER, ScheduledEvent, call_at, seconds, serialization_ns, to_ns
 from scripts.compare_days import Flow as FlowKey
 from scripts.compare_days import Table, Transport, flow_key
 from tests.exact.random_collective import Exchange, exchanges, stage_hash
@@ -63,6 +64,10 @@ class Trace:
 
     A fixed route, a flow label or a spray index gives the whole route when the packet leaves its
     host. A switch that chooses by its queues decides on arrival, so the route grows link by link.
+
+    A link has the number of its sender in the order of `net.ports`, and a node that of its origin.
+    Every output of a switch is a node of its own, but not in an adaptive network, where a node is a
+    whole switch.
     """
 
     def __init__(self, net: Network, env: simpy.Environment) -> None:
@@ -73,14 +78,21 @@ class Trace:
         self.departures: dict[tuple[int, int], list[int]] = {}
         self.arrivals: list[list[Any]] = []
 
+        # In an adaptive network: when each transmission of a switch started, and the arrival that
+        # came first at an output in each nanosecond. See `_ranks`.
+        self.starts: dict[tuple[int, int], int] = {}
+        self.first: dict[tuple[int, int], int] = {}
+
         # The devices behind each link, for walking the forwarding tables.
+        self.links = {edge: link for link, edge in enumerate(net.ports)}
+        self.senders = list(net.ports.values())
         for (u, v), device in net.ports.items():
-            link = device.origin.number
+            link = self.links[u, v]
             wire = net.wires[u, v]
-            device.out = self._departure(wire, link)
+            device.out = self._departure(wire, link, v)
             wire.out = self._arrival(wire.out, link, v)
         for u, switch in net.switches.items():
-            links = [net.ports[u, v].origin.number for v in self._neighbors(u)]
+            links = [self.links[u, v] for v in self._neighbors(u)]
             outs = list(switch.demux.outs)
             switch.demux.outs = [
                 Tap(self._choice(out, link)) for out, link in zip(outs, links, strict=True)
@@ -109,27 +121,32 @@ class Trace:
                 port = port.ports[packet.spray_index]
             assert isinstance(port, int)
             following = self._neighbors(node)[port]
-            route.append(net.ports[node, following].origin.number)
+            route.append(self.links[node, following])
             node = following
         return route
 
-    def _departure(self, wire: Any, link: int) -> Tap:
+    def _departure(self, wire: Any, link: int, far_end: Hashable) -> Tap:
         source_is_host = link < len(self.net.hosts)
-        far_end = next(v for (u, v), d in self.net.ports.items() if d.origin.number == link)
+        sender = self.senders[link]
 
         def put(packet: Packet) -> Any:
             assert packet.uid is not None
             if source_is_host:
-                # RoCE and Swift packets name their kind, and TCP packets do not.
+                # RoCE and Swift packets name their kind, and TCP packets do not. An ACK that
+                # reports blocks has an option, so it is longer than the 40 bytes of the headers.
                 kind = packet.kind
-                if kind == "data":
-                    kind = "tcp_data" if packet.ack is None else "tcp_ack"
+                if kind == "data" and packet.ack is None:
+                    kind = "tcp_data"
+                elif kind == "data":
+                    kind = "tcp_sack_ack" if packet.sack_blocks else "tcp_ack"
                 record = _Record(packet.flow_id, int(packet.size), kind)
                 record.route = self._route(packet, link, far_end)
                 assert packet.uid not in self.rec.packets
                 self.rec.packets[packet.uid] = record
-            row = [packet.uid, to_ns(self.env.now), link, link, -1]
-            self.departures[packet.uid, link] = row
+            now = to_ns(self.env.now)
+            self.departures[packet.uid, link] = [packet.uid, now, link, sender.origin.number, -1]
+            if self.net.adaptive and not source_is_host:
+                self.starts[packet.uid, link] = now - serialization_ns(packet.size, sender.rate)
             return wire.put(packet)
 
         return Tap(put)
@@ -168,17 +185,55 @@ class Trace:
             row = self.arrivals[-1]
             assert row[0] == packet.uid
             record = self.rec.packets[packet.uid]
-            row[3] = self.departures[packet.uid, row[4]][4] = link
+            node = self.senders[link].origin.number
+            row[3] = self.departures[packet.uid, row[4]][4] = node
             if len(record.route) == record.hop:
                 record.route.append(link)
             assert record.route[record.hop] == link
+            self.first.setdefault((link, row[1]), len(self.arrivals))
             return out.put(packet)
 
         return put
 
+    def _ranks(self) -> dict[tuple[int, int], int]:
+        """Number the transmissions of adaptive switches in the order in which they started.
+
+        Two outputs of one switch can finish in one nanosecond. Days then goes by their starts, and
+        among equal starts by what made the output ready. First come the idle outputs, in the order
+        of the arrivals that woke them. Then come those that had just finished a packet, in the
+        order in which they finished, which is again that of the starts.
+        """
+        ranks: dict[tuple[int, int], int] = {}
+        last: dict[int, tuple[int, int]] = {}  # The end and the rank of the latest one, by link.
+
+        def ready(service: tuple[int, int]) -> tuple[bool, int]:
+            link, start = service[1], self.starts[service]
+            end, rank = last.get(link, (-1, -1))
+            return (True, rank) if end == start else (False, self.first[link, start])
+
+        by_start = sorted(self.starts, key=self.starts.__getitem__)
+        for _, group in groupby(by_start, key=self.starts.__getitem__):
+            for service in sorted(group, key=ready):
+                ranks[service] = len(ranks)
+                last[service[1]] = self.departures[service][1], ranks[service]
+        return ranks
+
     def write(self, output: Path) -> None:
         # Every packet must have arrived, or its next output would be missing.
         assert all(row[4] >= 0 for row in self.departures.values())
+
+        # Go by time, by sender, and by the starts at one adaptive switch.
+        if self.net.adaptive:
+            ranks = self._ranks()
+
+            def place(uid: int, time: int, link: int) -> tuple[int, int, int]:
+                return time, self.senders[link].origin.number, ranks.get((uid, link), 0)
+
+            self.departures = dict(
+                sorted(self.departures.items(), key=lambda x: place(x[0][0], x[1][1], x[0][1]))
+            )
+            self.arrivals.sort(key=lambda row: place(row[0], row[1], row[4]))
+
         self.rec.departures = [
             (row[0], row[1], row[2], row[3], row[4]) for row in self.departures.values()
         ]
@@ -186,11 +241,13 @@ class Trace:
         self.rec.write(output)
 
 
-def route_label(net: Network, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
-    """Route a flow by its label. `flow_seed` stands for the flow in the hashes."""
+def route_label(net: HashedNetwork, fid: int, key: FlowKey, seed: int, flow_seed: int) -> None:
+    """Route a flow by its label, with keys that come from the seed of the flow."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
+    if net.router is not None:
+        net.router.routes(a, b)  # On a rail fabric this message takes a source port like any other.
     keys = (
         spray_flow_key(seed, flow_seed, key.source, key.target),
         spray_flow_key(seed, flow_seed, key.target, key.source, direction=1),
@@ -213,8 +270,8 @@ def plb_of(table: Table) -> PLB:
     )
 
 
-def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table) -> None:
-    """Connect one Swift flow with PLB, which is routed by label."""
+def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table | None) -> None:
+    """Connect one Swift flow. With PLB it is routed by label."""
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     pair = key.roce
@@ -242,13 +299,12 @@ def swift_flow(net: Network, fid: int, key: FlowKey, plb: Table) -> None:
         cc=swift.cc,
         sink=sink,
         priority=key.priority,
-        plb=plb_of(plb),
+        plb=None if plb is None else plb_of(plb),
     )
 
 
 def route_flow(
-    net: Network,
-    router: rail.ECMP | None,
+    net: HashedNetwork,
     fid: int,
     key: FlowKey,
     seed: int,
@@ -256,16 +312,13 @@ def route_flow(
 ) -> None:
     """Route a flow by its hosts and number on a rail fabric, by the load of the switches, or spray it.
 
-    `spray` has the table `[routing]` and the number of the flow in the hashes.
+    `spray` has the table `[routing]` and the seed of the flow.
     """
-    if router is not None:
-        net.route(fid, *router.routes(key.source, key.target))
-        return
     hosts = list(net.hosts)
     a, b = hosts[key.source], hosts[key.target]
     assert isinstance(a, int) and isinstance(b, int)
     paths = all_shortest_paths(net.graph, a, b)
-    if len(paths) == 1:
+    if net.router is not None or len(paths) == 1:
         net.route(fid, paths[0])
         return
     if spray is None:
@@ -277,7 +330,7 @@ def route_flow(
         paths,
         mode=policy["spray"],
         seed=seed,
-        flow_key=flow_seed,
+        flow_key=spray_flow_key(seed, flow_seed, key.source, key.target),
         entropy_count=policy["entropy_count"],
         hold=seconds(policy["hold_ns"]),
         saturated_pct=policy["saturated_pct"],
@@ -363,7 +416,20 @@ def bbr_table(traffic: Table) -> Table | None:
         return None
     assert tcp["sack"]
     tcp["cc_algorithm"] = "TCPReno"
-    return {"initial_rtt": tcp.pop("initial_rtt", None)}
+    return {"initial_rtt_ns": tcp.pop("initial_rtt_ns", None)}
+
+
+def sack_pair(
+    stream: Flow, src: Host, dst: Host, key: FlowKey, bbr: BBR | None = None
+) -> tuple[SackTCP, SackSink]:
+    """Connect a TCP pair with SACK. Days opens Reno and DCTCP with two segments, and CUBIC with one."""
+    mss = key.packet_size
+    cc = {
+        Transport.RENO: TCPReno(mss=mss, cwnd=2 * mss),
+        Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
+        Transport.DCTCP: DCTCP(mss=mss),
+    }[Transport(key.transport)]
+    return SackTCP(src.env, stream, bbr or cc, host=src), SackSink(dst.env, host=dst)
 
 
 def attach_flow(
@@ -383,15 +449,7 @@ def attach_flow(
     if key.roce is not None:
         new_pair(stream, src, dst, key, controls)
     elif sack:
-        # Days opens Reno and DCTCP with two segments, and CUBIC with one.
-        mss = key.packet_size
-        cc = {
-            Transport.RENO: TCPReno(mss=mss, cwnd=2 * mss),
-            Transport.CUBIC: TCPCubic(mss=mss, cwnd=mss),
-            Transport.DCTCP: DCTCP(mss=mss),
-        }[Transport(key.transport)]
-        SackTCP(src.env, stream, bbr or cc, host=src)
-        dst.receivers[fid] = SackSink(dst.env, host=dst)
+        _, dst.receivers[fid] = sack_pair(stream, src, dst, key, bbr)
     else:
         _, dst.receivers[fid] = tcp_pair(stream, src, dst, key)
 
@@ -419,11 +477,17 @@ def controller(traffic: Table) -> Controls | None:
 
 
 class HashedNetwork(Network):
-    """Send the flows in `chosen` over their own paths, not over the one that a collective asks for."""
+    """Send the flows in `chosen` over their own paths, not over the one that a collective asks for.
 
-    def __init__(self, *args: Any, **options: Any) -> None:
+    A rail fabric with ECMP routes every message by its hosts and number. With adaptive routing the
+    switches choose the paths of all flows.
+    """
+
+    def __init__(self, *args: Any, seed: int, **options: Any) -> None:
         super().__init__(*args, **options)
+        self.seed = seed
         self.chosen: dict[Hashable, list[int]] = {}
+        self.router: rail.ECMP | None = None
 
     def route(
         self,
@@ -431,7 +495,14 @@ class HashedNetwork(Network):
         path: Sequence[Hashable],
         reply_path: Sequence[Hashable] | None = None,
     ) -> None:
-        super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
+        a, b = path[0], path[-1]
+        assert isinstance(a, int) and isinstance(b, int)
+        if self.adaptive:
+            self.route_adaptive(flow_id, all_shortest_paths(self.graph, a, b), seed=self.seed)
+        elif self.router is not None:
+            super().route(flow_id, *self.router.routes(a, b))
+        else:
+            super().route(flow_id, self.chosen.get(flow_id, path), reply_path)
 
 
 def hash_stages(
@@ -467,6 +538,7 @@ def collective(
     first: int,
     table: Table | None,
     controls: Controls | None,
+    sack: bool,
     computes: dict[tuple[str, int], ScheduledEvent],
 ) -> int:
     """Start one collective after its compute groups, with clear-to-send if it has the table.
@@ -480,7 +552,7 @@ def collective(
     hosts = [names[h] for h in ranks]
 
     def tcp(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
-        return tcp_pair(flow, src, dst, job.key)
+        return (sack_pair if sack else tcp_pair)(flow, src, dst, job.key)
 
     def roce(flow: Flow, src: Host, dst: Host) -> tuple[Any, Any]:
         return new_pair(flow, src, dst, job.key, controls)
@@ -535,15 +607,18 @@ def trimming(config: Table) -> Callable[..., Network]:
     def network(*args: Any, ecn: ECNRamp | None, **options: Any) -> Network:
         if ecn is not None:
             ecn = ECNRamp(ecn.kmin, ecn.kmax, ecn.pmax, ecn.capacity, ecn.seed, mark_at=mark_at)
-        return HashedNetwork(*args, ecn=ecn, trim=trim, **options)
+        adaptive = config.get("routing", {}).get("policy") == "Adaptive"
+        return HashedNetwork(
+            *args, seed=config["seed"], ecn=ecn, trim=trim, adaptive=adaptive, **options
+        )
 
     return network
 
 
 def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -> Trace:
-    """Run the scenario to its end. `flow_seeds` stand for the flows in the hashes.
+    """Run the scenario to its end, with one seed for each flow, by flow ID.
 
-    Days derives this number from all settings of a flow. Without it, ns.py takes the flow ID.
+    Days derives the seed of a flow from all its settings. Without it, ns.py takes the flow ID.
     """
     env = simpy.Environment()
 
@@ -575,6 +650,7 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
     collectives = config.get("collective", [])
     rendezvous = [spec.pop("rendezvous", None) for spec in collectives]
     controls = [controller(spec["traffic"]) for spec in collectives]
+    sacks = [spec["traffic"].get("tcp", {}).pop("sack", False) for spec in collectives]
     jobs = exchanges(config, flows)
 
     policy = config.get("routing", {}).get("policy")
@@ -586,9 +662,9 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
         graph=star(config) if "edges" in config else None,
     )
     trace = Trace(net, env)
-    router = None
+    assert isinstance(net, HashedNetwork)
     if "spectrum_x" in config.get("topology", {}) and policy not in ("Adaptive", "Spray"):
-        router = rail.ECMP(net.graph)
+        net.router = rail.ECMP(net.graph)
     for fid, i in enumerate(order):
         key, table = flows[fid], tables[i]
         flow_seed = fid if flow_seeds is None else flow_seeds[fid]
@@ -596,16 +672,16 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
             route_label(net, fid, key, config["seed"], flow_seed)
         else:
             spray = (config["routing"], flow_seed) if policy == "Spray" else None
-            route_flow(net, router, fid, key, config["seed"], spray)
-        if table["plb"] is not None:
+            route_flow(net, fid, key, config["seed"], spray)
+        if key.roce is not None and key.roce.swift is not None:
             swift_flow(net, fid, key, table["plb"])
         else:
             bbr = None
             if table["bbr"] is not None:
-                rtt = table["bbr"]["initial_rtt"]
+                rtt = table["bbr"]["initial_rtt_ns"]
                 bbr = BBR(
                     mss=key.packet_size,
-                    initial_rtt=None if rtt is None else float(rtt),
+                    initial_rtt=None if rtt is None else seconds(rtt),
                     seed=config["seed"],
                     key=spray_flow_key(config["seed"], flow_seed, key.source, key.target),
                 )
@@ -613,8 +689,8 @@ def simulate(config: Table, output: Path, flow_seeds: list[int] | None = None) -
 
     more = 0
     computes: dict[tuple[str, int], ScheduledEvent] = {}
-    for job, table, control in zip(jobs, rendezvous, controls, strict=True):
-        more += collective(net, config, job, job.first + more, table, control, computes)
+    for job, table, control, sack in zip(jobs, rendezvous, controls, sacks, strict=True):
+        more += collective(net, config, job, job.first + more, table, control, sack, computes)
 
     env.run(until=seconds(to_ns(config["duration"]) + 1))
     trace.write(output)
@@ -627,7 +703,7 @@ def load(name: str) -> Table:
 
 
 def flow_seeds(name: str) -> list[int] | None:
-    """Read the numbers of the flows from `<name>.json`, if there is one."""
+    """Read the seeds of the flows from `<name>.json`, if there is one."""
     path = FOLDER / f"{name}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 

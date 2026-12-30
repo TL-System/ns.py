@@ -3,8 +3,6 @@ title: BBR
 description: Send at the measured bandwidth of the path, with one round trip of data in flight, instead of filling the queue.
 ---
 
-**Not yet compared with Days.** In [this ns.py run](../../../../tests/reference/scenarios/bbr_cubic.toml), BBR and CUBIC share a link.
-
 Reno and CUBIC send more until a packet is lost, so they fill the queue of the slowest link. BBR version 3 measures two values instead: the bandwidth of that link and the round-trip time without a queue. Their product, the **BDP** (bandwidth-delay product), is the data that fills the path. BBR spreads its packets over time at about the measured bandwidth and keeps about one BDP in flight, at most two.
 
 BBR is a congestion control for [`SackTCP`](sack.mdx). The [rules](../../../../ns/flow/bbr.py) follow the IETF draft [draft-ietf-ccwg-bbr-07](https://www.ietf.org/archive/id/draft-ietf-ccwg-bbr-07.txt). Here one flow crosses a link of 8 Mbit/s, which is one packet each millisecond. The program prints the state of the sender whenever it changes:

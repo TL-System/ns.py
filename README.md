@@ -21,7 +21,7 @@ whether it was marked or dropped. So you can study a protocol in readable Python
 [check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
 
 The newer protocols are listed under
-[Not yet compared with Days](docs/content/docs/days/index.mdx#not-yet-compared-with-days).
+[Not yet in published Days](docs/content/docs/days/index.mdx#not-yet-in-published-days).
 
 ## A first simulation
 
@@ -226,7 +226,7 @@ schedulers of a switch.
 * `rail.ECMP` ([`ns/topos/rail.py`](ns/topos/rail.py)): the paths of a rail fabric, where data and replies can use different spines.
 * `Network.spray` ([`ns/topos/network.py`](ns/topos/network.py)): spreads the packets of one flow across paths.
 * `Network.route_by_label` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch choose among equal links by a hash of the flow label.
-* `Network.route_adaptive` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch send each packet to a short queue among equal links (DRILL).
+* `Network.route_adaptive` ([`ns/topos/network.py`](ns/topos/network.py)): lets every switch send each packet to a short queue among equal links (DRILL), in a network made with `adaptive=True`.
 
 ### Topologies and `Network`
 

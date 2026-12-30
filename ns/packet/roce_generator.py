@@ -551,7 +551,7 @@ class RoCEPacketGenerator:
         """
 
         # Check the reply. After completion, late replies change nothing.
-        if packet.kind == "roce_selective_ack":
+        if isinstance(packet, SelectiveAck):
             raise ValueError("Go-back-N cannot use selective RoCE feedback.")
         ack = packet.ack
         if ack is None or ack > self.bytes_emitted:
@@ -718,6 +718,7 @@ class SelectiveRoCE(RoCEPacketGenerator):
         self._records: dict[int, Record] = {}
         if nscc is not None:
             self.congestion_control = nscc
+            sink.ack_kind = "roce_nscc_ack"
             nscc.start(self.rate, self.mtu, self._last_frame_ns, trimming=host.trim is not None)
 
     def _window_at(self, rate: int) -> int:

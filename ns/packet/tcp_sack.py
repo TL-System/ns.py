@@ -120,6 +120,8 @@ class SackTCP(TCPPacketGenerator):
         else:
             self.rules = SackSender(int(flow.size), cc)
         super().__init__(env, flow, cc, element_id, debug, host=host)
+        if isinstance(cc, BBR) and host is not None:
+            host.next_packet_id()  # Days reserves one ID for the event that lets a packet depart.
 
         # When each segment of new data was first sent, by its first byte, for the delay that a
         # sink measures. Segments that are sent again may have other boundaries.

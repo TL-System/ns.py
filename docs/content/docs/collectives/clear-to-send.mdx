@@ -3,8 +3,6 @@ title: Clear-to-send
 description: Let the receivers of a collective hold data back until they have a free buffer, as NCCL does.
 ---
 
-**Not yet compared with Days.** In [this ns.py run](../../../../tests/reference/scenarios/cts_losses.toml), a short queue drops clear-to-send messages.
-
 In NCCL, the collective library of NVIDIA, a receiver has a few buffers for each connection. For each free buffer it sends a small message, the **clear-to-send** (CTS), and the sender waits for it before it sends the data. So every message costs an extra trip, and a rank that is late or slow holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.
 
 [`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](index.mdx) and adds these messages to any schedule. Here rank 1 enters 50 µs after rank 0:

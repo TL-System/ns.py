@@ -3,8 +3,6 @@ title: Adaptive routing
 description: Let every switch send each packet to a short queue among its equal links (DRILL).
 ---
 
-**Not yet compared with Days.** This includes the paths of replies.
-
 With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output.
 
 The program sends ten packets from host 0 to host 1 of a rail fabric with two spines, while another flow occupies the first spine:
@@ -24,7 +22,7 @@ spines = [path[2] for path in paths]
 
 for mode in ("random", "adaptive"):
     env = simpy.Environment()
-    net = Network(env, graph, rate=8e9)
+    net = Network(env, graph, rate=8e9, adaptive=mode == "adaptive")
     net.route(0, all_shortest_paths(graph, 2, 3)[0])
     if mode == "adaptive":
         net.route_adaptive(1, paths, seed=7)
@@ -72,9 +70,13 @@ In [this fat tree](../../../../tests/demux/test_adaptive.py) two 64-byte ACKs ar
 
 ## Arguments
 
+Make the network with `Network(..., adaptive=True)`. Otherwise `route_adaptive` raises a `ValueError`.
+
 `net.route_adaptive(flow_id, paths, seed=0)` replaces `net.route`. It takes all shortest paths between two hosts of a [fat tree or a rail fabric](topologies.mdx), in the order returned by `all_shortest_paths`. All flows need the same `seed`, because they share the choices of each switch. Links between the same two layers of switches need the same rate.
 
 Other flows can keep a fixed route or spray in the same network. Their packets count in the loads.
+
+In an adaptive network all outputs of a switch have one number, `net.ports[u, v].origin.number`, and count their events together. This decides the order of events in the same nanosecond, and with [ECN](../queues/ecn.mdx) the random draws for marks. So a run with fixed routes only can change slightly when you add `adaptive=True`.
 
 ## Reordering
 

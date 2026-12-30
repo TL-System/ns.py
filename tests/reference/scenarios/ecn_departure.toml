@@ -1,4 +1,4 @@
-# Marks at departure without trimming: DCTCP and DCQCN share a queue.
+# Marks at departure without trimming: DCTCP, DCQCN and selective RoCE share a queue.
 seed = 9
 duration = 1.0
 
@@ -76,3 +76,18 @@ congestion_control = "dcqcn"
 retransmit_timeout_ns = 100000
 [flow.traffic.dcqcn]
 max_rate_gbps = 8
+
+[[flow]]
+flow_type = "RoCE"
+graph = [[4, 7]]
+[flow.traffic]
+initial_delay = 0.00002
+size = 60000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 200000

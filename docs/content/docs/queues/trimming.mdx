@@ -3,8 +3,6 @@ title: Packet trimming
 description: Cut a packet that finds a full queue down to its headers, so that its sender repeats it after one round trip.
 ---
 
-**Not yet compared with Days.** This [ns.py trace](../../../../tests/reference/scenarios/trim_incast/arrivals.csv) shows both trims and drops.
-
 A switch without room for a packet normally drops it, and the sender learns of the loss from a timeout. With packet trimming the switch cuts the packet down to its headers and sends these on, ahead of all data. The receiver sees which packet is missing and asks for it with a NACK (negative acknowledgment). ns.py follows section 4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). Give a `Network` a [`Trim`](../../../../ns/scheduler/trim.py) as `trim=`, and use [`SelectiveRoCE`](../transport/selective-recovery.mdx) senders.
 
 Two hosts send 20 packets each to a third one, and the queue has room for four:

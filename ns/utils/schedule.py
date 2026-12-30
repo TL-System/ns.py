@@ -96,6 +96,10 @@ class Origin:
     way.
 
     Give origins distinct nonnegative numbers or omit them for creation order.
+
+    The outputs of a switch with adaptive routing are one process, as they choose
+    together. Each then has an origin made by `output`, with the number of the
+    switch and its own place in `slot`, and all of them draw from one sequence.
     """
 
     # Numbers for the origins that are created without one.
@@ -108,6 +112,15 @@ class Origin:
         # running count in them. Comparing keys compares the number first.
         # Leave the lowest range to SimPy's own events, which run first.
         self._keys = count((self.number + 1) << 64)
+
+        # The place among the outputs of one process.
+        self.slot = 0
+
+    def output(self, slot: int) -> Origin:
+        """Return the origin of one output of this process."""
+        origin = Origin(self.number)
+        origin._keys, origin.slot = self._keys, slot
+        return origin
 
     def draw(self) -> int:
         """Reserve the next key at event creation, even for a deferred push.

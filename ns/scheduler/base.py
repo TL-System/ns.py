@@ -625,7 +625,7 @@ class Scheduler:
         # A switch can receive its numbered origins when the links are wired.
         assert self.ecn is not None
         port = None if self.origin is self._default_origin else self.origin.number
-        self.ecn.mark(packet, depth, port)
+        self.ecn.mark(packet, depth, port, self.origin.slot)
 
     def _admit_or_trim(self, packet: Packet, now: int, upstream: Any) -> tuple[Hashable, bool]:
         """Admit a packet with trimming (Ultra Ethernet 1.1, section 4.1, `OnRX`).

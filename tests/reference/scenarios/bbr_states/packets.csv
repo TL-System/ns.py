@@ -1,7 +1,6 @@
 payload,flow,kind,size_bytes,route,hop,ecn_marked
 0,0,tcp_data,1000,0;20;76;36,4,0
 8,0,tcp_ack,40,8;40;72;16,4,0
-80,0,tcp_data,1000,0;20;76;36,4,0
 88,0,tcp_ack,40,8;40;72;16,4,0
 160,0,tcp_data,1000,0;20;76;36,4,0
 168,0,tcp_ack,40,8;40;72;16,4,0
@@ -2299,3 +2298,4 @@ payload,flow,kind,size_bytes,route,hop,ecn_marked
 91848,0,tcp_ack,40,8;40;72;16,4,0
 91920,0,tcp_data,1000,0;20;76;36,4,0
 91928,0,tcp_ack,40,8;40;72;16,4,0
+92000,0,tcp_data,1000,0;20;76;36,4,0

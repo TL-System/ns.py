@@ -27,6 +27,7 @@ collective_type = "RingAllReduce"
 flow_type = "RoCE"
 flow_count = 4
 sources = [0, 1, 2, 3]
+sinks = [1, 2, 3, 0]
 
 [collective.traffic]
 initial_delay = 0.0

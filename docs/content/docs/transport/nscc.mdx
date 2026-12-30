@@ -3,8 +3,6 @@ title: NSCC
 description: Control the window by ECN marks and queueing delay together, the congestion control of Ultra Ethernet.
 ---
 
-**Not yet compared with Days.** The [ns.py tests](../../../../tests/packet/test_roce_nscc.py) cover both trimmed and dropped packets.
-
 NSCC (network-signal congestion control) keeps a window of bytes. Each ACK brings an ECN mark or none, and a round trip, from which the sender takes the delay in queues. Together they decide what happens to the window. The [controller](../../../../ns/flow/nscc.py) follows section 3.6.13 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). It works with [`SelectiveRoCE`](selective-recovery.mdx).
 
 Two hosts send to a third one over links of 100 Gbit/s. The bandwidth-delay product is 58,000 bytes. The second one starts 100 µs later, and the two windows become about equal:

@@ -111,13 +111,13 @@ def test_selective_replies_precede_data_on_the_same_card() -> None:
     host = Host(env, 8e9)
     host.out = link = Link(env)
     host.tx.put(Packet(0, 100, 0, flow_id=0))
-    for fid, kind in enumerate(("roce_selective_ack", "roce_nack"), 1):
+    for fid, kind in enumerate(("roce_selective_ack", "roce_nscc_ack", "roce_nack"), 1):
         reply = Packet(0, 32, 0, flow_id=fid)
         reply.kind = kind
         reply.ack = 0
         host.tx.put(reply)
     env.run()
-    assert link.rows == [(32, 1, 0), (64, 2, 0), (164, 0, 0)]
+    assert link.rows == [(32, 1, 0), (64, 2, 0), (96, 3, 0), (196, 0, 0)]
 
 
 def test_queue_takes_one_turn_and_control_does_not_reset_the_round() -> None:

@@ -405,13 +405,15 @@ class Exchange:
 def exchanges(config: Table, flows: list[FlowKey]) -> list[Exchange]:
     """Number the messages and reserve the holes for NVLS reduction timers."""
     rail_spec = config.get("topology", {}).get("spectrum_x", {})
-    width = rail_spec.get("gpus_per_server", 1)
+    per_server = rail_spec.get("gpus_per_server", 1)
     result = []
     for spec in config.get("collective", []):
         hosts = spec["sources"]
         n = len(hosts)
         # Each message inherits this transport and these PFC priorities.
         key = flow_key(spec | {"graph": [hosts[:2]]})
+        # The ranks fill whole servers, or each has a server of its own.
+        width = 1 if len({h // per_server for h in hosts}) == n else per_server
         messages = schedule(spec, width)
         first = len(flows)
         count = len(messages)
