@@ -168,7 +168,7 @@ def test_the_ack_carries_its_wait_at_the_card() -> None:
     b.tx.put(Packet(0, 5_000, 0, flow_id=9))
     env.run()
     (reply,) = [p for p in replies if p.flow_id == 0]
-    assert reply.turnaround_ns == 80
+    assert (reply.kind, reply.turnaround_ns) == ("roce_nscc_ack", 80)
     # 320 + 1,000 for the data, and 6 + 1,000 for the ACK.
     assert cc.base_rtt_ns == 2_326
 

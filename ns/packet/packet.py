@@ -103,6 +103,7 @@ class Packet:
             "roce_ack",
             "roce_nack",
             "roce_selective_ack",
+            "roce_nscc_ack",
             "roce_selective_nack",
             "dcqcn_cnp",
             "hpcc_ack",

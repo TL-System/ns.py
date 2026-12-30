@@ -120,10 +120,13 @@ class Trace:
         def put(packet: Packet) -> Any:
             assert packet.uid is not None
             if source_is_host:
-                # RoCE and Swift packets name their kind, and TCP packets do not.
+                # RoCE and Swift packets name their kind, and TCP packets do not. An ACK that
+                # reports blocks has an option, so it is longer than the 40 bytes of the headers.
                 kind = packet.kind
-                if kind == "data":
-                    kind = "tcp_data" if packet.ack is None else "tcp_ack"
+                if kind == "data" and packet.ack is None:
+                    kind = "tcp_data"
+                elif kind == "data":
+                    kind = "tcp_sack_ack" if packet.sack_blocks else "tcp_ack"
                 record = _Record(packet.flow_id, int(packet.size), kind)
                 record.route = self._route(packet, link, far_end)
                 assert packet.uid not in self.rec.packets
