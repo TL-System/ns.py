@@ -19,11 +19,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-SKILL = os.environ.get("EXCALIDRAW_SKILL")
+SKILL = os.environ.get("EXCALIDRAW_SKILL", "")
 if not SKILL:
     sys.exit("Set EXCALIDRAW_SKILL to a checkout of github.com/baochunli/excalidraw.")
 sys.path.insert(0, str(Path(SKILL) / "scripts"))
-import excalidraw_lib as xl
+import excalidraw_lib as xl  # ty: ignore[import-not-found]
 
 xl.FONT_FAMILY = 2  # Helvetica
 xl.ROUGHNESS = 0
@@ -220,7 +220,7 @@ def draw(source, target, colours):
     # Fonts with the same widths, for systems without Helvetica.
     svg = svg.replace("Helvetica, Segoe UI Emoji", "Helvetica, Arial, Liberation Sans, sans-serif")
     svg = re.sub(r"\d+\.\d{3,}", lambda m: f"{float(m[0]):.2f}".rstrip("0").rstrip("."), svg)
-    seen = float(re.search(r'viewBox="0 0 ([\d.]+)', svg)[1])
+    seen = float(svg.split('viewBox="0 0 ')[1].split()[0])
     if seen > WIDTH + 21:
         sys.exit(f"{target.name} is {seen} wide, more than {WIDTH + 20}")
     target.write_text(svg + "\n")
