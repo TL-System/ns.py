@@ -7,7 +7,6 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layo
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import { Suspense } from 'react';
 import { Figure } from '@/components/mdx/figure';
-import { Mermaid } from '@/components/mdx/mermaid';
 import { baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
 
@@ -52,7 +51,6 @@ const clientLoader = browserCollections.docs.createClientLoader({
             components={{
               ...defaultMdxComponents,
               Figure,
-              Mermaid,
             }}
           />
         </DocsBody>
