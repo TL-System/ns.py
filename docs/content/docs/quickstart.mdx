@@ -5,11 +5,11 @@ description: Send data with TCP through a switch, then change the network and se
 
 A client sends 1 MB to a server with TCP CUBIC, through one switch. The link behind the switch is ten times slower than the one before it, so a queue builds up there.
 
-```mermaid
-flowchart LR
-  client -->|1 Gbit/s| switch
-  switch -->|100 Mbit/s| server
-```
+<Figure
+  src="/nspy-figures/quickstart.svg"
+  height={124}
+  alt="A client sends to a switch over a thick link of 1 Gbit/s, and the switch to a server over a thin link of 100 Mbit/s. Packets wait in the queue of the switch."
+/>
 
 [Install ns.py](install.mdx), and save this as `first.py`:
 

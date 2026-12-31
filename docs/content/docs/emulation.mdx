@@ -5,13 +5,11 @@ description: Put a simulated network between a real client and a real server, ov
 
 In emulation mode, ns.py is a proxy between a real client, such as a web browser, and a real server, such as a web server, similar to the emulation mode of the ns-3 simulator. The bytes that the client sends are carried as packets through a simulated network, so they see its delays and link rates. Use it to try a real program over a slow or long path.
 
-```mermaid
-flowchart LR
-  client[Client] <-->|real socket| proxy[ProxyPacketGenerator]
-  proxy <--> network[Simulated network]
-  network <--> sink[ProxySink]
-  sink <-->|real socket| server[Server]
-```
+<Figure
+  src="/nspy-figures/emulation.svg"
+  height={426}
+  alt="A real client and a real server each talk over a real socket to ns.py. Inside, requests go from the ProxyPacketGenerator through simulated switches to the ProxySink, and replies take the way back."
+/>
 
 [`ProxyPacketGenerator`](../../../ns/packet/proxy_generator.py) listens on localhost and turns what it receives into packets. [`ProxySink`](../../../ns/packet/proxy_sink.py) connects to the destination server and hands it the bytes. Replies take the way back. You connect their `out` attributes through ordinary wires, ports and schedulers.
 

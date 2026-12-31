@@ -7,14 +7,11 @@ A component takes packets through `put(packet)` and passes them on to its `out`.
 
 Two flows share one port and one wire. A demultiplexer, which picks one of several outputs for each packet, then separates them:
 
-```mermaid
-flowchart LR
-  source0 --> port
-  source1 --> port
-  port --> wire --> demux
-  demux --> sink0
-  demux --> sink1
-```
+<Figure
+  src="/nspy-figures/components.svg"
+  height={160}
+  alt="Two sources send to one port with four places and a rate of 8 Mbit/s. Behind it, a wire with a delay of 2 ms leads to a demux, which gives the packets of source 0 to sink 0 and those of source 1 to sink 1."
+/>
 
 ```python title="by_hand.py"
 import simpy
