@@ -5,12 +5,11 @@ description: Chain ports, schedulers and shapers into one queueing system with a
 
 Several stages in a row, such as a port and two schedulers, can act as one queueing system with one buffer. A packet takes its place once, keeps it while it moves from stage to stage, and frees it when the last stage has sent it. Each stage stays simple, and together they express limits and disciplines that none has alone. Only ns.py has this feature.
 
-```mermaid
-flowchart LR
-  buffer["Port: holds the place"] -->|packet| sched["Scheduler: sends it"]
-  sched -->|packet| sink
-  sched -.->|release the place| buffer
-```
+<Figure
+  src="/nspy-figures/shared-buffer.svg"
+  height={170}
+  alt="A port holds the places of four packets and passes each packet on to a scheduler. The scheduler sends the packet to the sink and then frees its place in the port."
+/>
 
 Two flags connect the stages. `zero_downstream_buffer=True` on the owner says "I keep holding the packet until a later stage releases it". `zero_buffer=True` on the consumer says "I take no buffer space: the stage before me holds the packet".
 

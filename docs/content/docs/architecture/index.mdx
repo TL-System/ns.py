@@ -9,10 +9,11 @@ This page is for reading or changing the code of ns.py. ns.py runs on SimPy, a l
 
 Host `a` sends a packet of 1000 bytes through a switch to host `b`. All links run at 8 Gbit/s, so the packet takes 1 µs to send, and each wire delays it by 5 µs:
 
-```mermaid
-flowchart LR
-  a["Host a: network card"] --> w1[Wire] --> s["Switch: demux, then port"] --> w2[Wire] --> b["Host b, then sink"]
-```
+<Figure
+  src="/nspy-figures/one-packet.svg"
+  height={176}
+  alt="One packet goes from the network card of host a over a wire to the switch, there through the demux to a port, and over a second wire to the sink in host b. It leaves at 0 ns, reaches the switch at 6000 ns and host b at 12000 ns; each wire delays it by 5000 ns."
+/>
 
 The script prints each event just before SimPy runs it. It does so twice: with the delay as a number, and as a function that returns the same number:
 
