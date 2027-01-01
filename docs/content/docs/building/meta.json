@@ -1,13 +1,13 @@
 {
-  "title": "Building a simulation",
   "pages": [
-    "index",
-    "network",
     "components",
+    "units",
+    "network",
     "sources",
     "links",
-    "shared-buffers",
     "monitors",
-    "own-components"
+    "shared-buffers",
+    "own-components",
+    "../emulation"
   ]
 }

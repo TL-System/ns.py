@@ -223,7 +223,7 @@ A downstream `put` may call back into your component before it returns, for exam
 
 ### Time
 
-Times are in seconds, link rates in bits/s and sizes in bytes, so sending takes `packet.size * 8 / rate` seconds. The speed of a `StackDelayer` is the exception, in bytes/s. `env.timeout` adds floats. If your results depend on exact ties, use [whole nanoseconds](../architecture/index.mdx#time-is-whole-nanoseconds) as the ports do.
+Times are in seconds, link rates in bits/s and sizes in bytes, so sending takes `packet.size * 8 / rate` seconds. The speed of a `StackDelayer` is the exception, in bytes/s. `env.timeout` adds floats. If your results depend on exact ties, use [whole nanoseconds](../architecture/packet.mdx#time-is-whole-nanoseconds) as the ports do.
 
 ### Shared buffers
 

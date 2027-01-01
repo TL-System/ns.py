@@ -40,7 +40,7 @@ TCPPacketGenerator: 23.12 ms, 10 dropped
 SackTCP: 15.09 ms, 10 dropped
 ```
 
-The congestion control is a `TCPReno`, `TCPCubic` or `DCTCP` as for [plain TCP](tcp.mdx), with the same `mss` and `cwnd`, or [`BBR`](bbr.mdx). Another controller raises a `TypeError`. The flow needs a `size`, and all its data is ready at the start: `arrival_dist`, `size_dist` and `finish_time` raise a `ValueError`. In a [collective](../collectives/index.mdx), return `SackTCP` and `SackSink` from the function that you pass as `tcp`.
+The congestion control is a `TCPReno`, `TCPCubic` or `DCTCP` as for [plain TCP](tcp.mdx), with the same `mss` and `cwnd`, or [`BBR`](bbr.mdx). Another controller raises a `TypeError`. The flow needs a `size`, and all its data is ready at the start: `arrival_dist`, `size_dist` and `finish_time` raise a `ValueError`. In a [collective](../collectives/run.mdx), return `SackTCP` and `SackSink` from the function that you pass as `tcp`.
 
 ## What the receiver reports
 

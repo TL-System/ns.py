@@ -1,4 +1,3 @@
 {
-  "title": "Collectives",
-  "pages": ["index", "nvlink", "clear-to-send"]
+  "pages": ["run", "schedules", "nvlink", "clear-to-send", "training"]
 }

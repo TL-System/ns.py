@@ -54,11 +54,11 @@ The graph is a simple undirected `networkx.Graph`: at most one edge between two 
 | --- | --- | --- | --- |
 | `rate` | Bits/s of every link, unless its edge has `rate`. Positive. | Required | [Topologies](../routing/topologies.mdx) |
 | `delay` | Propagation delay in seconds, unless its edge has `delay`. | 0 | [Links](links.mdx) |
-| `buffer_size` | Resident packets per switch output. | Unlimited | [Limits](index.mdx#buffer-limits) |
+| `buffer_size` | Resident packets per switch output. | Unlimited | [Limits](units.mdx#buffer-limits) |
 | `server` | `"FIFO"`, `"SP"`, `"DRR"`, `"WRR"`, `"WFQ"` or `"VirtualClock"`. | `"FIFO"` | [Schedulers](../queues/schedulers.mdx) |
 | `weights` | One value per class: weights, priorities for `"SP"`, seconds per bit for `"VirtualClock"`. Needed unless `server` is `"FIFO"`. | `None` | [Schedulers](../queues/schedulers.mdx) |
 | `flow_classes` | Function that maps a packet to its class. | Flow ID | [Schedulers](../queues/schedulers.mdx) |
-| `waiting_limit` | Waiting packets per switch output. | 0, unlimited | [Limits](index.mdx#buffer-limits) |
+| `waiting_limit` | Waiting packets per switch output. | 0, unlimited | [Limits](units.mdx#buffer-limits) |
 | `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | `None` | [ECN](../queues/ecn.mdx) |
 | `pfc` | A `PFC` that pauses the sender before a long queue, and hosts too with `host_links=True`. | `None` | [PFC](../queues/pfc.mdx) |
 | `credit` | A `Credit` for every link into a switch. Not together with `pfc`. | `None` | [Credits](../queues/credits.mdx) |

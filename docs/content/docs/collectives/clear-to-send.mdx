@@ -5,7 +5,7 @@ description: Let the receivers of a collective hold data back until they have a 
 
 In NCCL, the collective library of NVIDIA, a receiver has a few buffers for each connection. For each free buffer it sends a small message, the **clear-to-send** (CTS), and the sender waits for it before it sends the data. So every message costs an extra trip, and a rank that is late or slow holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.
 
-[`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](index.mdx) and adds these messages to any schedule. Here rank 1 enters 50 µs after rank 0:
+[`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](run.mdx) and adds these messages to any schedule. Here rank 1 enters 50 µs after rank 0:
 
 ```python title="clear_to_send.py"
 import networkx as nx
@@ -98,7 +98,7 @@ ns.py assigns flow IDs in four groups.
 
 Groups 2 to 4 go by the number of the chunk and then by the connection. The connections go by their first message in the schedule.
 
-When the receiver starts to empty a buffer, it takes a packet ID and an event key. Pass the [stop time](../days/index.mdx#where-a-run-stops) as `finish`. A copy that would end at or after that time never starts and takes neither.
+When the receiver starts to empty a buffer, it takes a packet ID and an event key. Pass the [stop time](../days/check.mdx#where-a-run-stops) as `finish`. A copy that would end at or after that time never starts and takes neither.
 
 ns.py sends each flow over one shortest path. The [scenario recorder](../../../../tests/reference/scenarios/replay.py) can choose paths by ECMP. It hashes a CTS as phase 6 and a chunk as phase 7, with channel 0, the connection as the rank and the chunk as the step. Emptying a buffer is phase 8 and needs no path.
 

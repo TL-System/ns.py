@@ -19,7 +19,7 @@ These examples draw a chart with Matplotlib, which is installed with ns.py, and 
 MPLBACKEND=Agg uv run python examples/wfq.py
 ```
 
-The [real traffic programs](#real-traffic) talk to each other over real sockets, so each one needs a terminal of its own: three in all, for a server, the proxy and a client. [Testing](testing.mdx) explains how the other examples are run as checks.
+The [real traffic programs](#real-traffic) talk to each other over real sockets, so each one needs a terminal of its own: three in all, for a server, the proxy and a client. [Testing](speed/testing.mdx) explains how the other examples are run as checks.
 
 ## Sources, links and measurements
 
@@ -107,7 +107,7 @@ See [topologies and paths](routing/topologies.mdx), [ECMP on rail fabrics](routi
 
 ## Collectives
 
-A collective is a data exchange among a group of hosts, each of which is called a rank. See [collectives](collectives/index.mdx) and [NVLink](collectives/nvlink.mdx).
+A collective is a data exchange among a group of hosts, each of which is called a rank. See [collectives](collectives/run.mdx) and [NVLink](collectives/nvlink.mdx).
 
 | Example | What it shows |
 | --- | --- |
@@ -140,7 +140,7 @@ Real clients and servers talk through a simulated network. [Emulation mode](emul
 
 ## Benchmarks
 
-This program takes several seconds and prints nothing. [Speed](speed.mdx) is about how fast ns.py runs.
+This program takes several seconds and prints nothing. [Speed](speed/ns-3.mdx) is about how fast ns.py runs.
 
 | Program | What it does |
 | --- | --- |

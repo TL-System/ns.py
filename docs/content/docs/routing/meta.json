@@ -1,4 +1,3 @@
 {
-  "title": "Topologies and routing",
-  "pages": ["topologies", "rail-ecmp", "spraying", "adaptive"]
+  "pages": ["topologies", "ecmp", "rail-ecmp", "spraying", "adaptive", "compare"]
 }

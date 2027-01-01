@@ -3,7 +3,7 @@ title: Protocols
 description: Find each protocol that ns.py shares with the Days simulator, the class or function that models it, an example and the page that explains it.
 ---
 
-This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/index.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
+This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/check.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
 
 ## Queues and schedulers
 
@@ -67,15 +67,15 @@ A collective is a data exchange that a whole group of processes takes part in. E
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
-| Ring AllReduce | `ring_all_reduce` | [`allreduce.py`](../../../examples/allreduce.py) | [Collectives](collectives/index.mdx) |
-| AllGather | `ring_all_gather` | [`all_gather.py`](../../../examples/collectives/all_gather.py) | [Collectives](collectives/index.mdx) |
-| ReduceScatter | `ring_reduce_scatter` | [`reduce_scatter.py`](../../../examples/collectives/reduce_scatter.py) | [Collectives](collectives/index.mdx) |
-| Broadcast | `ring_broadcast` | [`broadcast.py`](../../../examples/collectives/broadcast.py) | [Collectives](collectives/index.mdx) |
-| Send and receive | `send_recv` | [`send_recv.py`](../../../examples/collectives/send_recv.py) | [Collectives](collectives/index.mdx) |
-| AllToAll | `all_to_all` | [`all_to_all.py`](../../../examples/collectives/all_to_all.py) | [Collectives](collectives/index.mdx) |
-| Seeded AllToAll for experts | `expert_all_to_all` | [`expert_all_to_all.py`](../../../examples/collectives/expert_all_to_all.py) | [Collectives](collectives/index.mdx) |
-| Double binary tree AllReduce | `double_tree_all_reduce` | [`double_tree.py`](../../../examples/collectives/double_tree.py) | [Collectives](collectives/index.mdx) |
-| Halving-doubling AllReduce | `halving_doubling_all_reduce` | [`halving_doubling.py`](../../../examples/collectives/halving_doubling.py) | [Collectives](collectives/index.mdx) |
+| Ring AllReduce | `ring_all_reduce` | [`allreduce.py`](../../../examples/allreduce.py) | [Collectives](collectives/run.mdx) |
+| AllGather | `ring_all_gather` | [`all_gather.py`](../../../examples/collectives/all_gather.py) | [Collectives](collectives/run.mdx) |
+| ReduceScatter | `ring_reduce_scatter` | [`reduce_scatter.py`](../../../examples/collectives/reduce_scatter.py) | [Collectives](collectives/run.mdx) |
+| Broadcast | `ring_broadcast` | [`broadcast.py`](../../../examples/collectives/broadcast.py) | [Collectives](collectives/run.mdx) |
+| Send and receive | `send_recv` | [`send_recv.py`](../../../examples/collectives/send_recv.py) | [Collectives](collectives/run.mdx) |
+| AllToAll | `all_to_all` | [`all_to_all.py`](../../../examples/collectives/all_to_all.py) | [Collectives](collectives/run.mdx) |
+| Seeded AllToAll for experts | `expert_all_to_all` | [`expert_all_to_all.py`](../../../examples/collectives/expert_all_to_all.py) | [Collectives](collectives/run.mdx) |
+| Double binary tree AllReduce | `double_tree_all_reduce` | [`double_tree.py`](../../../examples/collectives/double_tree.py) | [Collectives](collectives/run.mdx) |
+| Halving-doubling AllReduce | `halving_doubling_all_reduce` | [`halving_doubling.py`](../../../examples/collectives/halving_doubling.py) | [Collectives](collectives/run.mdx) |
 | Hierarchical AllReduce | `hierarchical_all_reduce` | [`hierarchical.py`](../../../examples/collectives/hierarchical.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLS AllReduce | `nvls_all_reduce` | [`nvls.py`](../../../examples/collectives/nvls.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLink delay | `NVLink` | [`nvlink.py`](../../../examples/collectives/nvlink.py) | [NVLink](collectives/nvlink.mdx) |
@@ -100,4 +100,4 @@ Days no longer has the standalone DCQCN source or the token bucket. Both are sti
 | Leaf-spine networks, ECMP by flow hash | `leaf_spine.build`, `routing.ecmp` | [`flow_ecmp.py`](../../../examples/flow_ecmp.py) | [Topologies and routes](routing/topologies.mdx) |
 | Round-robin spraying | `routing.spray` | [`round_robin_spraying.py`](../../../examples/round_robin_spraying.py) | [Spraying](routing/spraying.mdx) |
 | One buffer shared by several stages | `zero_downstream_buffer` | [`red_wfq.py`](../../../examples/red_wfq.py), [`two_level_drr.py`](../../../examples/two_level_drr.py) | [Shared buffers](building/shared-buffers.mdx) |
-| Real clients and servers | `ProxyPacketGenerator`, `ProxySink` | [`real_traffic/`](../../../examples/real_traffic/) | [Emulation mode](emulation.mdx) |
+| Real clients and servers | `ProxyPacketGenerator`, `ProxySink` | [`real_traffic/`](../../../examples/real_traffic) | [Emulation mode](emulation.mdx) |

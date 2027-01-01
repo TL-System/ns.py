@@ -1,5 +1,4 @@
 {
-  "title": "Transport",
   "pages": [
     "tcp",
     "tcp-timing",
@@ -12,6 +11,8 @@
     "swift",
     "plb",
     "falcon",
-    "nscc"
+    "nscc",
+    "own",
+    "compare"
   ]
 }

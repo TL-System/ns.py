@@ -47,7 +47,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `Network` | [`topos/network.py`](../../../ns/topos/network.py) | Turns a NetworkX graph into hosts, switches and links. | [Network](building/network.mdx) |
-| `read_topo` | [`topos/utils.py`](../../../ns/topos/utils.py) | Reads a GraphML file, such as those in [`internet_topo_zoo`](../../../ns/topos/internet_topo_zoo/), into a graph, with strings as node names. The files there have no hosts. Before you pass one to `Network`, make it a simple graph (`nx.Graph(graph)`), remove self-loops, give every node `type="switch"` and add hosts. | This page |
+| `read_topo` | [`topos/utils.py`](../../../ns/topos/utils.py) | Reads a GraphML file, such as those in [`internet_topo_zoo`](../../../ns/topos/internet_topo_zoo), into a graph, with strings as node names. The files there have no hosts. Before you pass one to `Network`, make it a simple graph (`nx.Graph(graph)`), remove self-loops, give every node `type="switch"` and add hosts. | This page |
 | `generate_flows`, `generate_fib` | [`topos/utils.py`](../../../ns/topos/utils.py) | Make random flows with paths, and write forwarding tables onto the nodes of a graph, for scripts that wire their own switches. | This page |
 
 ### Hosts, ports and links
@@ -55,7 +55,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `Host` | [`host/host.py`](../../../ns/host/host.py) | The network card that the flows of one machine share, with one transmit queue. | [Network](building/network.mdx) |
-| `Port` | [`port/port.py`](../../../ns/port/port.py) | A FIFO output with a rate and tail drop. | [Time, sizes and results](building/index.mdx) |
+| `Port` | [`port/port.py`](../../../ns/port/port.py) | A FIFO output with a rate and tail drop. | [Time, sizes and results](building/units.mdx) |
 | `Wire` | [`port/wire.py`](../../../ns/port/wire.py) | Adds propagation delay, and can lose packets. | [Links](building/links.mdx) |
 
 ### Switches, demultiplexers and other elements
@@ -85,7 +85,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `PacketSink` | [`packet/sink.py`](../../../ns/packet/sink.py) | Receives packets and records delays and counts. | [Time, sizes and results](building/index.mdx#results) |
+| `PacketSink` | [`packet/sink.py`](../../../ns/packet/sink.py) | Receives packets and records delays and counts. | [Time, sizes and results](building/units.mdx#results) |
 | `PortMonitor` | [`port/monitor.py`](../../../ns/port/monitor.py) | Samples the queue of a port. | [Monitors and traces](building/monitors.mdx) |
 | `ServerMonitor` | [`scheduler/monitor.py`](../../../ns/scheduler/monitor.py) | Samples the queues of a scheduler by class. | [Monitors and traces](building/monitors.mdx) |
 | `Recorder` | [`utils/recorder.py`](../../../ns/utils/recorder.py) | Records what happens on links and writes CSV files. | [Monitors and traces](building/monitors.mdx#record-a-link-without-days) |
@@ -171,14 +171,14 @@ A collective is a data exchange among a group of hosts. A schedule is the list o
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `ring_all_reduce`, `ring_all_gather`, `ring_reduce_scatter`, `ring_broadcast` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | Schedules that pass blocks around a ring. | [Collectives](collectives/index.mdx) |
-| `halving_doubling_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce between changing pairs of ranks. | [Collectives](collectives/index.mdx) |
+| `ring_all_reduce`, `ring_all_gather`, `ring_reduce_scatter`, `ring_broadcast` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | Schedules that pass blocks around a ring. | [Collectives](collectives/run.mdx) |
+| `halving_doubling_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce between changing pairs of ranks. | [Collectives](collectives/run.mdx) |
 | `hierarchical_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce inside each server first. | [NVLink](collectives/nvlink.mdx) |
-| `double_tree_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce over two trees. | [Collectives](collectives/index.mdx) |
+| `double_tree_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce over two trees. | [Collectives](collectives/run.mdx) |
 | `nvls_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce in which the NVLink switch adds. | [NVLink](collectives/nvlink.mdx#nvls-the-switch-adds-the-vectors) |
-| `send_recv`, `all_to_all`, `expert_all_to_all` | [`collectives/direct.py`](../../../ns/collectives/direct.py) | Schedules of direct messages. | [Collectives](collectives/index.mdx) |
-| `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [Collectives](collectives/index.mdx#details) |
-| `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Collectives](collectives/index.mdx#run-a-schedule) |
+| `send_recv`, `all_to_all`, `expert_all_to_all` | [`collectives/direct.py`](../../../ns/collectives/direct.py) | Schedules of direct messages. | [Collectives](collectives/run.mdx) |
+| `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [Collectives](collectives/run.mdx#details) |
+| `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Collectives](collectives/run.mdx#run-a-schedule) |
 | `NVLink` | [`collectives/nvlink.py`](../../../ns/collectives/nvlink.py) | Times the messages inside a server, over NVLink (the link between its GPUs). | [NVLink](collectives/nvlink.mdx) |
 | `RendezvousCollective`, `Rendezvous` | [`collectives/rendezvous.py`](../../../ns/collectives/rendezvous.py) | Runs a schedule in which receivers send a clear-to-send for each free buffer. | [Clear-to-send](collectives/clear-to-send.mdx) |
 

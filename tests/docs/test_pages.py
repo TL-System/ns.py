@@ -87,9 +87,31 @@ def test_links_lead_to_files_and_headings(page: Path) -> None:
             assert anchor in anchors(target), link
 
 
-def test_the_menu_names_every_page() -> None:
-    for folder in {page.parent for page in FILES}:
-        pages = json.loads((folder / "meta.json").read_text())["pages"]
-        names = {page.stem for page in folder.glob("*.mdx")}
-        names |= {child.name for child in folder.iterdir() if child.is_dir()}
-        assert sorted(pages) == sorted(names), folder
+def menu(folder: Path) -> list[Path]:
+    """Return the pages that the menu of a folder leads to, in order."""
+    found = []
+    for entry in json.loads((folder / "meta.json").read_text())["pages"]:
+        if re.fullmatch(r"---.+---", entry):
+            continue  # a heading
+
+        target = (folder / entry).resolve()
+        if target.is_dir():
+            # A folder is a chapter. Its name in the menu leads to its opening page.
+            found += [target / "index.mdx", *menu(target)]
+        else:
+            found.append(target.with_name(f"{target.name}.mdx"))
+    return found
+
+
+def test_the_menu_names_every_page_once() -> None:
+    assert sorted(menu(PAGES)) == FILES
+
+
+@pytest.mark.parametrize("page", FILES, ids=name)
+def test_figures_exist_in_both_themes_and_have_a_text(page: Path) -> None:
+    for figure in re.findall(r"<Figure\b.*?/>", page.read_text(), re.DOTALL):
+        source = re.search(r'src="/nspy-figures/([\w-]+)\.svg"', figure)
+        assert source, figure
+        for file in (f"{source[1]}.svg", f"{source[1]}-dark.svg"):
+            assert (PAGES.parents[1] / "public/nspy-figures" / file).is_file(), file
+        assert re.search(r'alt="[^"]{20,}"', figure), figure

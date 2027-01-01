@@ -3,7 +3,7 @@ title: NVLink
 description: Time the messages between GPUs of one server by a formula, and run hierarchical and NVLS AllReduce.
 ---
 
-NVLink is NVIDIA's fast link between the GPUs of one server, joined by a switch called the NVSwitch. With [`NVLink`](../../../../ns/collectives/nvlink.py), a [collective](index.mdx) times a message between two GPUs of one server by a formula, without packets or queues, while messages between servers still cross the network. Use it for GPU clusters.
+NVLink is NVIDIA's fast link between the GPUs of one server, joined by a switch called the NVSwitch. With [`NVLink`](../../../../ns/collectives/nvlink.py), a [collective](run.mdx) times a message between two GPUs of one server by a formula, without packets or queues, while messages between servers still cross the network. Use it for GPU clusters.
 
 ## A hierarchical AllReduce
 
@@ -68,7 +68,7 @@ Port bytes is the size of the message itself, except in an all-to-all:
 
 ## When a local message completes
 
-`run.started[i]` is the release time of message `i`. The sender's `acked[i]` fires before the receiver's `received[i]`, by the shortest delay of any message for that directed pair of GPUs minus 1 ns. As in Days, the simulator that ns.py [compares with](../days/index.mdx), this counts all collectives of the run that share the `NVLink` object. An arrival comes before a sender timer at the same instant. `done` waits for both ends.
+`run.started[i]` is the release time of message `i`. The sender's `acked[i]` fires before the receiver's `received[i]`, by the shortest delay of any message for that directed pair of GPUs minus 1 ns. As in Days, the simulator that ns.py [compares with](../days/check.mdx), this counts all collectives of the run that share the `NVLink` object. An arrival comes before a sender timer at the same instant. `done` waits for both ends.
 
 As in Days, a ring that runs entirely on one server (all ranks) is timed as a whole, with one timer per rank. Its messages share the finish time of the rank and have no individual releases, so `started` stays empty. Each step of such a ring takes the delay of one block of `size // ranks // channels` bytes, with all channels on the port. A ring too small for one byte per block raises `ValueError`. Without `channels=`, Days counts one channel per rank.
 

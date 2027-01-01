@@ -112,4 +112,4 @@ A TCP send or receive error closes that flow, cancels its queued work and sends 
 
 `ProxySink` is also a [`PacketSink`](../../../ns/packet/sink.py) for simulated arrivals. By default it keeps only the packet and byte counters, keyed by `packet.src`. Pass `rec_waits` or `rec_arrivals` to record more. Arrivals are gaps between packets unless `absolute_arrivals=True`. `rec_flow_ids=True` uses the flow ID as the key. These statistics describe arrival at the simulated sink, including payloads whose real delivery fails or is discarded after the TCP flow has closed. They do not prove that the remote application consumed them.
 
-Days, the simulator that ns.py [compares with](days/index.mdx), has no real sockets, so the proxies are checked with bounded local sockets and independent invariants, not against Days.
+Days, the simulator that ns.py [compares with](days/check.mdx), has no real sockets, so the proxies are checked with bounded local sockets and independent invariants, not against Days.

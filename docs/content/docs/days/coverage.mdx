@@ -3,7 +3,7 @@ title: What the comparison covers
 description: Which tests compare which parts of ns.py with Days, with which recorded runs and Days revisions.
 ---
 
-The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simulator that ns.py is checked against. Ordinary `pytest` runs read the recorded fixtures, so they need neither Rust nor Days. The [test suite](../../../../tests/) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
+The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simulator that ns.py is checked against. Ordinary `pytest` runs read the recorded fixtures, so they need neither Rust nor Days. The [test suite](../../../../tests) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
 
 ## The 34 recorded scenarios
 
@@ -15,7 +15,7 @@ Of these scenarios, 33 also ran on Days `f5a4c4fc3` with no change to the packet
 | --- | --- | --- |
 | 18 | [`scripts/compare_days.py`](../../../../scripts/compare_days.py) | Constant `PacketDistribution` flows, Reno, CUBIC, DCTCP, DCQCN, HPCC, Swift, fixed-rate RoCE with Go-back-N or selective recovery, the five queue disciplines with TailDrop, marking and link control. |
 | 4 | The [network tests](../../../../tests/topos/test_days_network.py) for [ECMP](scenarios.mdx) and spraying | `ecmp_fat_tree`, `ecmp_rail`, `spray_random`, `spray_permute`. |
-| 12 | The [collective tests](../../../../tests/collectives/) | The other references. They also compare the time at which each rank finishes. |
+| 12 | The [collective tests](../../../../tests/collectives) | The other references. They also compare the time at which each rank finishes. |
 
 The two stored spraying runs carry only data. The selective recovery run has one timeout and no NACKs. The [fresh comparisons](#fresh-random-comparisons) cover replies and repeated timeouts.
 
@@ -37,11 +37,11 @@ The scheduler replays use a newer Days revision than the older CPU traces. Virtu
 
 ## Fresh random comparisons
 
-With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [The same results as Days](index.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.
+With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [The same results as Days](check.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.
 
 With Days `f5a4c4fc3`, the three CSVs matched byte for byte in all of these scenarios:
 
-- 4,200 from the commands on [The same results as Days](index.mdx#run-days-yourself) and 1,601 from those on [Scenarios and their options](scenarios.mdx).
+- 4,200 from the commands on [The same results as Days](check.mdx#run-days-yourself) and 1,601 from those on [Scenarios and their options](scenarios.mdx).
 - 2,777 with TCP SACK, BBR, NSCC, Falcon, PLB, packet trimming, adaptive routing or clear-to-send. 884 of them combine several protocols.
 
 Longer checks of single rules ran with the older Days `c2ea0aa7f`, and all three CSVs matched there too:

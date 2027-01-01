@@ -1,4 +1,3 @@
 {
-  "title": "Comparing with Days",
-  "pages": ["index", "scenarios", "coverage"]
+  "pages": ["check", "coverage", "scenarios"]
 }

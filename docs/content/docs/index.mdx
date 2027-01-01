@@ -25,7 +25,7 @@ Its results are identical to those of [Days](https://days.sh), byte for byte. Da
 - **Shared buffers:** ports, schedulers and shapers in a row that act as one queue [with one buffer](building/shared-buffers.mdx), to make a complex queue from simple parts. Only ns.py has this.
 - **Lossless links:** [priority flow control](queues/pfc.mdx) (PFC) and hop-by-hop [credits](queues/credits.mdx).
 - **Routing:** shortest paths, ECMP on [fat trees](routing/topologies.mdx) and [rail fabrics](routing/rail-ecmp.mdx), per-packet [spraying](routing/spraying.mdx), and [adaptive routing](routing/adaptive.mdx) by queue length.
-- **[Collectives](collectives/index.mdx):** AllReduce in five forms, AllGather, ReduceScatter, broadcast, all-to-all, and send and receive, over TCP or RoCE, with [NVLink](collectives/nvlink.mdx) inside a server.
+- **[Collectives](collectives/run.mdx):** AllReduce in five forms, AllGather, ReduceScatter, broadcast, all-to-all, and send and receive, over TCP or RoCE, with [NVLink](collectives/nvlink.mdx) inside a server.
 
 The models leave out some mechanisms of production protocols, such as the TCP handshake. The pages say so where it matters, for example [TCP in detail](transport/tcp-timing.mdx#what-the-models-leave-out).
 

@@ -25,13 +25,13 @@ ns-3 models more of each packet, such as its headers and the TCP handshake. Dela
 
 ## If your simulation is slow
 
-The time of a run grows with the number of SimPy events that it processes. [How ns.py saves events](architecture/events.mdx) explains where they come from and how to count them.
+The time of a run grows with the number of SimPy events that it processes. [How ns.py saves events](../architecture/events.mdx) explains where they come from and how to count them.
 
 1. Give each wire a number as its delay and the sender's origin: `Wire(env, delay, origin=port.origin)`.
 2. Take out what you no longer need between a sender and its wire: taps, `loss_dist`, `debug=True`.
 3. Sample less often with monitors. Each sample is an event.
 4. Use a `Port` for a plain FIFO link. A scheduler costs one event more per packet.
 5. Turn off the records that you do not read. `PacketSink(env, rec_arrivals=False, rec_waits=False)` keeps its counters, but no list with one entry per packet.
-6. In a component of your own, do the work inside `put` where no time passes. A [process or a store](building/own-components.mdx) adds events for each packet.
+6. In a component of your own, do the work inside `put` where no time passes. A [process or a store](../building/own-components.mdx) adds events for each packet.
 
-One run uses one core. To sweep loads or random seeds, run each in its own process, as [`examples/parallel_sweep.py`](../../../examples/parallel_sweep.py) does.
+One run uses one core. To sweep loads or random seeds, run each in its own process, as [`examples/parallel_sweep.py`](../../../../examples/parallel_sweep.py) does.

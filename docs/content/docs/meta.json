@@ -1,21 +1,21 @@
 {
   "title": "ns.py documentation",
   "pages": [
+    "---Start---",
     "index",
     "install",
     "quickstart",
     "examples",
-    "protocols",
-    "components",
+    "---Chapters---",
+    "architecture",
     "building",
     "queues",
-    "transport",
     "routing",
+    "transport",
     "collectives",
     "days",
-    "emulation",
-    "architecture",
     "speed",
-    "testing"
+    "---Appendix---",
+    "reference"
   ]
 }

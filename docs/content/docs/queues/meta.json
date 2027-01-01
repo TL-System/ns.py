@@ -1,4 +1,13 @@
 {
-  "title": "Queues and links",
-  "pages": ["schedulers", "red", "shapers", "ecn", "trimming", "pfc", "credits"]
+  "pages": [
+    "schedulers",
+    "disciplines",
+    "red",
+    "shapers",
+    "ecn",
+    "trimming",
+    "pfc",
+    "credits",
+    "stages", "incast"
+  ]
 }
