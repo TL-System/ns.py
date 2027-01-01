@@ -19,7 +19,7 @@ DCTCP   97.2 Mbit/s         0              3        8    13
 BBR     98.2 Mbit/s        19              0        4    57
 ```
 
-All four use the link almost fully. The difference is the time that a packet waits: 62 packets are 5 ms, which doubles the round trip.
+The columns for the queue leave out the first second, in which each flow starts. All four use the link almost fully. The difference is the time that a packet waits: 62 packets are 5 ms, which doubles the round trip.
 
 - **[Reno](tcp.mdx#reno)** fills the queue, loses a packet and halves its window. With a queue as large as the path, half of the window is exactly enough to keep the link busy, so the queue just becomes empty.
 - **[CUBIC](tcp.mdx#cubic)** keeps 70 percent after a loss. The link has a reserve, and the packets wait longer on average.
