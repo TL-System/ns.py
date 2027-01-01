@@ -1,9 +1,17 @@
 ---
-title: Speed compared with ns-3
-description: See how long ns.py takes next to ns-3 on the same traffic, and what to do when your own simulation is slow.
+title: Compared with ns-3
+description: How long ns.py takes next to ns-3 on the same traffic.
 ---
 
-ns.py is written in pure Python. On one processor core it takes about twice as long as ns-3, which is written in C++, to simulate the same traffic:
+What does it cost to have a simulator in pure Python? ns-3 is written in C++. Both ran the same traffic on the same fat trees, on one processor core:
+
+<Figure
+  src="/nspy-figures/against-ns3.svg"
+  height={380}
+  alt="Bars for the time of a run. UDP with 16 hosts: ns-3 0.64 seconds, ns.py 1.26. UDP with 128 hosts: 2.43 and 5.17. TCP with 16 hosts: 0.52 and 0.95. TCP with 128 hosts: 3.41 and 5.84."
+/>
+
+ns.py takes about twice as long:
 
 | Fat tree | Traffic | ns-3 | ns.py | ns.py / ns-3 |
 | --- | --- | ---: | ---: | ---: |
@@ -21,17 +29,4 @@ Both simulators use the same paths, and they send, deliver and drop the same num
 
 The times are medians of 10 to 12 runs, with the two simulators taking turns. They do not include building the network. The computer was a virtual machine with Intel Xeon processors (Sapphire Rapids). Its speed changed between the rows, so compare the times within a row only. ns.py 0.6.0 ran on Python 3.15, and ns-3.46.1 as a release build without MPI and tracing.
 
-ns-3 models more of each packet, such as its headers and the TCP handshake. Delayed ACKs, SACK and TCP timestamps were off in ns-3, because ns.py does not have them.
-
-## If your simulation is slow
-
-The time of a run grows with the number of SimPy events that it processes. [How ns.py saves events](../architecture/events.mdx) explains where they come from and how to count them.
-
-1. Give each wire a number as its delay and the sender's origin: `Wire(env, delay, origin=port.origin)`.
-2. Take out what you no longer need between a sender and its wire: taps, `loss_dist`, `debug=True`.
-3. Sample less often with monitors. Each sample is an event.
-4. Use a `Port` for a plain FIFO link. A scheduler costs one event more per packet.
-5. Turn off the records that you do not read. `PacketSink(env, rec_arrivals=False, rec_waits=False)` keeps its counters, but no list with one entry per packet.
-6. In a component of your own, do the work inside `put` where no time passes. A [process or a store](../building/own-components.mdx) adds events for each packet.
-
-One run uses one core. To sweep loads or random seeds, run each in its own process, as [`examples/parallel_sweep.py`](../../../../examples/parallel_sweep.py) does.
+ns-3 models more of each packet, such as its headers and the TCP handshake. Delayed ACKs, SACK and TCP timestamps were off in ns-3. ns.py has neither delayed ACKs nor timestamps, and the sender that was measured has no SACK. [TCP with SACK](../transport/sack.mdx) in ns.py is a sender of its own.

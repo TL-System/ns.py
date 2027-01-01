@@ -1001,6 +1001,77 @@ def training(c):
         c.text(x + 34, 14, name, align="start")
 
 
+def record(c):
+    """Four packets on three links, from the files of Days and of ns.py."""
+    names = example("record_and_compare")
+    with tempfile.TemporaryDirectory() as folder:
+        names["simulate"](1, Path(folder))
+        records = (("Days", names["DAYS"]), ("ns.py", Path(folder)))
+        found = [
+            (name, [row.split(",") for row in (where / "departures.csv").read_text().split()[1:]])
+            for name, where in records
+        ]
+    a = c.axes(104, 4, 586, 250, (0, 8.4), (0, 1), range(9), (), "time (µs)", grid=False)
+    for half, (name, rows) in enumerate(found):
+        top = 4 + half * 126
+        c.text(0, top + 52, name, align="start")
+        for k, link in enumerate(("0", "3", "4")):
+            y = top + 16 + k * 36
+            c.text(92, y, link, "quiet", "end")
+            c.add("line", x1=104, x2=690, y1=y, y2=y, stroke="[grid]", stroke_width=3)
+            for packet, time, where, *_ in rows:
+                if where == link:
+                    end = int(time) / 1000
+                    start = end - (2 if link == "3" else 1)
+                    role = f"flow{int(packet) // 6 + 1}"
+                    c.rect(a.x(start), y - 14, a.x(end) - a.x(start), 28, role)
+                    c.text(a.x((start + end) / 2), y, packet)
+
+
+def against_ns3(c):
+    """The times of the table on the page."""
+    page = (PAGES / "speed/ns-3.mdx").read_text()
+    rows = re.findall(
+        r"^\| (\d+ hosts) \| (UDP|TCP)[^|]*\| ([\d.]+) s \| ([\d.]+) s", page, re.MULTILINE
+    )
+    assert len(rows) == 4
+    a = c.axes(146, 34, 520, 280, (0, 6), (0, 1), range(7), (), "time of a run (s)", grid=False)
+    for x, role, name in ((146, "plain", "ns-3"), (260, "nspy", "ns.py")):
+        c.rect(x, 4, 24, 20, role)
+        c.text(x + 34, 14, name, align="start")
+    for k, (hosts, traffic, other, ours) in enumerate(rows):
+        y = 48 + k * 68
+        c.text(0, y + 22, f"{traffic}, {hosts}", align="start")
+        for j, (role, value) in enumerate((("plain", other), ("nspy", ours))):
+            c.rect(146, y + j * 23, a.x(float(value)) - 146, 21, role)
+
+
+def event_cost(c):
+    """Events of 1,000 packets over one link, as counted by the program of the page."""
+    run = program("speed/faster", "count_events.py")
+    a = c.axes(276, 4, 400, 250, (0, 4000), (0, 1), range(0, 4001, 1000), (), "events", grid=False)
+    for k, (name, events) in enumerate(run["counts"].items()):
+        y = 8 + k * 41
+        c.text(0, y + 15, name, align="start")
+        c.rect(276, y, a.x(1000) - 276, 30, "flow1")
+        if events > 1000:
+            c.rect(a.x(1000), y, a.x(events) - a.x(1000), 30, "marked")
+
+
+def sweep(c):
+    """The mean delay of 32 runs of an M/M/1 queue, and the theory."""
+    names = example("parallel_sweep")
+    mu = names["SERVICE_RATE"]
+    a = c.axes(
+        44, 50, 640, 260, (0, 0.9), (0, 6), [0, 0.2, 0.4, 0.6, 0.8], range(0, 7, 2),
+        "load", "mean delay (s)",
+    )  # fmt: skip
+    a.line([(x / 100, 1 / (mu * (1 - x / 100))) for x in range(87)], "quiet", dashed=True)
+    for role, load in zip(RANKS, names["LOADS"], strict=True):
+        a.dots([(load, names["simulate"](load, seed)) for seed in names["SEEDS"]], role, 7)
+    a.label(0.68, 4.5, "theory", "quiet", "end")
+
+
 # The function that draws, and the height.
 PLOTS = {
     "sources": (sources, 300),
@@ -1034,6 +1105,10 @@ PLOTS = {
     "schedules": (schedules, 790),
     "clear-to-send": (clear_to_send, 290),
     "training": (training, 310),
+    "record": (record, 320),
+    "against-ns3": (against_ns3, 380),
+    "event-cost": (event_cost, 310),
+    "sweep": (sweep, 380),
     "ecn-run": (ecn_run, 420),
     "ecn-ramp": (ecn_ramp, 380),
 }

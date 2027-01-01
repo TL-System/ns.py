@@ -3,7 +3,7 @@ title: Testing
 description: Run the tests of ns.py, know what each group of them checks, and test a simulation of your own.
 ---
 
-A simulation is deterministic when its random draws are seeded, so tests of ns.py compare exact counts and times. This page is for contributors who change ns.py, and for users who want tests of their own models.
+A port with three places gets eight packets, and is half as fast as they arrive. Which two are lost, and when does each of the others arrive? You can work this out by hand, and a test can then ask for exactly these numbers. A simulation with seeded random draws gives the same result every time, so its tests need no tolerance.
 
 ## Test a simulation of your own
 
@@ -47,7 +47,7 @@ if __name__ == "__main__":
 passed
 ```
 
-Run it with `pytest test_queue.py`. Some advice:
+Run it with `pytest test_queue.py`.
 
 - `env.run()` returns only if no source or monitor runs forever. Otherwise use `env.run(until=t)`, and remember that [events at `t` do not run](../building/units.mdx#when-a-run-ends).
 - Arrival times are floats. Round them to whole nanoseconds with `to_ns` before you compare.
@@ -56,7 +56,7 @@ Run it with `pytest test_queue.py`. Some advice:
 
 ## Run the tests of ns.py
 
-Install the locked dependencies once with `uv sync --locked`. Then, from the repository root:
+You need this if you change ns.py itself. Install the locked dependencies once with `uv sync --locked`. Then, from the repository root:
 
 | Command | What it checks |
 | --- | --- |

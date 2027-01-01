@@ -472,6 +472,33 @@ def hierarchical(E):
     text(E, 160, 256, "server 1", MUTED)
 
 
+def twins(E):
+    """One scenario, two programs, and three files of each that are equal."""
+    tile(E, 0, 88, 120, 84, "plain", "scenario")
+    for y, role, name, note in (
+        (44, "days", "Days", "in Rust"),
+        (216, "nspy", "ns.py", "in Python"),
+    ):
+        tile(E, 190, y - 40, 130, 80, role, f"{name}\n{note}")
+        arrow(E, 124, 130 + (y - 130) * 0.3, 186, y)
+        arrow(E, 324, y, 372, y)
+    for k, name in enumerate(("departures", "arrivals", "packets")):
+        x = 376 + k * 104
+        for y, role in ((44, "days"), (216, "nspy")):
+            tile(E, x, y - 34, 92, 68, role)
+            for line in range(4):
+                rule(
+                    E,
+                    x + 14,
+                    y - 18 + line * 12,
+                    x + (76 if line % 2 else 60),
+                    y - 18 + line * 12,
+                    MUTED,
+                )
+        text(E, x + 46, 130, "=", align="center")
+        text(E, x + 46, 274, name, MUTED)
+
+
 def signals(E):
     """What a packet tells about a full queue, for each family of senders."""
     rows = (
@@ -690,6 +717,7 @@ FIGURES = {
     "adaptive": adaptive,
     "signals": signals,
     "hierarchical": hierarchical,
+    "twins": twins,
     "tcp-loss": tcp_loss,
     "go-back-n": go_back_n,
     "selective": selective,

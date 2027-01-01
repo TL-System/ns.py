@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="320" viewBox="0 0 700 320" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="104.0" x2="104.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="104.0" y="282.0" text-anchor="middle" fill="#5b676a">0</text>
+<line x1="173.76" x2="173.76" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="173.76" y="282.0" text-anchor="middle" fill="#5b676a">1</text>
+<line x1="243.52" x2="243.52" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="243.52" y="282.0" text-anchor="middle" fill="#5b676a">2</text>
+<line x1="313.29" x2="313.29" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="313.29" y="282.0" text-anchor="middle" fill="#5b676a">3</text>
+<line x1="383.05" x2="383.05" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="383.05" y="282.0" text-anchor="middle" fill="#5b676a">4</text>
+<line x1="452.81" x2="452.81" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="452.81" y="282.0" text-anchor="middle" fill="#5b676a">5</text>
+<line x1="522.57" x2="522.57" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="522.57" y="282.0" text-anchor="middle" fill="#5b676a">6</text>
+<line x1="592.33" x2="592.33" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="592.33" y="282.0" text-anchor="middle" fill="#5b676a">7</text>
+<line x1="662.1" x2="662.1" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="662.1" y="282.0" text-anchor="middle" fill="#5b676a">8</text>
+<line x1="104" x2="690" y1="254" y2="254" stroke="#5b676a" stroke-width="2"/>
+<text x="690" y="309.0" text-anchor="end" fill="#12181a">time (µs)</text>
+<text x="0" y="63.0" text-anchor="start" fill="#12181a">Days</text>
+<text x="92" y="27.0" text-anchor="end" fill="#5b676a">0</text>
+<line x1="104" x2="690" y1="20" y2="20" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="104.0" y="6" width="69.76" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="138.88" y="27.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="173.76" y="6" width="69.76" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="208.64" y="27.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="243.52" y="6" width="69.76" height="28" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
+<text x="278.4" y="27.0" text-anchor="middle" fill="#12181a">12</text>
+<rect x="313.29" y="6" width="69.76" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="348.17" y="27.0" text-anchor="middle" fill="#12181a">18</text>
+<text x="92" y="63.0" text-anchor="end" fill="#5b676a">3</text>
+<line x1="104" x2="690" y1="56" y2="56" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="180.74" y="42" width="139.52" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="250.5" y="63.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="320.26" y="42" width="139.52" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="390.02" y="63.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="459.79" y="42" width="139.52" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="529.55" y="63.0" text-anchor="middle" fill="#12181a">18</text>
+<text x="92" y="99.0" text-anchor="end" fill="#5b676a">4</text>
+<line x1="104" x2="690" y1="92" y2="92" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="327.24" y="78" width="69.76" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="362.12" y="99.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="466.76" y="78" width="69.76" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="501.64" y="99.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="606.29" y="78" width="69.76" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="641.17" y="99.0" text-anchor="middle" fill="#12181a">18</text>
+<text x="0" y="189.0" text-anchor="start" fill="#12181a">ns.py</text>
+<text x="92" y="153.0" text-anchor="end" fill="#5b676a">0</text>
+<line x1="104" x2="690" y1="146" y2="146" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="104.0" y="132" width="69.76" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="138.88" y="153.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="173.76" y="132" width="69.76" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="208.64" y="153.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="243.52" y="132" width="69.76" height="28" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
+<text x="278.4" y="153.0" text-anchor="middle" fill="#12181a">12</text>
+<rect x="313.29" y="132" width="69.76" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="348.17" y="153.0" text-anchor="middle" fill="#12181a">18</text>
+<text x="92" y="189.0" text-anchor="end" fill="#5b676a">3</text>
+<line x1="104" x2="690" y1="182" y2="182" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="180.74" y="168" width="139.52" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="250.5" y="189.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="320.26" y="168" width="139.52" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="390.02" y="189.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="459.79" y="168" width="139.52" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="529.55" y="189.0" text-anchor="middle" fill="#12181a">18</text>
+<text x="92" y="225.0" text-anchor="end" fill="#5b676a">4</text>
+<line x1="104" x2="690" y1="218" y2="218" stroke="#e3e8e7" stroke-width="3"/>
+<rect x="327.24" y="204" width="69.76" height="28" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="362.12" y="225.0" text-anchor="middle" fill="#12181a">0</text>
+<rect x="466.76" y="204" width="69.76" height="28" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
+<text x="501.64" y="225.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="606.29" y="204" width="69.76" height="28" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
+<text x="641.17" y="225.0" text-anchor="middle" fill="#12181a">18</text>
+</svg>

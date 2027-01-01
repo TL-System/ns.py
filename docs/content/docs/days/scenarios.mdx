@@ -3,7 +3,7 @@ title: Scenarios and their options
 description: The TOML settings that the comparison script reads for each transport, switch and routing method, and how ns.py matches Days on them.
 ---
 
-A scenario is the TOML file that Days reads. The script [`compare_days.py`](../../../../scripts/compare_days.py) reads the same file and builds the same network in ns.py, as [The same results as Days](check.mdx) explains:
+You have a scenario of Days and want to run it in ns.py, or the other way round. Which setting is which argument? A scenario is the TOML file that Days reads. The script [`compare_days.py`](../../../../scripts/compare_days.py) reads the same file, builds the same network in ns.py, and [compares the records](check.mdx):
 
 ```sh
 uv run --locked python scripts/compare_days.py scenario.toml --days /path/to/days

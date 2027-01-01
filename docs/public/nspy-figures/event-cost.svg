@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="310" viewBox="0 0 700 310" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="276.0" x2="276.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="276.0" y="282.0" text-anchor="middle" fill="#5b676a">0</text>
+<line x1="376.0" x2="376.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="376.0" y="282.0" text-anchor="middle" fill="#5b676a">1000</text>
+<line x1="476.0" x2="476.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="476.0" y="282.0" text-anchor="middle" fill="#5b676a">2000</text>
+<line x1="576.0" x2="576.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="576.0" y="282.0" text-anchor="middle" fill="#5b676a">3000</text>
+<line x1="676.0" x2="676.0" y1="254" y2="260" stroke="#5b676a" stroke-width="2"/>
+<text x="676.0" y="282.0" text-anchor="middle" fill="#5b676a">4000</text>
+<line x1="276" x2="676" y1="254" y2="254" stroke="#5b676a" stroke-width="2"/>
+<text x="676" y="309.0" text-anchor="end" fill="#12181a">events</text>
+<text x="0" y="30.0" text-anchor="start" fill="#12181a">Port and Wire</text>
+<rect x="276" y="8" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="0" y="71.0" text-anchor="start" fill="#12181a">the delay is a function</text>
+<rect x="276" y="49" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<rect x="376.0" y="49" width="100.0" height="30" fill="#ffb066" stroke="#886440" stroke-width="1"/>
+<text x="0" y="112.0" text-anchor="start" fill="#12181a">a tap before the wire</text>
+<rect x="276" y="90" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<rect x="376.0" y="90" width="100.0" height="30" fill="#ffb066" stroke="#886440" stroke-width="1"/>
+<text x="0" y="153.0" text-anchor="start" fill="#12181a">a scheduler</text>
+<rect x="276" y="131" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<rect x="376.0" y="131" width="100.0" height="30" fill="#ffb066" stroke="#886440" stroke-width="1"/>
+<text x="0" y="194.0" text-anchor="start" fill="#12181a">a sample for each packet</text>
+<rect x="276" y="172" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<rect x="376.0" y="172" width="100.5" height="30" fill="#ffb066" stroke="#886440" stroke-width="1"/>
+<text x="0" y="235.0" text-anchor="start" fill="#12181a">a process before the wire</text>
+<rect x="276" y="213" width="100.0" height="30" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<rect x="376.0" y="213" width="300.1" height="30" fill="#ffb066" stroke="#886440" stroke-width="1"/>
+</svg>

@@ -1,13 +1,13 @@
 ---
 title: What the comparison covers
-description: Which tests compare which parts of ns.py with Days, with which recorded runs and Days revisions.
+description: Which parts of ns.py are compared with Days, in which tests, and with how many runs.
 ---
 
-The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simulator that ns.py is checked against. Ordinary `pytest` runs read the recorded fixtures, so they need neither Rust nor Days. The [test suite](../../../../tests) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
+ns.py and Days share [41 protocols](../protocols.mdx). How do we know that they agree on all of them? The tests repeat 64 recorded runs of Days and compare every byte, and thousands of random scenarios have been run in both. An ordinary run of `pytest` reads the recorded runs, so it needs neither Rust nor Days. The [test suite](../../../../tests) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
 
 ## The 34 recorded scenarios
 
-The two simulators share [41 protocols](../protocols.mdx). The tests compare all 34 [recorded scenarios](../../../../tests/reference/days/README.md) byte for byte.
+The tests compare all 34 [recorded scenarios](../../../../tests/reference/days/README.md) byte for byte.
 
 Of these scenarios, 33 also ran on Days `f5a4c4fc3` with no change to the packet records. The remaining scenario, [`dcqcn`](../../../../tests/reference/days/dcqcn.json), keeps the recording from `fa99eb32`. It uses a standalone source with a token bucket. Days now runs DCQCN only on RoCE queue pairs. ns.py still has [`DCQCNSource`](../transport/dcqcn.mdx#with-dcqcnsource) and the [token bucket shaper](../queues/shapers.mdx).
 
@@ -37,11 +37,11 @@ The scheduler replays use a newer Days revision than the older CPU traces. Virtu
 
 ## Fresh random comparisons
 
-With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [The same results as Days](check.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.
+With a Days binary, scripts generate scenarios from a seed, run both simulators and compare them: queues, TCP, marking and link control and RoCE on [Check it yourself](check.mdx), and routing, spraying and collectives on [Scenarios and their options](scenarios.mdx). These runs are not part of `pytest`.
 
 With Days `f5a4c4fc3`, the three CSVs matched byte for byte in all of these scenarios:
 
-- 4,200 from the commands on [The same results as Days](check.mdx#run-days-yourself) and 1,601 from those on [Scenarios and their options](scenarios.mdx).
+- 4,200 from the commands on [Check it yourself](check.mdx#run-days-yourself) and 1,601 from those on [Scenarios and their options](scenarios.mdx).
 - 2,777 with TCP SACK, BBR, NSCC, Falcon, PLB, packet trimming, adaptive routing or clear-to-send. 884 of them combine several protocols.
 
 Longer checks of single rules ran with the older Days `c2ea0aa7f`, and all three CSVs matched there too:

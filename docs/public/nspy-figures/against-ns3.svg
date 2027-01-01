@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="380" viewBox="0 0 700 380" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="146.0" x2="146.0" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="146.0" y="342.0" text-anchor="middle" fill="#5b676a">0</text>
+<line x1="232.67" x2="232.67" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="232.67" y="342.0" text-anchor="middle" fill="#5b676a">1</text>
+<line x1="319.33" x2="319.33" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="319.33" y="342.0" text-anchor="middle" fill="#5b676a">2</text>
+<line x1="406.0" x2="406.0" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="406.0" y="342.0" text-anchor="middle" fill="#5b676a">3</text>
+<line x1="492.67" x2="492.67" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="492.67" y="342.0" text-anchor="middle" fill="#5b676a">4</text>
+<line x1="579.33" x2="579.33" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="579.33" y="342.0" text-anchor="middle" fill="#5b676a">5</text>
+<line x1="666.0" x2="666.0" y1="314" y2="320" stroke="#5b676a" stroke-width="2"/>
+<text x="666.0" y="342.0" text-anchor="middle" fill="#5b676a">6</text>
+<line x1="146" x2="666" y1="314" y2="314" stroke="#5b676a" stroke-width="2"/>
+<text x="666" y="369.0" text-anchor="end" fill="#12181a">time of a run (s)</text>
+<rect x="146" y="4" width="24" height="20" fill="#7b8587" stroke="#5b676a" stroke-width="1"/>
+<text x="180" y="21.0" text-anchor="start" fill="#12181a">ns-3</text>
+<rect x="260" y="4" width="24" height="20" fill="#ad7b02" stroke="#ad7b02" stroke-width="1"/>
+<text x="294" y="21.0" text-anchor="start" fill="#12181a">ns.py</text>
+<text x="0" y="77.0" text-anchor="start" fill="#12181a">UDP, 16 hosts</text>
+<rect x="146" y="48" width="55.47" height="21" fill="#7b8587" stroke="#5b676a" stroke-width="1"/>
+<rect x="146" y="71" width="109.2" height="21" fill="#ad7b02" stroke="#ad7b02" stroke-width="1"/>
+<text x="0" y="145.0" text-anchor="start" fill="#12181a">UDP, 128 hosts</text>
+<rect x="146" y="116" width="210.6" height="21" fill="#7b8587" stroke="#5b676a" stroke-width="1"/>
+<rect x="146" y="139" width="448.07" height="21" fill="#ad7b02" stroke="#ad7b02" stroke-width="1"/>
+<text x="0" y="213.0" text-anchor="start" fill="#12181a">TCP, 16 hosts</text>
+<rect x="146" y="184" width="45.07" height="21" fill="#7b8587" stroke="#5b676a" stroke-width="1"/>
+<rect x="146" y="207" width="82.33" height="21" fill="#ad7b02" stroke="#ad7b02" stroke-width="1"/>
+<text x="0" y="281.0" text-anchor="start" fill="#12181a">TCP, 128 hosts</text>
+<rect x="146" y="252" width="295.53" height="21" fill="#7b8587" stroke="#5b676a" stroke-width="1"/>
+<rect x="146" y="275" width="506.13" height="21" fill="#ad7b02" stroke="#ad7b02" stroke-width="1"/>
+</svg>

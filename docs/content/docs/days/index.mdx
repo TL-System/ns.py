@@ -1,6 +1,20 @@
 ---
-title: "7. The same results as Days"
-description: "7. The same results as Days"
+title: 7. The same results as Days
+description: Two simulators, one written in Python and one in Rust, that record the same packets at the same times.
 ---
 
-To be written.
+Two simulators of one protocol usually differ in small ways: which of two packets that arrive together goes first, or how a time is rounded. Is such a difference an error, or only another choice? [Days](https://days.sh) is a network simulator written in Rust by the same author, and ns.py settles each of these questions as Days does. For the same scenario both write the same files, byte for byte.
+
+<Figure
+  src="/nspy-figures/twins.svg"
+  height={302}
+  alt="One scenario goes into two programs, Days in Rust and ns.py in Python. Each writes three files, departures, arrivals and packets, and each pair of files is equal."
+/>
+
+Large parts of ns.py are ported from Days, but each program stands alone. An error that only one of them has shows up as a difference. You can read a protocol in Python, change it, and see against Days that everything else is still the same. For large networks you can go on with Days.
+
+After this chapter you can repeat the comparison on your computer, and compare a network of your own.
+
+- [Check it yourself](check.mdx): what "equal" means, one command that shows it, and a program that compares a network built by hand.
+- [What the comparison covers](coverage.mdx): which protocols and how many runs.
+- [Scenarios and their options](scenarios.mdx): which setting of Days is which argument in ns.py.
