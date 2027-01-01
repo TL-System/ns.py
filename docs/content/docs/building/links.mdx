@@ -1,11 +1,17 @@
 ---
 title: Links
-description: Add propagation delay and loss with a Wire, and understand when a sender books an arrival in advance.
+description: How long a packet is on its way, how a wire loses packets, and when an arrival is booked ahead.
 ---
 
-A link has two parts in ns.py. A port, host or scheduler adds the serialization delay, `8 * size / rate` seconds, the time to put the bits onto the link. A [`Wire`](../../../../ns/port/wire.py) behind it adds the propagation delay, the time the bits travel.
+Three packets of 1000 bytes leave a port of 8 Gbit/s one after the other, onto a wire of 5 µs. A link takes time twice. Sending puts the bits onto it, which needs `8 * size / rate` seconds and lets one packet go at a time. Then the bits travel, and many packets can travel together:
 
-A packet of 1000 bytes takes 1 µs to send at 8 Gbit/s, and then 5 µs on the wire:
+<Figure
+  src="/nspy-figures/link-time.svg"
+  height={249}
+  alt="Three packets as slanted bands between a port and a sink. The port sends them from 0 to 1, from 1 to 2 and from 2 to 3 microseconds. Each travels for 5 microseconds, so their last bits arrive at 6, 7 and 8 microseconds."
+/>
+
+The port, host or scheduler has the time to send, and a [`Wire`](../../../../ns/port/wire.py) behind it the time to travel:
 
 ```python title="link.py"
 import simpy
@@ -45,52 +51,53 @@ Arrivals in µs: [6, 7, 8]
 
 ## Delay and loss
 
-- The wire tests loss when a packet enters. If the delay is a function, it is then called once for each packet that survives.
-- Entry time and delay are rounded to the nearest nanosecond.
-- Delays overlap, but packets cannot overtake one another.
-- `wire.packets_rec` counts the packets that entered, including the lost ones. `wire.store.items` lists the packets in flight.
+The wire decides about a loss when a packet enters it. If the delay is a function, it is called once for each packet that survives. Packets never overtake each other on a wire: one with a shorter delay waits for the one before it. Times are rounded to the nearest nanosecond.
 
-The [lossy wire example](../../../../examples/lossy_wire.py) drops packets at random.
+`wire.packets_rec` counts the packets that have entered, with the lost ones, and `wire.store.items` lists those on their way. [`lossy_wire.py`](../../../../examples/lossy_wire.py) models a wireless link, with a random delay and one packet in ten lost:
 
-## When rate and out are read
+```text
+interval (ms)   sent   lost   average delay (ms)   held back
+           20  10000   1041                 10.0           0
+            1  10000   1041                 11.8        5054
+```
 
-A FIFO `Port` reads its rate and its `out` when it admits a packet. A change to either affects only later admissions. Service starts when both the packet and the link are ready. A rate of zero skips serialization and forwards inside `put()`, so switch to zero only while the port is idle. A `Host` or a scheduler reads `out` when it chooses a packet to send.
+The delay is drawn between 5 and 15 ms. If packets come every millisecond, more than half of them wait for the one before, and the average grows.
 
-## Order of events at one instant
+## Change a rate during a run
 
-Pass `origin=port.origin` to the wire that follows a port. FIFO deliveries at the same time then run in the order of their origins, and within one origin in sequence.
-
-At one instant, events run in three phases: packet deliveries (arrivals), then timers, then the choices of schedulers. A port's `origin` orders its events within a phase. Ordinary SimPy timeouts run before the arrivals ordered by an origin at the same time. An ACK that arrives at the retransmission deadline cancels the timeout, whichever event was scheduled first. The [TCP timing contract](../transport/tcp-timing.mdx) covers the tested behavior at these boundaries.
-
-The [FIFO replay test](../../../../tests/port/test_fifo_replay.py) uses [runs recorded](../../../../tests/reference/days) from Days, a network simulator written in Rust by the same author. It compares the admission decisions and the complete departure rows of FIFO ports without marking, pauses or credits. Times must agree to the nanosecond.
+A `Port` reads its `rate` and its `out` when it accepts a packet, so a change holds for later packets only. A `Host` or a scheduler reads `out` when it chooses the next packet. With the rate 0 a port passes packets on inside `put()`, so change to 0 only while the port is empty.
 
 ## Booking ahead
 
-Normally a packet takes one event when its last bit leaves the sender, and a second one when it arrives at the far end of the wire. A host or a scheduler has one more, for choosing the packet. If the delay of the wire is a number, the sender knows the arrival time in advance and books it at once. A host or a scheduler then takes two events instead of three, and a `Port` one instead of two. The packet arrives at the same time either way.
+In the usual order a packet has an event when its last bit leaves the sender, and one when it arrives. If the delay is a number, the sender knows the time of the arrival in advance and plans it at once, which [saves the first event](../architecture/events.mdx#the-arrival-is-booked-ahead). The packet arrives at the same time either way.
 
 <Callout>
-For a fixed delay, write `Wire(env, 5e-6, origin=port.origin)`. `Wire(env, 5e-6)` alone gets a new origin and never books, and `lambda: 5e-6` costs one event more per packet than `5e-6`.
+For a fixed delay write `Wire(env, 5e-6, origin=port.origin)`. Without `origin` the wire does not know that it belongs to this port, and with `lambda: 5e-6` it has to ask for the delay at the entry. Both cost one event more for each packet.
 </Callout>
 
-Only a `Port`, a `Host` or a scheduler books ahead, and only when its `out` is a `Wire` that was given the sender's origin and a delay of at least 1 ns. A packet takes the ordinary events instead if:
+A `Port`, a `Host` or a scheduler books ahead if its `out` is a `Wire` with its own origin and a delay of at least 1 ns. It does not if
 
 - the delay is a function;
 - the wire has a `loss_dist` or `debug=True`;
-- another element, such as a tap or a stage, is between the sender and the wire;
-- stages [share its buffer place](shared-buffers.mdx), because the place must be released when the last bit has left;
-- a scheduler's link uses [credits](../queues/credits.mdx), because the next choice must see the credits of that moment;
-- a `Port` still has ordinary departures ahead of this one.
+- something stands between the sender and the wire, for example a tap;
+- a later stage [shares its buffer](shared-buffers.mdx), because the place becomes free only when the last bit has left;
+- the link has [credits](../queues/credits.mdx), because the next choice must see the credits of its own moment;
+- a `Port` still has a packet ahead of this one that was not booked.
 
-PFC (priority flow control) and telemetry do not prevent it. A `Port` with rate zero hands the packet over inside `put()`, so it has no event to save.
+PFC and telemetry do not prevent it. A port with the rate 0 has no event to save.
 
-### What a booked packet looks like
+### What you see of a booked packet
 
-- It has left its sender at the exact end of serialization, even if the simulation stops at that instant: `current_packet`, `current_class` and `packet_in_service()` of a scheduler already exclude it. An ordinary departure stays resident until its event runs. Both still count for admission in that nanosecond.
-- The sender sets `packet.current_time` to the entry time at once, but `wire.store` and `wire.packets_rec` include the packet only once it has entered.
-- Read `wire.store` and `port.store` again for each new snapshot.
+At the nanosecond in which its last bit leaves, a booked packet has left its sender, even if the run stops there: `packet_in_service()`, `current_packet` and `current_class` of a scheduler no longer show it. A packet with a departure event stays until the event has run. For a [limit of the queue](units.mdx#buffer-limits), both still have their place in that nanosecond.
 
-### Changes during a run
+The sender writes the time of entry into `packet.current_time` at once. `wire.store` and `wire.packets_rec` show the packet only from that time on. Read `wire.store` and `port.store` again for each look.
 
-- To watch departures, insert a [tap](monitors.mdx#record-a-link-without-days) before the wire. Replacing `wire.put` can miss packets that were booked.
-- While a booked packet has yet to enter the wire, setting `delay_dist`, `loss_dist` or `debug` raises `ValueError`. For loss that varies, install a function before the run and let its answer change.
-- A wire that books ahead has one sender. A second one gets a `ValueError` if its packet enters before or together with the last booked one. To share a wire, set `wire.delay_dist = lambda: delay` before the run. A wire that does not have its sender's `origin` never books ahead.
+### Changes that a wire refuses
+
+- While a booked packet has not yet entered the wire, a change of `delay_dist`, `loss_dist` or `debug` raises `ValueError`. For a loss that changes, give the wire a function before the run and let its answer change.
+- A wire that books ahead has one sender. A packet of a second one that would enter before the last booked packet, or with it, raises `ValueError`. Two senders can share a wire whose delay is a function, `wire.delay_dist = lambda: delay`, or one that has an origin of its own.
+- To watch what leaves a port, put a [tap](monitors.mdx#record-a-link-without-days) before the wire. Do not replace `wire.put`, which is not called for booked packets.
+
+## Compared with Days
+
+The FIFO port is one of the parts that ns.py takes over from Days exactly. [A test](../../../../tests/port/test_fifo_replay.py) replays [recorded runs](../../../../tests/reference/days) of Days without marks, pauses or credits and compares which packets are accepted and when each leaves, to the nanosecond.

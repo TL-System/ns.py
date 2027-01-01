@@ -3,9 +3,21 @@ title: Adaptive routing
 description: Let every switch send each packet to a short queue among its equal links (DRILL).
 ---
 
-With [`net.route_adaptive`](../../../../ns/topos/network.py) each switch looks at its own queues and sends the packet to a short one. It uses DRILL with two samples and one remembered output.
+Spraying spreads the packets of one flow, and knows nothing of the others. The switch does know: it has the queues. With adaptive routing, each switch looks at a few of its outputs when a packet arrives and takes a short one:
 
-The program sends ten packets from host 0 to host 1 of a rail fabric with two spines, while another flow occupies the first spine:
+<Figure
+  src="/nspy-figures/adaptive.svg"
+  height={270}
+  alt="A switch with four outputs. Two are drawn, with 3 and 2 packets in their queues, and a third was chosen before, with 5 packets. The packet goes to the one with 2. The second output from the top has only 1 packet, and was not looked at."
+/>
+
+The second output would have been even shorter, and the switch did not look at it. Three queues are quick to compare, and in [a comparison of routings](compare.mdx) they are enough to keep all queues short. The rule is called DRILL. For each packet, a switch with several shortest ways to the destination
+
+1. draws two different outputs at random,
+2. compares them with the output that it chose for the packet before, of any flow,
+3. takes the one with the fewest bytes and remembers it.
+
+Ten packets go from host 0 to host 1 of a rail fabric with two spines, while another flow sends 20 packets over the first spine:
 
 ```python title="adaptive.py"
 import simpy
@@ -29,13 +41,15 @@ for mode in ("random", "adaptive"):
     else:
         net.spray(1, paths, mode=mode, seed=7)
 
-    # Host 2 sends 20 packets of 1,000 bytes over the first spine, and host 0 sends 10.
+    # Host 2 sends 20 packets over the first spine, and host 0 sends 10.
     for flow_id, src, dst, count in ((0, 2, 3, 20), (1, 0, 1, 10)):
         net.hosts[dst].receivers[flow_id] = PacketSink(env)
         for i in range(count):
             net.hosts[src].tx.put(Packet(0, 1000, i, flow_id=flow_id))
     env.run()
-    print(mode, [net.switches[spine].demux.packets_received for spine in spines])
+    print(
+        mode, [net.switches[spine].demux.packets_received for spine in spines]
+    )
 ```
 
 ```text title="Output"
@@ -43,45 +57,36 @@ random [26, 4]
 adaptive [21, 9]
 ```
 
-## The rule
+With random spraying, six of the ten packets join the other flow on the first spine. With adaptive routing one does, and nine take the free one.
 
-For each packet, a switch with several outputs on shortest paths to the destination
+## What counts
 
-1. draws two different outputs at random,
-2. compares them with the output that it chose for the packet before, of any flow,
-3. takes the one with the fewest bytes, and remembers it.
+The load of an output is the bytes that wait there, of all classes, and the whole packet that is being sent. If two outputs are equal, the first one drawn wins, then the second. A switch with only one way to the destination draws nothing.
 
-The load of an output is what waits there in all scheduling classes, and the whole packet that it is sending. In a tie the first sample wins, then the second. A switch with one way to the destination draws nothing.
+The switch chooses before the queue accepts the packet. If the chosen queue is full, the packet is lost, even if another one has room.
 
-The switch chooses before the queue admits the packet. If the chosen queue is full, the packet is dropped, even if another output has room.
-
-`net.drills[switch].memory` holds the port number of the last choice. `net.drills[switch].decisions` counts the choices.
+`net.drills[switch].decisions` counts the choices of a switch, and `net.drills[switch].memory` is the port number of the last one.
 
 ## Replies
 
-ACKs, NACKs and congestion notifications (CNPs) choose at each switch just as data do. They share the same queues, draws and remembered output. With [spraying](spraying.mdx) a reply follows the data packet's path back.
-
-In [this fat tree](../../../../tests/demux/test_adaptive.py) two 64-byte ACKs arrive together at switch 6, bound for a host at switch 0. Switch 6 can send them to 14 or 15. The first finds both queues empty and picks 15. The second sees 64 bytes at the output to 15 and picks 14. The next switches also choose.
+ACKs, NACKs and congestion notifications (CNPs) are routed like data: each switch chooses again. So an ACK need not come back the way the data went. In [this fat tree](../../../../tests/demux/test_adaptive.py) two ACKs of 64 bytes arrive together at switch 6, which can send them to switch 14 or 15. The first finds both queues empty and takes 15. The second sees 64 bytes there and takes 14.
 
 | ACK | Switches on its way back |
 | --- | --- |
 | 1 | 6 → 15 → 18 → 9 → 0 |
 | 2 | 6 → 14 → 17 → 8 → 0 |
 
-## Arguments
+## Set it up
 
-Make the network with `Network(..., adaptive=True)`. Otherwise `route_adaptive` raises a `ValueError`.
+Make the network with `Network(..., adaptive=True)`, and call `net.route_adaptive(flow_id, paths, seed=0)` in the place of `net.route`. Without `adaptive=True` you get a `ValueError`.
 
-`net.route_adaptive(flow_id, paths, seed=0)` replaces `net.route`. It takes all shortest paths between two hosts of a [fat tree or a rail fabric](topologies.mdx), in the order returned by `all_shortest_paths`. All flows need the same `seed`, because they share the choices of each switch. Links between the same two layers of switches need the same rate.
+- `paths` are all shortest paths between two hosts of a [fat tree or a rail fabric](topologies.mdx), in the order of `all_shortest_paths`.
+- All flows need the same `seed`, because they share the choices of a switch.
+- Links between the same two layers of switches need the same rate.
+- Other flows of the network can keep a fixed path or spray. Their packets count in the loads.
 
-Other flows can keep a fixed route or spray in the same network. Their packets count in the loads.
+In such a network all outputs of a switch share one number, `net.ports[u, v].origin.number`, and this number decides the order of events in the same nanosecond. With [ECN](../queues/ecn.mdx) it also changes the random draws for marks. So a run with fixed paths only can change a little when you add `adaptive=True`.
 
-In an adaptive network all outputs of a switch have one number, `net.ports[u, v].origin.number`, and count their events together. This decides the order of events in the same nanosecond, and with [ECN](../queues/ecn.mdx) the random draws for marks. So a run with fixed routes only can change slightly when you add `adaptive=True`.
+## Packets that overtake each other
 
-## Reordering
-
-Packets of one flow can overtake each other. Go-back-N senders (`RoCEPacketGenerator`, including HPCC, and `SwiftRoCE`) and `SackTCP` with [`BBR`](../transport/bbr.mdx) treat this as loss and refuse multiple paths. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx) with Reno, CUBIC or DCTCP, or a source that resends nothing.
-
-## More
-
-[`adaptive_routing.py`](../../../../examples/adaptive_routing.py) compares the queues and completion times of ECMP, spraying and adaptive routing.
+As with [spraying](spraying.mdx), a later packet can arrive first. Go-back-N senders (`RoCEPacketGenerator`, also with HPCC, and `SwiftRoCE`) and `SackTCP` with [`BBR`](../transport/bbr.mdx) take this for a loss, and refuse several paths. Use [`SelectiveRoCE`](../transport/selective-recovery.mdx), [TCP](../transport/tcp.mdx) with Reno, CUBIC or DCTCP, or a source that repeats nothing.

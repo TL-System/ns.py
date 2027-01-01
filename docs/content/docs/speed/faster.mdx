@@ -1,0 +1,123 @@
+---
+title: Make a run faster
+description: Which parts of a program cost events, and how to count the events of a run.
+---
+
+You add one line to a program, and the run takes twice as long. Why? An event costs about the same time whatever it does, so the number of events decides how long a run takes. A thousand packets over one link need 1,000 events in ns.py. Here are five small changes, and the events that they add:
+
+<Figure
+  src="/nspy-figures/event-cost.svg"
+  height={400}
+  alt="Bars for the events of 1,000 packets over one link. Port and Wire: 1,000. If the delay is a function, with a tap before the wire, or with a scheduler: 2,000 each. With a sample for each packet: 2,005. With a process before the wire: 4,001."
+/>
+
+The program sends the packets over the same link six times:
+
+```python title="count_events.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.monitor import PortMonitor
+from ns.port.port import Port
+from ns.port.wire import Wire
+from ns.scheduler.fifo import FIFOServer
+from ns.utils.recorder import Tap
+
+
+class Relay:
+    """A component with a process: it only passes packets on."""
+
+    def __init__(self, env):
+        self.queue = simpy.Store(env)
+        self.put = self.queue.put
+        env.process(self.run())
+
+    def run(self):
+        while True:
+            self.out.put((yield self.queue.get()))
+
+
+counts = {}
+
+
+def count(name, sender=Port, delay=5e-6, before=None, monitor=False):
+    """Send 1000 packets over a link, and count the events."""
+    env = simpy.Environment()
+    port, sink = sender(env, 8e9), PacketSink(env)
+    wire = Wire(env, delay, origin=port.origin)
+    port.out, wire.out = wire, sink
+    if before:
+        port.out = before(env)
+        port.out.out = wire
+    if monitor:
+        PortMonitor(env, port, lambda: 1e-6)
+
+    for packet_id in range(1000):
+        port.put(Packet(env.now, 1000, packet_id))
+
+    events = 0
+    while sink.packets_received[0] < 1000:
+        env.step()  # one event
+        events += 1
+    counts[name] = events
+    print(f"{name:26}{events:5}")
+
+
+class Look(Tap):
+    """A tap that looks at each packet on its way to the wire."""
+
+    def __init__(self, env):
+        super().__init__(lambda packet: self.out.put(packet))
+
+
+count("Port and Wire")
+count("the delay is a function", delay=lambda: 5e-6)
+count("a tap before the wire", before=Look)
+count("a scheduler", sender=FIFOServer)
+count("a sample for each packet", monitor=True)
+count("a process before the wire", before=Relay)
+```
+
+```text title="Output"
+Port and Wire              1000
+the delay is a function    2000
+a tap before the wire      2000
+a scheduler                2000
+a sample for each packet   2005
+a process before the wire  4001
+```
+
+With the simplest link, the port knows in advance when a packet will arrive at the other end, and plans only this. Everything that wants to see the packet in between needs an event of its own. [How ns.py saves events](../architecture/events.mdx) explains each row.
+
+## What to change
+
+1. Give each wire a number as its delay and the sender's origin: `Wire(env, delay, origin=port.origin)`.
+2. Take out what you no longer need between a sender and its wire: taps, `loss_dist`, `debug=True`.
+3. Sample less often with [monitors](../building/monitors.mdx). Each sample is an event.
+4. Use a `Port` for a plain FIFO link. A scheduler costs one event more for each packet.
+5. Turn off the records that you do not read. `PacketSink(env, rec_arrivals=False, rec_waits=False)` keeps its counters, but no list with one entry for each packet. This saves memory, and no events.
+6. In a component of your own, do the work inside `put` where no time passes. A [process or a store](../building/own-components.mdx) adds events for each packet.
+
+Measure before and after. If the number of events stays the same, the change was not worth it.
+
+## Count the events of your own run
+
+Replace `env.run()` by a loop, as in the program above:
+
+```python
+events = 0
+while env.peek() < float("inf"):
+    env.step()
+    events += 1
+```
+
+For a run with a limit, write the time in the place of `float("inf")`. Divide the result by the packets and by the links that each of them crosses. In a network of ports and wires, this gives a little more than 1. If it is 3 or more, look for one of the causes above.
+
+[`scripts/benchmark.py`](../../../../scripts/benchmark.py) does this for a chain and for three kinds of traffic on a fat tree, and also takes the time:
+
+```sh
+uv run --locked python scripts/benchmark.py
+```
+
+With UDP and FIFO queues it counts 1.17 events for each packet and link, with DRR 2.17, and with TCP 1.04.

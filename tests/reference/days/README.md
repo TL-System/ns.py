@@ -24,7 +24,7 @@ export DAYS="$CARGO_TARGET_DIR/release/days"
 uv run --locked python scripts/compare_days.py tests/reference/scenarios/selective_backoff.toml --days "$DAYS"
 ```
 
-See [the comparison instructions](../../../docs/content/docs/days/index.mdx#run-days-yourself)
+See [the comparison instructions](../../../docs/content/docs/days/check.mdx#run-days-yourself)
 for the random checks. All 33 scenarios that this revision accepts still give the
 recorded CSVs. It runs DCQCN on RoCE queue pairs only. The standalone `dcqcn`
 case uses a token bucket and keeps its recording from `fa99eb32`.

@@ -58,3 +58,8 @@
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
     monospace;
 }
+
+/* Show each program to its last line, and not in a box that scrolls. */
+figure .fd-scroll-container {
+  max-height: none;
+}

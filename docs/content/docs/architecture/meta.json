@@ -1,4 +1,3 @@
 {
-  "title": "How ns.py works",
-  "pages": ["index", "events"]
+  "pages": ["packet", "time", "events", "code"]
 }

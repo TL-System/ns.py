@@ -1,0 +1,37 @@
+---
+title: Three routings on one network
+description: The same four flows under ECMP, random spraying and adaptive routing.
+---
+
+Four hosts at one switch each send 1 MB to a host at another switch. There are four spines between the two switches, and every link has 100 Gbit/s, so there is just enough room for all. How close does each routing come? This is the longest of the four queues that lead to the spines:
+
+<Figure
+  src="/nspy-figures/routings.svg"
+  height={470}
+  alt="The longest queue toward a spine over 170 microseconds. ECMP: 75 kB from 6 to 155 microseconds. Random spraying: between 7 and 26 kB, until 87 microseconds. Adaptive: never more than 4 kB, until 82 microseconds."
+/>
+
+```text title="Output"
+            Last flow   Longest queue
+ECMP         164.3 us         75.0 kB
+random        90.2 us         26.0 kB
+adaptive      84.5 us          4.0 kB
+```
+
+1 MB needs 80 µs on a link of 100 Gbit/s.
+
+- **[ECMP](ecmp.mdx).** Two of the four flows share a spine, and another spine is idle. The shared link has 2 MB to carry, so these two flows need 160 µs. Their queue stays at 75 kB as long as both send.
+- **[Random spraying](spraying.mdx).** Every link gets about a quarter of the packets, and no flow is at a disadvantage. But the draws are uneven for a while, and then a queue grows at one spine and shrinks at another.
+- **[Adaptive routing](adaptive.mdx).** A packet avoids the queue that has just grown, so no queue ever has more than four packets.
+
+ECMP depends on the seed. Over the seeds 0 to 7 the last flow ends between 84 µs, when each flow has a spine of its own, and 244 µs, when three share one. Random spraying ends between 90 and 93 µs, and adaptive routing always within 85 µs.
+
+[`adaptive_routing.py`](../../../../examples/adaptive_routing.py) has the whole program. Only one line differs between the three:
+
+```python
+net.route(flow_id, ecmp(paths, flow_id, seed))
+net.spray(flow_id, paths, mode="random", seed=seed)
+net.route_adaptive(flow_id, paths, seed=seed)
+```
+
+Spraying and adaptive routing have a price. Packets of a flow overtake each other, so the receiver must be able to keep what comes early. The flows here use [RoCE with selective recovery](../transport/selective-recovery.mdx).

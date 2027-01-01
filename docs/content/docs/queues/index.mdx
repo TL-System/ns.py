@@ -1,0 +1,25 @@
+---
+title: 3. Queues and links
+description: What happens to a packet where two flows want the same link.
+---
+
+Two flows meet at one output of a switch. Their packets wait, and the switch has to decide. Which one goes next? What becomes of a packet that finds no room? How does a sender learn that it is too fast? Each answer is a mechanism at one place of the output:
+
+<Figure
+  src="/nspy-figures/switch-port.svg"
+  height={313}
+  alt="One output of a switch with two queues and a scheduler. At the entry of the output it says drop or trim, at the queues mark, and at the scheduler choose. An arrow goes back from the queues to the sender, and says pause, or give no credit."
+/>
+
+After this chapter you can choose a scheduler and its weights, size a buffer, and say what happens when it is full. You can also put these parts together in a chain of your own.
+
+- [Schedulers](schedulers.mdx): who goes next, under six disciplines.
+- [How each discipline decides](disciplines.mdx): the rule of each one, step by step.
+- [RED](red.mdx): drop a few packets early.
+- [Shapers and markers](shapers.mdx): hold traffic to a rate, or only label what is above it.
+- [ECN marking](ecn.mdx): tell the sender with a mark and lose nothing.
+- [Packet trimming](trimming.mdx): send only the headers of a packet that finds no room.
+- [Priority flow control](pfc.mdx): stop the sender in time.
+- [Link credits](credits.mdx): let it send only what has room.
+- [Queueing systems from several stages](stages.mdx): RED, shapers and two levels of schedulers on one buffer.
+- [Four ways through an incast](incast.mdx): dropping, PFC, credits and trimming on the same traffic.

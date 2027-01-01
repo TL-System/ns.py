@@ -1,11 +1,15 @@
 ---
 title: Network
-description: Build hosts, switches and links from a NetworkX graph, route flows through them and read the results.
+description: Turn a graph into hosts, switches and links, and send flows through it.
 ---
 
-`Network` turns a NetworkX graph into running objects: a host or a packet switch for each node, and for both directions of each edge a sender and a wire. Use it when your topology is a graph. For a chain of a few components, [connect them by hand](components.mdx).
+Three packets go from host `a` over a switch to host `b`, and the second link is slower than the first. By hand you would create two hosts, a switch and a wire for each direction. `Network` makes all of them from a NetworkX graph:
 
-Host `a` sends three packets of 1000 bytes, 1 µs apart, to host `b`. Each takes 1 µs to send on the first link and 8 µs on the slower second one, so they queue in the switch:
+<Figure
+  src="/nspy-figures/network.svg"
+  height={275}
+  alt="Above, a graph with the nodes a, s and b and two edges of 8 and 1 Gbit/s. Below, what Network makes of it: a Host for a, a Wire, a switch with a demux and a Port, a Wire, a Host for b. They are found as net.hosts, net.wires, net.switches and net.ports."
+/>
 
 ```python title="small_network.py"
 import networkx as nx
@@ -42,62 +46,66 @@ Delays in µs: [11, 18, 25]
 Packets at the switch output: 3
 ```
 
+A packet needs 1 µs to be sent on the first link, 8 µs on the second, and 1 µs on each wire, 11 µs in all. The packets come every 1 µs, so each finds the slow link busy and waits 7 µs longer than the one before.
+
 ## The graph
 
-The graph is a simple undirected `networkx.Graph`: at most one edge between two nodes, and no edge from a node to itself. Give every node a `type` of `"host"` or `"switch"`, and each host exactly one link. An edge may carry `rate` (bits/s) and `delay` (seconds), which override the defaults in both directions. The builders in [topologies](../routing/topologies.mdx) make such graphs.
+The graph is a `networkx.Graph`, with at most one edge between two nodes. Every node has a `type`, `"host"` or `"switch"`, and a host has exactly one link. An edge can have its own `rate` in bits/s and `delay` in seconds, which then hold in both directions. ns.py can [build the usual shapes](../routing/topologies.mdx) for you, from a fat tree to a Dragonfly.
 
-## Parameters
+## Routes and endpoints
 
-`Network(env, graph, rate, delay=0, buffer_size=None, ...)`. The options after `buffer_size` are keywords. The options for queues and schedulers apply to every switch output. `credit` also applies to the hosts, and so does `pfc` if you give it `host_links=True`.
+A flow is a stream of packets with the same `flow_id`. It needs four things:
+
+1. A path, `net.route(flow_id, path)`, as a list of nodes. Replies such as ACKs take the same path back. The functions of [`ns.topos.routing`](../../../../ns/topos/routing.py) find paths.
+2. A source with `net.hosts[src].tx` as its `out`.
+3. A sink in `net.hosts[dst].receivers[flow_id]`.
+4. For TCP and RoCE, `host=net.hosts[node]` in the sender and in the receiver. Such a sender needs no `out`. A RoCE sender with `sink=` also does step 3 for you, but a `TCPSink` you put into `receivers` yourself.
+
+A packet without a route raises an error. One path for each flow is the simplest case: a flow can also [spread its packets](../routing/spraying.mdx), or leave the choice to [each switch](../routing/adaptive.mdx).
+
+## Options
+
+`Network(env, graph, rate, delay=0, buffer_size=None, ...)`, and everything after `buffer_size` by name. The options for queues hold for every output of every switch. `credit` also holds for the hosts, and `pfc` does with `host_links=True`.
 
 | Option | Meaning | Default | More |
 | --- | --- | --- | --- |
 | `rate` | Bits/s of every link, unless its edge has `rate`. Positive. | Required | [Topologies](../routing/topologies.mdx) |
 | `delay` | Propagation delay in seconds, unless its edge has `delay`. | 0 | [Links](links.mdx) |
-| `buffer_size` | Resident packets per switch output. | Unlimited | [Limits](index.mdx#buffer-limits) |
+| `buffer_size` | Resident packets per switch output. | Unlimited | [Limits](units.mdx#buffer-limits) |
 | `server` | `"FIFO"`, `"SP"`, `"DRR"`, `"WRR"`, `"WFQ"` or `"VirtualClock"`. | `"FIFO"` | [Schedulers](../queues/schedulers.mdx) |
 | `weights` | One value per class: weights, priorities for `"SP"`, seconds per bit for `"VirtualClock"`. Needed unless `server` is `"FIFO"`. | `None` | [Schedulers](../queues/schedulers.mdx) |
 | `flow_classes` | Function that maps a packet to its class. | Flow ID | [Schedulers](../queues/schedulers.mdx) |
-| `waiting_limit` | Waiting packets per switch output. | 0, unlimited | [Limits](index.mdx#buffer-limits) |
+| `waiting_limit` | Waiting packets per switch output. | 0, unlimited | [Limits](units.mdx#buffer-limits) |
 | `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | `None` | [ECN](../queues/ecn.mdx) |
 | `pfc` | A `PFC` that pauses the sender before a long queue, and hosts too with `host_links=True`. | `None` | [PFC](../queues/pfc.mdx) |
 | `credit` | A `Credit` for every link into a switch. Not together with `pfc`. | `None` | [Credits](../queues/credits.mdx) |
-| `trim` | A `Trim` that cuts data without room down to its headers. | `None` | [Trimming](../queues/trimming.mdx) |
+| `trim` | A `Trim` that cuts data without room down to its headers. Needs `waiting_limit` or `ecn`. | `None` | [Trimming](../queues/trimming.mdx) |
+| `adaptive` | Each switch may choose among its outputs by their load, with `net.route_adaptive`. | `False` | [Adaptive routing](../routing/adaptive.mdx) |
 | `telemetry` | Switches stamp HPCC data packets with their queue and link state. | `False` | [HPCC](../transport/hpcc.mdx) |
 
-PAUSE frames and credits take the `reverse_delay` of `pfc` or `credit` to travel back. It defaults to zero and does not follow the delay of the link, so set it to the link delay.
+PAUSE frames and credits need the time `reverse_delay` of `pfc` or `credit` to travel back. It is zero unless you set it, whatever the delay of the link is.
 
-## Routes and endpoints
+## Find the parts
 
-A flow is a stream of packets with the same `flow_id`.
-
-1. Pass a host path to `net.route(flow_id, path)`. It routes the data, and the replies (such as ACKs) along the same path back. [The routing helpers](../../../../ns/topos/routing.py) compute paths.
-2. Send through `net.hosts[src].tx`: make it the `out` of a source.
-3. Set `net.hosts[dst].receivers[flow_id]` to the sink.
-4. Give TCP and RoCE endpoints `host=net.hosts[node]`.
-
-A packet without a route raises an error. [Spraying](../routing/spraying.mdx) spreads one flow over several paths. By default a reply retraces the packet it answers. With [adaptive routing](../routing/adaptive.mdx), each switch chooses a short queue for data and replies alike. [Rail ECMP](../routing/rail-ecmp.mdx) gives data and replies paths of their own.
-
-## What is in a network
-
-| Attribute | What it holds |
+| Attribute | What it is |
 | --- | --- |
-| `net.hosts[node]` | The `Host`: the network card that all flows of the node share. Its transmit queue has no limit. |
-| `net.switches[node]` | The packet switch, with one output per neighbor. |
+| `net.hosts[node]` | The `Host`, the network card that all flows of this node share. Its transmit queue has no limit. |
+| `net.switches[node]` | The switch, with one output for each neighbour. |
 | `net.ports[u, v]` | The sender from `u` to `v`: a host, a port or a scheduler. |
-| `net.wires[u, v]` | The `Wire` behind that sender. |
+| `net.wires[u, v]` | The wire behind this sender, also when its delay is zero. |
 | `net.port_numbers[u, v]` | The number of the output of switch `u` toward `v`. |
 
-The output `net.ports[u, v]` has an `out` that starts as `net.wires[u, v]`, also when the delay is zero. You can put a stage between them:
+The counters of an output are in `net.switches[u].egress_ports[net.port_numbers[u, v]]`. You start from there too if you want to [add a stage](shared-buffers.mdx#extend-a-switch-output) that shares its buffer. To put something between a sender and its wire, for example a [tap](monitors.mdx#record-a-link-without-days) that notes each packet, connect it on both sides:
 
 ```python
 stage.out = net.ports[u, v].out
 net.ports[u, v].out = stage
 ```
 
-A sender may book an arrival on its wire in advance, so watch departures with a [tap](monitors.mdx#record-a-link-without-days) and do not replace `wire.put`. The [fat-tree example](../../../../examples/fattree.py) shows how to replace a transmitter. To [share a buffer](shared-buffers.mdx) with more stages, start from `net.switches[u].egress_ports[net.port_numbers[u, v]]`, which holds the counts and limits of that output.
+Do not replace `wire.put` instead: a sender that books an arrival ahead does not call it. In [`fattree.py`](../../../../examples/fattree.py) you see how to replace a whole output.
 
-## Details
+## Numbers of outputs and senders
 
-- Output numbers start at 0. Host neighbors come first, then switch neighbors, each group in a fixed node order that follows from node names, layers and edges, not from the order in which you added them.
-- Every sender has a number of its own, `net.ports[u, v].origin.number`. With `adaptive=True` the outputs of a switch share one. When events fall into the same nanosecond, the lower number goes first, so it decides for example which of two packets gets the last place in a full queue. [The class](../../../../ns/topos/network.py) documents the numbering, which follows Days, a network simulator written in Rust.
+The outputs of a switch have numbers from 0, first those toward hosts and then those toward switches. Within each group the order follows from the names, layers and edges of the nodes, and not from the order in which you added them.
+
+Each sender has a number too, `net.ports[u, v].origin.number`, and with `adaptive=True` all outputs of a switch share one. It decides which of two events of the [same nanosecond](../architecture/time.mdx) comes first, for example which of two packets gets the last place in a queue. The [class](../../../../ns/topos/network.py) explains the numbering, which is that of Days.

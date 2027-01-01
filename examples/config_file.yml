@@ -1,0 +1,4 @@
+params:
+  rate: 8000000        # bits/s
+  places: 4            # packets, the one being sent included
+  packets: 10

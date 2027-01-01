@@ -1,0 +1,17 @@
+---
+title: 8. Speed and testing
+description: How long a simulation takes, how to make it faster, and how to know that it is right.
+---
+
+Your model works for ten hosts. Now you want a thousand, or a hundred runs with other random seeds. Two questions come up: how long will it take, and is the result still right?
+
+ns.py is written in pure Python, and one run uses one processor core. The time of a run depends on one number, which you can count: the events that SimPy has to process. A small change in a program can double it, and this chapter shows which ones do. If you have many runs, they can share the cores of your computer.
+
+For the second question, a simulation has an advantage over a measurement. With the same seed it gives the same result every time, to the last packet. So a test can compare exact counts and exact times.
+
+After this chapter you can estimate the time of a run, find the line of your program that costs the most, run a sweep on all cores, and write tests for a model of your own.
+
+- [Compared with ns-3](ns-3.mdx): the same traffic in a simulator written in C++.
+- [Make a run faster](faster.mdx): what costs events, and how to count them.
+- [Many runs at once](sweep.mdx): one process for each run, and settings from a file.
+- [Testing](testing.mdx): tests for your own simulation, and those of ns.py.

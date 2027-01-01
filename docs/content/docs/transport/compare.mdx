@@ -1,0 +1,31 @@
+---
+title: Four congestion controls on one link
+description: The queue under Reno, CUBIC, DCTCP and BBR, one flow at a time.
+---
+
+One flow sends for three seconds over a link of 100 Mbit/s with a round trip of 5 ms. The queue in front of the link has room for 62 packets, as many as fit on the path. Nothing else uses the link. How full is the queue?
+
+<Figure
+  src="/nspy-figures/tcp-queues.svg"
+  height={800}
+  alt="The queue over three seconds under four congestion controls. Reno: a sawtooth from 0 to 62 packets, with six losses. CUBIC: a sawtooth from 24 to 62. DCTCP: small waves between 3 and 13, around the threshold of 12. BBR: full once at the start, then almost empty, with short peaks of up to 57 packets every 0.3 to 0.6 seconds."
+/>
+
+```text title="Output"
+       throughput   dropped   queue: least  average  most (packets)
+Reno    99.6 Mbit/s         6              0       34    62
+CUBIC   99.6 Mbit/s         4             24       45    61
+DCTCP   97.2 Mbit/s         0              3        8    13
+BBR     98.2 Mbit/s        19              0        4    57
+```
+
+The columns for the queue leave out the first second, in which each flow starts. All four use the link almost fully. The difference is the time that a packet waits: 62 packets are 5 ms, which doubles the round trip.
+
+- **[Reno](tcp.mdx#reno)** fills the queue, loses a packet and halves its window. With a queue as large as the path, half of the window is exactly enough to keep the link busy, so the queue just becomes empty.
+- **[CUBIC](tcp.mdx#cubic)** keeps 70 percent after a loss. The link has a reserve, and the packets wait longer on average.
+- **[DCTCP](tcp.mdx#dctcp)** hears from the switch before the queue is full. It loses nothing and stays near the threshold. But the switch must mark packets.
+- **[BBR](bbr.mdx)** needs no help and keeps the queue empty most of the time. The peaks are its probes for more bandwidth. It loses packets only at the start, when it doubles its rate in each round trip.
+
+This is one flow on one path. With a shorter queue Reno would leave the link idle after each loss. With several flows the question is how they share, as in [Write your own congestion control](own.mdx).
+
+[`tcp_side_by_side.py`](../../../../examples/tcp_side_by_side.py) has the program. All four use [`SackTCP`](sack.mdx), so only the congestion control differs.

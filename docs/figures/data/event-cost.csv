@@ -1,0 +1,7 @@
+panel,mark,series,x,xend,y,label
+,bar,events,1000,,Port and Wire,
+,bar,events,2000,,the delay is a function,
+,bar,events,2000,,a tap before the wire,
+,bar,events,2000,,a scheduler,
+,bar,events,2005,,a sample for each packet,
+,bar,events,4001,,a process before the wire,

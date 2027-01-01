@@ -1,0 +1,99 @@
+---
+title: Units, limits and results
+description: In which units ns.py counts, what a limit of a queue means exactly, and where the results are.
+---
+
+Two packets reach an idle port at the same instant, and the port lets one packet wait. Is the second one accepted? It depends on what "waiting" means in this instant, so ns.py defines it:
+
+<Figure
+  src="/nspy-figures/limits.svg"
+  height={262}
+  alt="A port with five places for waiting packets, four of them taken, and a fifth packet that is being sent. waiting_limit counts the four waiting packets. qlimit counts five packets: these four and the one being sent."
+/>
+
+`qlimit` counts the packets that have a place, from their arrival until they have been sent. `waiting_limit` leaves out the packet that is being sent. The program has a limit of one waiting packet, and sending takes 1 µs:
+
+```python title="limits.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+
+env = simpy.Environment()
+port = Port(env, rate=8e9, waiting_limit=1)
+port.out = sink = PacketSink(env)
+
+
+def send(name, packet_id):
+    """Give the port a packet of 1000 bytes. put() returns None for a drop."""
+    accepted = port.put(Packet(env.now, 1000, packet_id)) is not None
+    print(f"{name}: {'accepted' if accepted else 'dropped'}")
+
+
+def source():
+    send("first", 0)
+    send("second, at the same instant", 1)
+    yield env.timeout(1e-9)
+    send("third, 1 ns later", 2)
+
+
+env.process(source())
+env.run()
+
+print("Delays in ns:", [round(wait * 1e9) for wait in sink.waits[0]])
+```
+
+```text title="Output"
+first: accepted
+second, at the same instant: dropped
+third, 1 ns later: accepted
+Delays in ns: [1000, 1999]
+```
+
+The second packet is dropped: in the nanosecond in which both arrive, the first one is still waiting too. One nanosecond later it is being sent, and its place in the queue is free.
+
+## Buffer limits
+
+| Limit | What it counts | Unlimited | Zero |
+| --- | --- | --- | --- |
+| `qlimit` of a `Port` or `REDPort` | Packets that have a place, or their bytes with `limit_bytes=True`. | `None` | Nothing is accepted. |
+| `waiting_limit` of a `Port`, `REDPort` or scheduler | Packets whose transmission starts in this nanosecond or later. | `None` or 0 | Unlimited. |
+| `buffer_size` of a switch | Packets that have a place at one output, with the one being sent. | `None` | Nothing is accepted. |
+
+[`overloaded_switch.py`](../../../../examples/overloaded_switch.py) fills a limit in bytes, and [`constant_rate.py`](../../../../examples/constant_rate.py) one of waiting packets, and prints which packets are dropped.
+
+- A port can have both limits, and then both hold.
+- A packet that fills `qlimit` or `buffer_size` exactly is accepted.
+- A packet that leaves in the nanosecond of an arrival still has its place for that arrival. This holds for all three limits, in whatever [order](../architecture/time.mdx) the events run.
+- If the port [keeps the places of a later stage](shared-buffers.mdx), `qlimit` counts those packets too.
+- `waiting_limit=0` means unlimited, as in [Days](../days/check.mdx).
+
+## Units
+
+| Quantity | Unit |
+| --- | --- |
+| `env.now`, delays, intervals between packets, round-trip times, timeouts | Seconds. |
+| `Packet.size`, limits in bytes, buckets of tokens | Bytes. A fraction is allowed, for models of queueing theory. |
+| Rates of ports, schedulers and shapers | Bits/s. |
+| `StackDelayer.speed` | Bytes/s. |
+| Sequence numbers, windows and sizes of a transport | Whole bytes. CUBIC keeps fractions of its window. |
+| `PacketSink.waits` | Seconds from `packet.time` to the arrival: waiting, sending and travelling together. A segment that TCP repeats keeps the time of its first transmission. |
+
+Sending a packet takes `8 * packet.size / rate` seconds, rounded up to a whole nanosecond. The size counts, and not the length of `packet.payload`. A `Port` with the rate 0 passes its packets on at once. A scheduler refuses a rate that is not positive with `ValueError`.
+
+## Results
+
+Components count while they run, and you read the counters during or after the run.
+
+| Where | What you find |
+| --- | --- |
+| `PacketSink` | `packets_received`, `bytes_received`, `arrivals`, `waits`: dictionaries with the flow ID as the key. |
+| `Port`, `REDPort`, `switch.egress_ports[i]` | `packets_received` and `packets_dropped` since the start; `packet_count` and `byte_size` at this moment. |
+| [Monitors and traces](monitors.mdx) | The length of a queue over time, and every packet on every link. |
+
+## When a run ends
+
+`env.run()` runs until no event is left. It never returns if a source or a monitor goes on forever. `env.run(until=t)` with a number stops just before the events at `t` seconds, and `env.run(until=event)` stops when this event happens, for example the end of a transfer. Packets can then still be on their way.
+
+If a process of yours looks at a transfer at exactly the time at which it ends, it can run before the last packet is delivered.

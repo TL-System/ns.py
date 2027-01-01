@@ -31,20 +31,22 @@ graph.add_node("switch", type="switch")
 graph.add_edge("client", "switch")
 graph.add_edge("switch", "server", rate=100e6)
 
-# 1 Gbit/s unless the edge says otherwise, 10 µs of delay per link, and room for
-# 100 packets per switch output.
+# 1 Gbit/s, 10 µs of delay per link, room for 100 packets at each output.
 net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=100)
 net.route(0, ["client", "switch", "server"])
 
 # One TCP CUBIC flow that sends 1 MB.
 flow = Flow(0, "client", "server", size=1_000_000, start_time=0)
-sink = net.hosts["server"].receivers[0] = TCPSink(env, host=net.hosts["server"])
+server = net.hosts["server"]
+sink = server.receivers[0] = TCPSink(env, host=server)
 sender = TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts["client"])
 
 env.run()
 
-queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
-print(f"Delivered {sink.bytes_delivered} bytes in {sink.arrivals[0][-1] * 1000:.1f} ms")
+output = net.port_numbers["switch", "server"]
+queue = net.switches["switch"].egress_ports[output]
+done = sink.arrivals[0][-1]
+print(f"Delivered {sink.bytes_delivered} bytes in {done * 1000:.1f} ms")
 print(f"The switch dropped {queue.packets_dropped} packets")
 ```
 
@@ -95,16 +97,18 @@ def run(buffer_size):
     for flow_id in range(2):
         client = f"client {flow_id}"
         net.route(flow_id, [client, "switch", "server"])
-        flow = Flow(flow_id, client, "server", size=1_000_000, start_time=0.02 * flow_id)
+        start = 0.02 * flow_id
+        flow = Flow(flow_id, client, "server", 1_000_000, start_time=start)
         server.receivers[flow_id] = TCPSink(env, host=server)
         TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts[client])
 
     env.run()
 
-    queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
-    done = [server.receivers[flow_id].arrivals[flow_id][-1] for flow_id in range(2)]
-    print(f"Room for {buffer_size}: {queue.packets_dropped} dropped,", end=" ")
-    print(f"done at {done[0] * 1000:.0f} and {done[1] * 1000:.0f} ms")
+    output = net.port_numbers["switch", "server"]
+    dropped = net.switches["switch"].egress_ports[output].packets_dropped
+    done = [server.receivers[i].arrivals[i][-1] * 1000 for i in range(2)]
+    print(f"Room for {buffer_size}: {dropped} dropped,", end=" ")
+    print(f"done at {done[0]:.0f} and {done[1]:.0f} ms")
 
 
 for buffer_size in (10, 100, 1000):
@@ -117,12 +121,16 @@ Room for 100: 65 dropped, done at 1096 and 160 ms
 Room for 1000: 0 dropped, done at 101 and 160 ms
 ```
 
+These are the packets in the queue during the first 200 ms, with crosses where some are lost:
+
+<Figure
+  src="/nspy-figures/quickstart-queue.svg"
+  height={640}
+  alt="The packets in the queue of the switch over 200 milliseconds, for three sizes. With room for 10 it is full again and again until 80 ms, with losses every few milliseconds. With room for 100 it is full three times, with losses, and is empty at 160 ms. With room for 1000 it rises to 269 packets without a loss, and is empty at 160 ms."
+/>
+
 With room for 1000 packets nothing is lost, and both flows are done after the 160 ms that 2 MB need on this link. With room for 10 or 100 packets, one flow takes over a second. When too few ACKs come back to report a loss, TCP waits for its retransmission timeout, which is at least one second.
 
-## Where to go next
+## Change it further
 
-- [Time, sizes and results](building/index.mdx) has the units and counting rules that every simulation uses.
-- [Connecting components](building/components.mdx) builds a network by hand, without a graph.
-- [TCP](transport/tcp.mdx) explains the settings of the senders above.
-- Swap `TCPCubic()` for `TCPReno()` from `ns.flow.cc`, or give the flows different start times.
-- Look through the [examples](examples.mdx): each is one file, and the text at its top explains the network and what the example shows.
+Write `TCPReno()` from `ns.flow.cc` in the place of `TCPCubic()`, or let both flows start together, and run the program again. If you want to build a network without a graph, [connect the components](building/components.mdx) yourself. All times, rates and sizes are in the [units](building/units.mdx) of this page.

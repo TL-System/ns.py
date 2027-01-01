@@ -1,0 +1,44 @@
+---
+title: Four ways through an incast
+description: Eight hosts send to one at the same time, with a full queue, PFC, credits and trimming.
+---
+
+Eight hosts send 200 kB each to the same host, at the same time. This is called an incast, and it is what happens at the end of a step of distributed training, or when one server asks many for a part of an answer. Eight links of 100 Gbit/s bring data and one takes it away. This is the queue in front of the last link:
+
+<Figure
+  src="/nspy-figures/incast.svg"
+  height={500}
+  alt="Bytes in the queue over 0.2 milliseconds for four runs. With PFC it goes up to 393 kB and varies between 70 and 390. With credits it stays at 172 kB, and with trimming at about 68 kB, and both are empty after 0.13 to 0.14 ms. With dropping it is empty after 0.02 ms, and the label says: done at 6 ms."
+/>
+
+```text title="Output"
+           last flow   longest queue   dropped   timeouts   repeated
+dropping     6.076 ms           69 kB      1027         28       1027
+PFC          0.132 ms          393 kB         0          0          0
+credits      0.136 ms          176 kB         0          0          0
+trimming     0.141 ms           70 kB         0          0       1483
+```
+
+The data takes 0.13 ms on the last link. Three of the four need hardly more.
+
+- **Dropping.** The queue is full after 2 µs. The senders do not notice and send everything they have, and most of it is lost. The queue is then empty, and the link stands still until the timeouts, again and again.
+- **[PFC](pfc.mdx).** Nothing is lost. Each sender gets its PAUSE when 24 kB of its data wait, and what is still on the way comes on top, so the queue becomes the longest of all. It needs the most memory in the switch.
+- **[Credits](credits.mdx).** Nothing is lost, and the queue cannot be longer than the credits: eight senders with six packets of 4 kB each are 197 kB. The other packets wait at the senders.
+- **[Trimming](trimming.mdx).** The queue is as short as with dropping. The packets that find no room are cut, and the sender hears of it one round trip later. It repeats 1,483 packets for 392 that had to be sent, so the links to the switch carry much more than with the others.
+
+These senders never slow down. A [congestion control](../transport/index.mdx) would lower their rate once the first marks or losses come back.
+
+[`incast_side_by_side.py`](../../../../examples/incast_side_by_side.py) has the whole program. Each of the four is one or two arguments of the [`Network`](../building/network.mdx):
+
+```python
+WAYS = {
+    "dropping": {"waiting_limit": 16},
+    "PFC": {
+        "pfc": PFC(
+            24_000, 12_000, 64_000, reverse_delay=1e-6, host_links=True
+        )
+    },
+    "credits": {"credit": Credit(6, 4096, reverse_delay=1e-6)},
+    "trimming": {"waiting_limit": 16, "trim": Trim(capacity=64_000)},
+}
+```

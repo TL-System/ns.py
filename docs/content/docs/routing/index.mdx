@@ -1,0 +1,23 @@
+---
+title: 4. Topologies and routing
+description: The shape of a network, and which way each packet takes through it.
+---
+
+A data center has many ways from one host to another. If two flows take the same one, each gets half of it, while the way beside it stays empty. So somebody has to choose, and the question is how often and with what knowledge. Here four blue packets go from left to right, and one of the four switches in the middle is busy with other traffic:
+
+<Figure
+  src="/nspy-figures/choices.svg"
+  height={250}
+  alt="Three times the same network: two hosts, and four switches between them. Once for a flow: all four packets go through the second switch, which has other packets already. For each packet: one packet goes through each switch. At each switch: no packet goes through the busy one."
+/>
+
+A hash can decide once for a whole flow. The sender can decide again for each packet. Or each switch decides, because it sees its own queues.
+
+After this chapter you can build the shape of a network, find the paths in it, and give a flow one path, several paths, or none at all and leave the choice to the switches.
+
+- [Topologies](topologies.mdx): fat trees, leaf-spine, rails, tori, Dragonflies, and maps of real networks.
+- [Paths and ECMP](ecmp.mdx): one path for a flow, and what happens when two flows collide.
+- [ECMP on rail fabrics](rail-ecmp.mdx): a path for each message between GPUs, and another for its replies.
+- [Per-packet spraying](spraying.mdx): a new path for each packet.
+- [Adaptive routing](adaptive.mdx): a switch sends each packet to a short queue.
+- [Three routings on one network](compare.mdx): the same traffic under ECMP, spraying and adaptive routing.

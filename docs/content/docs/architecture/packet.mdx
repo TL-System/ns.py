@@ -1,0 +1,76 @@
+---
+title: The way of a packet
+description: Follow one packet through a host, a switch and two wires, event by event.
+---
+
+Host `a` sends a packet of 1000 bytes over a switch to host `b`. Both links run at 8 Gbit/s, so it takes 1 µs to put the packet onto a link. Each wire then delays it by 5 µs:
+
+<Figure
+  src="/nspy-figures/packet-time.svg"
+  height={317}
+  alt="Time runs to the right. Host a sends the packet from 0 to 1 microsecond. Its last bit reaches the switch at 6 microseconds. The switch sends it from 6 to 7 microseconds, and its last bit reaches host b at 12 microseconds."
+/>
+
+The switch waits for the last bit before it sends the first one on (store and forward), so the packet pays for its length on each of the two links: 1 + 5 + 1 + 5 = 12 µs.
+
+## The events of this packet
+
+This program builds the network from single components and prints each event just before SimPy runs it:
+
+```python title="one_packet.py"
+import simpy
+
+from ns.host.host import Host
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.wire import Wire
+from ns.switch.switch import SimplePacketSwitch
+
+env = simpy.Environment()
+
+# Host a, a wire, a switch with one output, a second wire, host b.
+a, b = Host(env, rate=8e9), Host(env, rate=8e9)
+switch = SimplePacketSwitch(env, nports=1, port_rate=8e9, buffer_size=None)
+switch.demux.fib = {0: 0}
+a.out = Wire(env, 5e-6, origin=a.origin)
+switch.ports[0].out = Wire(env, 5e-6, origin=switch.ports[0].origin)
+a.out.out, switch.ports[0].out.out = switch, b
+b.receivers[0] = sink = PacketSink(env)
+
+a.tx.put(Packet(env.now, 1000, 0))
+
+# SimPy's queue holds (time, phase, key, event), the next one first.
+while env._queue:
+    time, _, _, event = env._queue[0]
+    print(f"{round(time * 1e9):>5} ns  {event.fn.__qualname__}")
+    env.step()
+print(f"arrived at {round(sink.arrivals[0][0] * 1e9)} ns")
+```
+
+```text title="Output"
+    0 ns  _TransmitQueue._serve
+ 6000 ns  Wire._deliver
+12000 ns  Wire._deliver
+arrived at 12000 ns
+```
+
+Three events are enough for the whole way. `env._queue` and the `fn` of an event are internals of SimPy and ns.py: use them to look, not to build on.
+
+## Who calls whom
+
+A component knows only the next one, which you give it as `out`. The assignment `a.out = wire` stores a reference, and nothing happens yet. Later somebody calls `put(packet)` on a component, and the component calls `out.put(packet)` when it has finished with the packet:
+
+<Figure
+  src="/nspy-figures/one-packet.svg"
+  height={176}
+  alt="The packet goes from the network card of host a over a wire to the switch, there through the demux to a port, and over a second wire to the sink in host b. It leaves at 0 ns, reaches the switch at 6000 ns and host b at 12000 ns."
+/>
+
+1. **Before the run.** [`a.tx.put`](../../../../ns/host/host.py) gives the packet its number `uid`, puts it into the queue of the network card and plans `_serve` for the same instant. The card does not choose inside `put`, because more packets can arrive in this instant.
+2. **0 ns, `_serve`.** The card takes the packet and computes that the last bit leaves at 1000 ns. It knows the delay of its wire too, so it calls `wire.carry(packet, 1000)`. The [wire](../../../../ns/port/wire.py) plans `_deliver` for 6000 ns. Nothing has to happen at 1000 ns.
+3. **6000 ns, `_deliver`.** The wire calls `switch.put`. That calls `put` of the demultiplexer, which looks up the output for flow 0, and that calls `put` of the [port](../../../../ns/port/port.py). The port looks whether there is room, computes that the last bit leaves at 7000 ns, and books the arrival at 12000 ns on its wire. These are ordinary calls, one inside the other, without an event.
+4. **12000 ns, `_deliver`.** The second wire calls `b.put`. Host `b` finds the receiver of flow 0 and calls `sink.put`, which notes the time.
+
+An output with a [scheduler](../../../../ns/scheduler/base.py) in place of a port has one event more. Its `put` queues the packet and plans `_choose`, which picks the next packet once everything of this instant has arrived.
+
+Sources start the chain. A `DistPacketGenerator`, for example, is a SimPy process: it waits with `env.timeout` for the time of its next packet and then calls `out.put(packet)`.

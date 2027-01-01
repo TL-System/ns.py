@@ -1,0 +1,108 @@
+panel,mark,series,x,xend,y,label
+ring AllReduce: 91 µs,message,adds,0.0,14.0,0,1
+ring AllReduce: 91 µs,message,adds,15.128,29.128,0,1
+ring AllReduce: 91 µs,message,adds,30.256,44.256,0,1
+ring AllReduce: 91 µs,message,adds,0.0,14.0,1,2
+ring AllReduce: 91 µs,message,adds,15.128,29.128,1,2
+ring AllReduce: 91 µs,message,adds,30.256,44.256,1,2
+ring AllReduce: 91 µs,message,adds,0.0,14.0,2,3
+ring AllReduce: 91 µs,message,adds,15.128,29.128,2,3
+ring AllReduce: 91 µs,message,adds,30.256,44.256,2,3
+ring AllReduce: 91 µs,message,adds,0.0,14.0,3,0
+ring AllReduce: 91 µs,message,adds,15.128,29.128,3,0
+ring AllReduce: 91 µs,message,adds,30.256,44.256,3,0
+ring AllReduce: 91 µs,message,keeps,45.384,59.384,0,1
+ring AllReduce: 91 µs,message,keeps,60.512,74.512,0,1
+ring AllReduce: 91 µs,message,keeps,75.64,89.64,0,1
+ring AllReduce: 91 µs,message,keeps,45.384,59.384,1,2
+ring AllReduce: 91 µs,message,keeps,60.512,74.512,1,2
+ring AllReduce: 91 µs,message,keeps,75.64,89.64,1,2
+ring AllReduce: 91 µs,message,keeps,45.384,59.384,2,3
+ring AllReduce: 91 µs,message,keeps,60.512,74.512,2,3
+ring AllReduce: 91 µs,message,keeps,75.64,89.64,2,3
+ring AllReduce: 91 µs,message,keeps,45.384,59.384,3,0
+ring AllReduce: 91 µs,message,keeps,60.512,74.512,3,0
+ring AllReduce: 91 µs,message,keeps,75.64,89.64,3,0
+halving and doubling: 85 µs,message,adds,0.0,26.0,0,1
+halving and doubling: 85 µs,message,adds,27.128,41.128,0,2
+halving and doubling: 85 µs,message,adds,0.0,26.0,1,0
+halving and doubling: 85 µs,message,adds,27.128,41.128,1,3
+halving and doubling: 85 µs,message,adds,0.0,26.0,2,3
+halving and doubling: 85 µs,message,adds,27.128,41.128,2,0
+halving and doubling: 85 µs,message,adds,0.0,26.0,3,2
+halving and doubling: 85 µs,message,adds,27.128,41.128,3,1
+halving and doubling: 85 µs,message,keeps,42.256,56.256,0,2
+halving and doubling: 85 µs,message,keeps,57.384,83.384,0,1
+halving and doubling: 85 µs,message,keeps,42.256,56.256,1,3
+halving and doubling: 85 µs,message,keeps,57.384,83.384,1,0
+halving and doubling: 85 µs,message,keeps,42.256,56.256,2,0
+halving and doubling: 85 µs,message,keeps,57.384,83.384,2,3
+halving and doubling: 85 µs,message,keeps,42.256,56.256,3,1
+halving and doubling: 85 µs,message,keeps,57.384,83.384,3,2
+double tree: 153 µs,message,adds,0.0,49.0,1,2
+double tree: 153 µs,message,adds,50.0,76.064,2,0
+double tree: 153 µs,message,adds,0.0,50.0,3,2
+double tree: 153 µs,message,adds,0.0,49.0,0,1
+double tree: 153 µs,message,adds,50.0,76.064,1,3
+double tree: 153 µs,message,adds,0.0,50.0,2,1
+double tree: 153 µs,message,keeps,76.064,102.128,0,2
+double tree: 153 µs,message,keeps,102.128,151.192,2,3
+double tree: 153 µs,message,keeps,102.128,152.192,2,1
+double tree: 153 µs,message,keeps,102.128,151.192,1,2
+double tree: 153 µs,message,keeps,102.128,152.192,1,0
+double tree: 153 µs,message,keeps,76.064,102.128,3,1
+hierarchical: 85 µs,message,adds,0.0,26.0,0,1
+hierarchical: 85 µs,message,adds,27.128,41.128,0,2
+hierarchical: 85 µs,message,adds,0.0,26.0,1,0
+hierarchical: 85 µs,message,adds,27.128,41.128,1,3
+hierarchical: 85 µs,message,adds,0.0,26.0,2,3
+hierarchical: 85 µs,message,adds,27.128,41.128,2,0
+hierarchical: 85 µs,message,adds,0.0,26.0,3,2
+hierarchical: 85 µs,message,adds,27.128,41.128,3,1
+hierarchical: 85 µs,message,keeps,42.256,56.256,0,2
+hierarchical: 85 µs,message,keeps,57.384,83.384,0,1
+hierarchical: 85 µs,message,keeps,42.256,56.256,1,3
+hierarchical: 85 µs,message,keeps,57.384,83.384,1,0
+hierarchical: 85 µs,message,keeps,42.256,56.256,2,0
+hierarchical: 85 µs,message,keeps,57.384,83.384,2,3
+hierarchical: 85 µs,message,keeps,42.256,56.256,3,1
+hierarchical: 85 µs,message,keeps,57.384,83.384,3,2
+ReduceScatter: 45 µs,message,adds,0.0,14.0,0,1
+ReduceScatter: 45 µs,message,adds,15.128,29.128,0,1
+ReduceScatter: 45 µs,message,adds,30.256,44.256,0,1
+ReduceScatter: 45 µs,message,adds,0.0,14.0,1,2
+ReduceScatter: 45 µs,message,adds,15.128,29.128,1,2
+ReduceScatter: 45 µs,message,adds,30.256,44.256,1,2
+ReduceScatter: 45 µs,message,adds,0.0,14.0,2,3
+ReduceScatter: 45 µs,message,adds,15.128,29.128,2,3
+ReduceScatter: 45 µs,message,adds,30.256,44.256,2,3
+ReduceScatter: 45 µs,message,adds,0.0,14.0,3,0
+ReduceScatter: 45 µs,message,adds,15.128,29.128,3,0
+ReduceScatter: 45 µs,message,adds,30.256,44.256,3,0
+AllGather: 45 µs,message,keeps,0.0,14.0,0,1
+AllGather: 45 µs,message,keeps,15.128,29.128,0,1
+AllGather: 45 µs,message,keeps,30.256,44.256,0,1
+AllGather: 45 µs,message,keeps,0.0,14.0,1,2
+AllGather: 45 µs,message,keeps,15.128,29.128,1,2
+AllGather: 45 µs,message,keeps,30.256,44.256,1,2
+AllGather: 45 µs,message,keeps,0.0,14.0,2,3
+AllGather: 45 µs,message,keeps,15.128,29.128,2,3
+AllGather: 45 µs,message,keeps,30.256,44.256,2,3
+AllGather: 45 µs,message,keeps,0.0,14.0,3,0
+AllGather: 45 µs,message,keeps,15.128,29.128,3,0
+AllGather: 45 µs,message,keeps,30.256,44.256,3,0
+all-to-all: 39 µs,message,keeps,0.0,36.0,0,1
+all-to-all: 39 µs,message,keeps,0.0,37.0,0,2
+all-to-all: 39 µs,message,keeps,0.0,38.0,0,3
+all-to-all: 39 µs,message,keeps,0.0,36.0,1,2
+all-to-all: 39 µs,message,keeps,0.0,37.0,1,3
+all-to-all: 39 µs,message,keeps,0.0,38.0,1,0
+all-to-all: 39 µs,message,keeps,0.0,36.0,2,3
+all-to-all: 39 µs,message,keeps,0.0,37.0,2,0
+all-to-all: 39 µs,message,keeps,0.0,38.0,2,1
+all-to-all: 39 µs,message,keeps,0.0,36.0,3,0
+all-to-all: 39 µs,message,keeps,0.0,37.0,3,1
+all-to-all: 39 µs,message,keeps,0.0,38.0,3,2
+broadcast: 151 µs,message,keeps,0.0,50.0,0,1
+broadcast: 151 µs,message,keeps,50.0,100.064,1,2
+broadcast: 151 µs,message,keeps,100.064,150.128,2,3

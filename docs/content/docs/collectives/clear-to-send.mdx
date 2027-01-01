@@ -3,9 +3,17 @@ title: Clear-to-send
 description: Let the receivers of a collective hold data back until they have a free buffer, as NCCL does.
 ---
 
-In NCCL, the collective library of NVIDIA, a receiver has a few buffers for each connection. For each free buffer it sends a small message, the **clear-to-send** (CTS), and the sender waits for it before it sends the data. So every message costs an extra trip, and a rank that is late or slow holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.
+Rank 0 has data for rank 1, but rank 1 still computes and has no buffer ready. In NCCL, the collective library of NVIDIA, the sender then waits. For each free buffer the receiver sends a small message, the **clear-to-send** (CTS), and only then does the data leave. Here rank 1 comes 50 µs late, and has two buffers for four chunks of data:
 
-[`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](index.mdx) and adds these messages to any schedule. Here rank 1 enters 50 µs after rank 0:
+<Figure
+  src="/nspy-figures/clear-to-send.svg"
+  height={380}
+  alt="Time in microseconds. Rank 0 waits for rank 1 until 50. Then rank 1 sends a clear-to-send for each of two buffers. Chunks 1 and 2 arrive in them until 73 and 77. Each buffer then asks again, and chunks 3 and 4 arrive until 96.5 and 100.5."
+/>
+
+So every message costs an extra trip, and a rank that is late holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.
+
+[`RendezvousCollective`](../../../../ns/collectives/rendezvous.py) takes the place of [`Collective`](run.mdx) and adds these messages to any schedule. This is the program of the figure:
 
 ```python title="clear_to_send.py"
 import networkx as nx
@@ -47,6 +55,19 @@ print(f"With:    {run.completion_time * 1e6:.1f} us")
 ```text title="Output"
 Without: 51.2 us
 With:    102.6 us
+```
+
+Without clear-to-send, the time is that of the data alone, and it does not matter that rank 1 is late.
+
+[`clear_to_send.py`](../../../../examples/clear_to_send.py) varies the number of buffers, for 4 MB over 100 Gbit/s and a round trip of 40 µs. With few buffers the link is idle while the sender waits:
+
+```text title="Output"
+buffers   together   200 us late
+      1   986.0 us     1186.0 us
+      2   660.9 us      860.9 us
+      4   498.8 us      698.8 us
+      8   418.8 us      618.8 us
+   none   360.7 us      360.7 us
 ```
 
 ## Settings
@@ -98,7 +119,7 @@ ns.py assigns flow IDs in four groups.
 
 Groups 2 to 4 go by the number of the chunk and then by the connection. The connections go by their first message in the schedule.
 
-When the receiver starts to empty a buffer, it takes a packet ID and an event key. Pass the [stop time](../days/index.mdx#where-a-run-stops) as `finish`. A copy that would end at or after that time never starts and takes neither.
+When the receiver starts to empty a buffer, it takes a packet ID and an event key. Pass the [stop time](../days/check.mdx#where-a-run-stops) as `finish`. A copy that would end at or after that time never starts and takes neither.
 
 ns.py sends each flow over one shortest path. The [scenario recorder](../../../../tests/reference/scenarios/replay.py) can choose paths by ECMP. It hashes a CTS as phase 6 and a chunk as phase 7, with channel 0, the connection as the rank and the chunk as the step. Emptying a buffer is phase 8 and needs no path.
 
@@ -109,7 +130,4 @@ ns.py sends each flow over one shortest path. The [scenario recorder](../../../.
 - Two collectives do not share buffers, and the threads of NCCL that move the data take no time.
 - With [NVLink](nvlink.mdx), messages inside a server use no CTS. A collective without any message on the network is refused.
 
-## More
-
-- [`clear_to_send.py`](../../../../examples/clear_to_send.py) varies the number of buffers.
-- The [tests](../../../../tests/collectives/test_rendezvous.py) compare every start in rings, broadcasts and all-to-all exchanges with a [second form of the rule](../../../../tests/collectives/rendezvous_counters.py), the counters in NCCL's source.
+The [tests](../../../../tests/collectives/test_rendezvous.py) compare every start in rings, broadcasts and all-to-all exchanges with a [second form of the rule](../../../../tests/collectives/rendezvous_counters.py), the counters in NCCL's source.

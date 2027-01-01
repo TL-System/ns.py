@@ -3,11 +3,17 @@ title: Shapers and markers
 description: Delay packets to a chosen rate and burst size with token bucket shapers, or only label them with a meter.
 ---
 
-A shaper limits how fast traffic leaves by delaying packets, not by dropping them. A marker, or meter, only labels each packet with a color according to how fast traffic comes in. Both count with token buckets: a token is the right to send one byte, tokens arrive at a steady rate, and the bucket size is the largest burst.
+A customer may send 8,000 bits/s, with bursts of two packets. Now four packets come at once. You can hold the last two back until they fit the contract, or let all of them pass and label those that do not fit. The first is a shaper, the second a meter, also called a marker.
 
-Days no longer has a token bucket. You can still use `TokenBucketShaper` in ns.py.
+Both count with a token bucket. A token is the right to send one byte. Tokens come in at a steady rate, and the size of the bucket is the largest burst:
 
-A burst of four packets of 1000 bytes meets a shaper and a meter. Both allow 1000 bytes/s (8000 bit/s) with a bucket of 2000 bytes, and the meter also a peak of twice that:
+<Figure
+  src="/nspy-figures/token-bucket.svg"
+  height={254}
+  alt="Above, a burst of four packets enters a shaper with two tokens, which earns one a second. Two packets leave at 0 s, one at 1 s and one at 2 s. Below, the same burst enters a meter, and all four leave at 0 s with the labels green, green, yellow and red."
+/>
+
+One circle stands for 1,000 tokens, enough for one packet of this program:
 
 ```python title="shape.py"
 import simpy
@@ -50,46 +56,19 @@ Shaper departures in s: [0, 0, 1.0, 2.0]
 Meter colors: ['green', 'green', 'yellow', 'red']
 ```
 
-## Parameters
-
-[`TokenBucketShaper`](../../../../ns/shaper/token_bucket.py) has one bucket.
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `env` | The SimPy environment. | Required |
-| `rate` | Token rate in bits/s. | Required |
-| `bucket_size` | Bucket size in bytes. | Required |
-| `peak` | Rate of the outgoing link in bits/s. | `None`: sending takes no time |
-
-[`TwoRateTokenBucketShaper`](../../../../ns/shaper/two_rate_token_bucket.py) has a committed rate and an optional peak rate.
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `env` | The SimPy environment. | Required |
-| `cir` | Committed information rate in bits/s. | Required |
-| `cbs` | Committed burst size in bytes. | Required |
-| `pir` | Peak information rate in bits/s, at least `cir`. | `None`: no peak bucket |
-| `pbs` | Peak burst size in bytes, given exactly when `pir` is. | `None` |
-
-Both shapers also take `zero_buffer`, `zero_downstream_buffer` ([sharing a buffer](../building/shared-buffers.mdx)) and `debug`, all `False`.
-
-The meter [`TrTCM(env, pir, pbs, cir, cbs)`](../../../../ns/utils/misc.py) is the two rate three color marker of RFC 2698: rates in bits/s (the RFC uses bytes/s), bucket sizes in bytes. Note that the peak values come first.
-
-## How the buckets fill
-
-All buckets start full. They refill continuously by `rate / 8` bytes per second, and never beyond their size: tokens that arrive at a full bucket are lost.
+The shaper has tokens for two packets, and the next two wait 1 s each. The meter has a second bucket for the peak rate, with room for three packets. So the third packet is yellow, above the promised rate and below the peak, and the fourth is red. Nothing waits at a meter.
 
 ## One bucket
 
-A packet waits until the bucket holds its size, and behind it everything else waits, in order.
+A [`TokenBucketShaper`](../../../../ns/shaper/token_bucket.py) sends its packets in the order of arrival. The first one waits until the bucket holds its size, and all others wait behind it.
 
-- Without `peak`, tokens decide the departure times.
-- With `peak`, a packet takes `8 * size / peak` seconds to send after it has its tokens. Tokens then decide when sending starts. Completed packets can bunch, so a bound over completion times needs an extra allowance for packetization.
-- A packet larger than the bucket waits for the missing tokens and leaves the bucket empty. The usual limit on bursts does not hold for that packet.
+Without `peak`, sending takes no time. With `peak`, a packet needs another `8 * size / peak` seconds after it has its tokens, so the tokens decide when sending starts and not when it ends. Two completed packets can then be closer together than the token rate says.
+
+[`token_bucket.py`](../../../../examples/token_bucket.py) sends the same stream with and without a shaper that lets half of it pass, and draws both.
 
 ## Two buckets
 
-The color of a shaped packet says whether it could go when it reached the head of the line, before any wait.
+A [`TwoRateTokenBucketShaper`](../../../../ns/shaper/two_rate_token_bucket.py) has a bucket for the committed rate `cir`, and with `pir` one for the peak rate. It delays and labels. The label says how the packet found the buckets when its turn came, before any wait.
 
 | With `pir` | Condition | Takes tokens from |
 | --- | --- | --- |
@@ -97,25 +76,46 @@ The color of a shaped packet says whether it could go when it reached the head o
 | yellow | Fits only the peak bucket | Peak only |
 | red | Must wait for peak tokens | Peak only |
 
-With `pir`, only green packets use committed tokens: yellow and red ones leave them. The peak bucket alone delays packets.
+Here only the peak bucket delays packets, and only green packets use committed tokens. In [`two_rate_token_bucket.py`](../../../../examples/two_rate_token_bucket.py) a source is faster than the peak rate, and after the first packet all are red.
 
 | Without `pir` | Condition | Effect |
 | --- | --- | --- |
-| green | The committed bucket holds its size | Takes the tokens |
-| yellow | Must wait | Waits for the missing bytes and takes them all, which leaves the bucket empty |
+| green | The bucket holds its size | Takes the tokens |
+| yellow | Must wait | Waits for the missing tokens and leaves the bucket empty |
 
-Without `pir`, the committed rate limits all traffic, and no packet is red.
+Without `pir` the committed rate limits all traffic, and no packet is red.
 
-A packet larger than the bucket that delays it (the peak bucket with `pir`, else the committed one) waits for the missing tokens and leaves that bucket empty. The usual limit on bursts does not hold for that packet.
+## Only label
 
-## Shaper or meter
+[`TrTCM(env, pir, pbs, cir, cbs)`](../../../../ns/utils/misc.py) is the two rate three color marker of RFC 2698. It labels each packet when it arrives, in `packet.color`, and passes it on at once. An earlier label is overwritten, and the flow ID stays.
 
-The color-blind `TrTCM` colors each packet at once, on arrival. It overwrites any earlier color, keeps the flow ID, and neither waits nor drops. So its colors differ from those of the two rate shaper.
-
-| Color of `TrTCM` | Condition | Takes tokens from |
+| Label | Condition | Takes tokens from |
 | --- | --- | --- |
-| red | Larger than what the peak bucket holds. A packet larger than `pbs` is always red. | Neither |
-| yellow | Else, larger than what the committed bucket holds | Peak |
+| red | The peak bucket does not hold its size. A packet larger than `pbs` is always red. | Neither |
+| yellow | Else, the committed bucket does not hold its size | Peak |
 | green | Else. An exact fit counts. | Both |
 
-The [shaper tests](../../../../tests/shaper/test_token_buckets.py) check burst and rate limits and the color decisions, and the [meter tests](../../../../tests/utils/test_trtcm.py) the colors on arrival. Examples: [one rate](../../../../examples/token_bucket.py), [two rates](../../../../examples/two_rate_token_bucket.py), [TrTCM](../../../../examples/trtcm.py).
+A red packet takes nothing, unlike in the shaper, so the labels of the two differ. [`trtcm.py`](../../../../examples/trtcm.py) shows the labels of a longer burst and of a second one after a silence.
+
+## Settings
+
+All buckets start full, fill by `rate / 8` bytes per second, and never hold more than their size. A packet larger than the bucket that delays it waits for the missing tokens and leaves the bucket empty.
+
+| `TokenBucketShaper` | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | Required |
+| `rate` | Rate of the tokens in bits/s. | Required |
+| `bucket_size` | Size of the bucket in bytes. | Required |
+| `peak` | Rate of the outgoing link in bits/s. | `None`: sending takes no time |
+
+| `TwoRateTokenBucketShaper` | Meaning | Default |
+| --- | --- | --- |
+| `env` | The SimPy environment. | Required |
+| `cir` | Committed information rate in bits/s. | Required |
+| `cbs` | Committed burst size in bytes. | Required |
+| `pir` | Peak information rate in bits/s, at least `cir`. | `None`: no peak bucket |
+| `pbs` | Peak burst size in bytes. Give both or neither. | `None` |
+
+Both also take `zero_buffer` and `zero_downstream_buffer`, for [a shared buffer](../building/shared-buffers.mdx), and `debug`, all `False`. `TrTCM` takes the peak values first. Its rates are in bits/s, while the RFC has bytes per second, and its sizes are in bytes.
+
+Days has no token bucket.

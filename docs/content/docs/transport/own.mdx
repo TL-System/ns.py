@@ -1,0 +1,131 @@
+---
+title: Write your own congestion control
+description: Change how the window of TCP grows and shrinks, in ten lines, and test it beside Reno.
+---
+
+Reno gives up half of its window after one loss. What if it gave up only an eighth? You can try this in ten lines. `LossBasedCongestionControl` from [`ns/flow/cc.py`](../../../../ns/flow/cc.py) has slow start, fast recovery and timeouts already. Your class says how the window grows while nothing is lost, and how much a loss takes away:
+
+```python
+class Gentle(LossBasedCongestionControl):
+    """Add one segment per round trip. After a loss, keep seven eighths."""
+
+    beta = 1 / 8  # The part of the window that a loss takes away.
+
+    def _congestion_avoidance_ack(
+        self, rtt, current_time, acknowledged_bytes
+    ):
+        # A window of bytes is acknowledged in one round trip. Add a whole
+        # segment then: for a part of one, the sender makes a tiny packet.
+        self.ca_credit += acknowledged_bytes
+        if self.ca_credit >= self.cwnd:
+            self.ca_credit -= self.cwnd
+            self.cwnd += self.mss
+```
+
+[`own_congestion_control.py`](../../../../examples/own_congestion_control.py) runs it on a link of 10 Mbit/s, first Reno alone, then Gentle alone, and then both together:
+
+```text title="Output"
+TCPReno   9.99 Mbit/s
+
+Gentle    9.99 Mbit/s
+
+Gentle    7.84 Mbit/s
+TCPReno   2.05 Mbit/s
+```
+
+Alone, both fill the link. Together, Gentle takes almost four times as much as Reno. These are their windows:
+
+<Figure
+  src="/nspy-figures/own.svg"
+  height={470}
+  alt="The windows of Gentle and Reno on the same link over 30 seconds. Gentle stays between 35 and 52 packets, and Reno mostly between 5 and 20."
+/>
+
+Both lose packets when the queue is full. Gentle then gives up a few, and Reno half. So Reno always starts again from further below. This is why a new congestion control needs a run beside the ones that are in use, and not only a run alone.
+
+## Grow by whole segments
+
+The sender fills the window to the last byte. If each ACK adds a part of a segment, it sends a full packet and then a tiny one. In the run above, `self.cwnd += self.mss * acknowledged_bytes / self.cwnd` makes two thirds of all packets smaller than 200 bytes. Each takes a place in the queue, and the throughput falls from 10 to 0.9 Mbit/s. So collect the acknowledged bytes in `self.ca_credit`, and add a whole segment when they make up a window.
+
+## What you can change
+
+| Name in `LossBasedCongestionControl` | What it does |
+| --- | --- |
+| `_congestion_avoidance_ack(rtt, current_time, acknowledged_bytes)` | You must write this one. It changes `self.cwnd` for an ACK of new data, once slow start is over. |
+| `beta` | The part that three duplicate ACKs take away, 0.5 by default. After a timeout the threshold is always half of the bytes in flight, and the window is one segment. |
+| `_ssthresh_after_loss(flight_size, event)` | The new threshold in bytes, if `beta` is not enough. `event` is `LossEvent.FAST_LOSS` or `LossEvent.TIMEOUT`. |
+| `_after_fast_loss`, `_after_fast_recovery_exit`, `_after_timeout` | Called after these events, for values that you keep yourself. |
+
+The parameters are `mss`, `cwnd`, `ssthresh` and `debug`, [as for Reno](tcp.mdx#choose-mss-and-cwnd).
+
+## Start from nothing
+
+A control that is not based on losses can inherit from `CongestionControl`, which decides nothing. The sender calls one method for each event and then reads `cwnd`:
+
+| Method | When the sender calls it |
+| --- | --- |
+| `ack_received(rtt, current_time)` | New data is acknowledged outside fast recovery (the repair after three duplicate ACKs). Times are in seconds. |
+| `consecutive_dupacks_received()` | The third duplicate ACK, unless an earlier loss is still being repaired. |
+| `more_dupacks_received()` | Each duplicate ACK after the third. |
+| `dupack_over()` | Fast recovery ends. |
+| `timer_expired()` | A retransmission timeout. |
+| `set_before_control(now, bytes_in_flight)` | Optional: just before feedback. |
+| `retransmission_lost(in_fast_recovery)` | Optional: just before `timer_expired()`, if an earlier loss is still being repaired. |
+| `partial_ack_received(bytes, now)` | Optional: an ACK in fast recovery that acknowledges only part of what was in flight. |
+
+If you write `ack_received_bytes(bytes, rtt, now)` instead of `ack_received`, you also get the number of acknowledged bytes, and `rtt` is `None` when an ACK gives no measurement. The base class passes 0 in this case.
+
+This control keeps its window, whatever happens:
+
+```python title="fixed_window.py"
+import simpy
+
+from ns.flow.cc import CongestionControl
+from ns.flow.flow import Flow
+from ns.host.host import Host
+from ns.packet.tcp_generator import TCPPacketGenerator
+from ns.packet.tcp_sink import TCPSink
+from ns.port.port import Port
+
+
+class FixedWindow(CongestionControl):
+    """Keep the same window, whatever happens."""
+
+    def ack_received(self, rtt=0, current_time=0):
+        pass
+
+    def timer_expired(self, packet=None):
+        pass
+
+    def consecutive_dupacks_received(self, packet=None):
+        pass
+
+    def more_dupacks_received(self, packet=None):
+        pass
+
+    def dupack_over(self):
+        pass
+
+
+env = simpy.Environment()
+a, b = Host(env, 8e9), Host(env, 8e9)
+port = Port(env, 1e9, qlimit=20)
+a.out, port.out, b.out = port, b, a
+
+b.receivers[0] = sink = TCPSink(env, host=b)
+cc = FixedWindow(
+    mss=1000, cwnd=10_000
+)  # ten segments, which the queue can hold
+TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), cc, host=a)
+
+env.run()
+print(sink.bytes_delivered, port.packets_dropped)
+```
+
+```text title="Output"
+100000 0
+```
+
+Ten segments fit into the queue, so nothing is ever lost.
+
+Two controls of ns.py are not connected in this way. The sender gives `DCTCP` each ACK and timeout through methods of its own, and [`BBR`](bbr.mdx) works only with [`SackTCP`](sack.mdx), which takes Reno, CUBIC, DCTCP, BBR and classes that inherit from `TCPReno` or `TCPCubic`.

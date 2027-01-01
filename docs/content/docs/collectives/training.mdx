@@ -1,0 +1,51 @@
+---
+title: Steps of a training run
+description: Repeat compute and exchange, and see what one slow rank costs all others.
+---
+
+Training a model repeats two things: each rank calculates its changes, and an AllReduce adds them up. No rank can begin the next step before it has the sum. What if one rank is slow in one step?
+
+<Figure
+  src="/nspy-figures/training.svg"
+  height={400}
+  alt="Three training steps of four ranks over 730 microseconds. In steps 1 and 3 all ranks compute for 100 microseconds, and the AllReduce follows. In step 2, rank 2 computes for 180 microseconds, and ranks 0, 1 and 3 wait for it."
+/>
+
+All ranks compute for 100 µs, but rank 2 needs 180 µs in the second step. The other three have nothing to do meanwhile. [`training_steps.py`](../../../../examples/training_steps.py) prints the times of each step, in µs:
+
+```text title="Output"
+step   first in   last in   AllReduce done   length (us)
+   1      100.0     100.0            216.6         216.6
+   2      316.6     396.6            512.8         296.2
+   3      612.8     612.8            729.5         216.6
+```
+
+The second step is 79.6 µs longer than the others, almost the whole delay of one rank.
+
+## The loop
+
+Each step is one collective. `env.run(until=run.done)` runs the simulation until it is complete, and the next one starts at this time:
+
+```python
+steps = []
+flows = 0
+for compute in COMPUTE:
+    start = env.now
+    run = RendezvousCollective(
+        net,
+        ring_all_reduce(len(hosts), 48_000),
+        hosts,
+        enter=[env.timeout(us * 1e-6) for us in compute],
+        first_flow=flows,
+    )
+    flows += (
+        run.plan.count
+    )  # Each message of each step needs a flow ID of its own.
+    env.run(until=run.done)
+    steps.append((start, run))
+```
+
+- **When each rank enters.** [`RendezvousCollective`](clear-to-send.mdx) takes one event for each rank in `enter`. If all ranks compute for the same time, a plain [`Collective`](run.mdx#run-a-schedule) with `compute=100e-6` is enough.
+- **Flow IDs.** Every message is a flow, so each collective needs its own range. A `RendezvousCollective` uses `run.plan.count` numbers, and a `Collective` as many as it has messages.
+
+To add other traffic, start it on the same [network](../building/network.mdx) with flow IDs outside these ranges. If the steps belong in a SimPy process, write `yield run.done` in the place of `env.run`.

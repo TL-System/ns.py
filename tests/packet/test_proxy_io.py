@@ -412,6 +412,8 @@ def test_a_client_without_a_server_does_not_stop_the_simulation() -> None:
         server.bind(("127.0.0.1", 0))
         generator = ProxyPacketGenerator(env, "source", 0)
         sink = ProxySink(env, "sink", server.getsockname())
+        # Linux refuses the connection at once, but macOS lets it wait for this limit.
+        sink.socket_timeout = 0.1
         generator.out, sink.out = sink, generator
         try:
             with socket.create_connection(generator.sock.getsockname(), 1) as early:

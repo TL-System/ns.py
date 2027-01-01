@@ -1,47 +1,32 @@
 ---
-title: Topologies and paths
-description: Build a data center topology, find paths through it, and route flows along them.
+title: Topologies
+description: Build a fat tree, a leaf-spine network, a rail fabric, a torus or a Dragonfly, or read the map of a real network.
 ---
 
-A [`Network`](../../../../ns/topos/network.py) takes a NetworkX graph of hosts and switches. ns.py builds common data center shapes, and finds paths through them. A path is a list of node names from one host to another, and you give one to `net.route`.
+You want 16 hosts that can all send to each other at full speed. Which switches do you need, and how do you connect them? ns.py builds five common shapes for you, and takes any graph of your own:
 
-Two spines give two paths between hosts on different leaves, and the links between switches are faster than the host links:
+<Figure
+  src="/nspy-figures/topologies.svg"
+  height={680}
+  alt="Five networks. A fat tree with 4 core, 8 aggregation and 8 edge switches and 16 hosts. A leaf-spine network, in which each leaf is connected to each spine. A rail fabric, in which the GPUs at the same place in two servers share a switch. A torus of 4 by 4 switches, with links that wrap around. A Dragonfly of five groups with four switches each, and one link between each two groups."
+/>
 
-```python title="paths.py"
-import simpy
-
-from ns.packet.constant import ConstantSource
-from ns.packet.sink import PacketSink
-from ns.topos import leaf_spine
-from ns.topos.network import Network
-from ns.topos.routing import all_shortest_paths, ecmp
-
-env = simpy.Environment()
-graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
-
-# The links between switches are twice as fast as the host links.
-for _, _, edge in graph.edges(data=True):
-    if edge["type"] == "leaf_spine":
-        edge["rate"] = 16e9
-net = Network(env, graph, rate=8e9, delay=100e-9)
-
-# Hosts 4 and 6 are on different leaves. Flow 0 takes the path that its hash picks.
-paths = all_shortest_paths(graph, 4, 6)
-net.route(0, ecmp(paths, 0))
-net.hosts[6].receivers[0] = sink = PacketSink(env)
-ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
-
-env.run()
-print(paths, sink.packets_received[0])
-```
+[`topologies.py`](../../../../examples/topologies.py) counts the parts of each and looks for the two hosts that are farthest apart:
 
 ```text title="Output"
-[[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
+                     hosts  switches  links  most hops  paths
+fat tree, 4 ports       16        20     32          6      4
+leaf-spine, 4 x 4       16         8     16          4      4
+rails, 4 per server     16         8     16          4      4
+torus, 4 x 4            16        16     32          6     24
+Dragonfly, 5 groups     20        20     40          5      2
 ```
+
+With 16 hosts, the fat tree needs 20 switches of 4 ports. The leaf-spine network needs only 8, but they have 4 or 8 ports. The torus has the most ways between its farthest hosts, and they are long.
 
 ## Builders
 
-Each module in [`ns/topos`](../../../../ns/topos/) has a `build` function that returns a graph.
+Each module in [`ns/topos`](../../../../ns/topos) has a function `build` that returns a NetworkX graph.
 
 | Call | Shape |
 | --- | --- |
@@ -51,25 +36,37 @@ Each module in [`ns/topos`](../../../../ns/topos/) has a `build` function that r
 | `dragonfly.build(routers_per_group, global_ports_per_router, hosts_per_router=1)` | Fully meshed groups of routers, with one link between each pair of groups. At least 2 routers per group. |
 | `torus.build(dim, n)` | A ring, grid or cube that wraps around (`dim` 1, 2 or 3, `n` at least 2), with one host per switch. |
 
-Every node has a `type`, `"host"` or `"switch"`, and a `layer`. The builders set no rate or delay, so `rate` (bits/s) and `delay` (seconds) of `Network` apply to every link. Set the `rate` or `delay` attribute of an edge to override them in both directions.
+Every node has a `type`, `"host"` or `"switch"`, and a `layer`, such as `"core"` or `"leaf"`. The builders say nothing about rates and delays. A [`Network`](../building/network.mdx) takes both as arguments for all links, and an edge with a `rate` in bits/s or a `delay` in seconds of its own overrides them in both directions:
 
-You can also pass your own graph, if each node has a `type` and each host has one link.
+```python
+graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "leaf_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+```
 
-## Paths
+Any other NetworkX graph works too, if each node has a `type` and each host has exactly one link.
 
-[`ns.topos.routing`](../../../../ns/topos/routing.py) finds paths. ECMP (equal-cost multipath) gives each flow one of several paths of the same length, chosen by a hash.
+## The map of a real network
 
-| Function | Returns |
-| --- | --- |
-| `shortest_path(graph, src, dst)` | One shortest path, the same one that Days (a network simulator written in Rust) picks. It raises `nx.NetworkXNoPath` if there is none. |
-| `all_shortest_paths(graph, src, dst)` | All shortest paths, sorted, for nodes whose names can be sorted, such as all integers or all strings. |
-| `ecmp(paths, flow_id, seed=0)` | One of the paths, by a hash of the flow ID. |
-| `fat_tree_ecmp(paths, flow_hash)` | One path on a fat tree, chosen as Days does, with a hash from `fat_tree_flow_hash`. |
+[`internet_topo_zoo`](../../../../ns/topos/internet_topo_zoo) has the maps of more than 250 real networks as GraphML files, and `read_topo` reads one. This is Abilene, which linked research networks in the United States, with two of the flows of [`internet_topology.py`](../../../../examples/internet_topology.py):
 
-The hash of `ecmp` is not that of Days. To compare with Days, use `fat_tree_ecmp` or [`rail.ECMP`](rail-ecmp.mdx).
+<Figure
+  src="/nspy-figures/backbone.svg"
+  height={330}
+  alt="A map with eleven cities and the links between them. A blue path goes from Seattle over Denver, Kansas City and Indianapolis to Atlanta. A pink one goes from Los Angeles over Houston, Atlanta and Washington to New York."
+/>
 
-`fat_tree_flow_hash(src, dst, packet_size=..., ...)` computes the hash from the traffic of a flow, not from its flow ID. `src` and `dst` are the host's numbers in the network, `net.hosts[node].origin.number`. Give either `size` (bytes) or `duration` (seconds), and for a `transport` of `"constant"` (the default) also the `interval` in seconds. The other transports are `"reno"`, `"cubic"` and `"dctcp"`, which need `size`. Also pass `initial_delay` (seconds before the flow starts), `priority` and the `seed` of the scenario if they are not 0, and number flows that agree in everything with `duplicate=0`, `1` and so on: all of these change the hash.
+```text title="Output"
+19.76 ms  Seattle - Denver - Kansas City - Indianapolis - Atlanta
+22.68 ms  Los Angeles - Houston - Atlanta - Washington DC - New York
+ 7.38 ms  Chicago - New York - Washington DC
+ 8.21 ms  Los Angeles - Sunnyvale - Seattle
+ 5.64 ms  Atlanta - Houston
+ 8.12 ms  Indianapolis - Kansas City - Denver
+```
 
-To choose a path for every packet instead of every flow, use [spraying](spraying.mdx).
+The files have switches and links only. The program gives each city a host, and each link the time that light in glass needs for its distance. Seattle to Atlanta is 3,950 km over these cities, at 200,000 km/s. The four links and the two of the hosts need 1.2 µs each to send the packet, which does not show in the result.
 
-Examples: [`shortest_path.py`](../../../../examples/shortest_path.py), [`flow_ecmp.py`](../../../../examples/flow_ecmp.py) on a leaf-spine network and [`fat_tree_ecmp.py`](../../../../examples/fat_tree_ecmp.py).
+`generate_flows(graph, hosts, nflows)` chose the other five flows at random, each with two different hosts and one of the shortest paths between them. It uses Python's `random`, so a seed repeats its choice.

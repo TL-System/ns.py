@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="330" viewBox="0 0 700 330" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="579.94" y1="128.79" x2="433.35" y2="111.75" stroke="#616e71" stroke-width="2"/>
+<line x1="579.94" y1="128.79" x2="547.38" y2="156.07" stroke="#616e71" stroke-width="2"/>
+<line x1="433.35" y1="111.75" x2="449.38" y2="142.97" stroke="#616e71" stroke-width="2"/>
+<line x1="547.38" y1="156.07" x2="468.39" y2="233.27" stroke="#616e71" stroke-width="2"/>
+<line x1="60.73" y1="25.41" x2="63.91" y2="178.97" stroke="#616e71" stroke-width="2"/>
+<line x1="60.73" y1="25.41" x2="247.11" y2="143.41" stroke="#616e71" stroke-width="2"/>
+<line x1="63.91" y1="178.97" x2="104.65" y2="228.72" stroke="#616e71" stroke-width="2"/>
+<line x1="63.91" y1="178.97" x2="247.11" y2="143.41" stroke="#616e71" stroke-width="2"/>
+<line x1="104.65" y1="228.72" x2="350.48" y2="293.05" stroke="#616e71" stroke-width="2"/>
+<line x1="247.11" y1="143.41" x2="358.38" y2="152.79" stroke="#616e71" stroke-width="2"/>
+<line x1="358.38" y1="152.79" x2="350.48" y2="293.05" stroke="#616e71" stroke-width="2"/>
+<line x1="358.38" y1="152.79" x2="449.38" y2="142.97" stroke="#616e71" stroke-width="2"/>
+<line x1="350.48" y1="293.05" x2="468.39" y2="233.27" stroke="#616e71" stroke-width="2"/>
+<line x1="468.39" y1="233.27" x2="449.38" y2="142.97" stroke="#616e71" stroke-width="2"/>
+<line x1="60.73" y1="25.41" x2="247.11" y2="143.41" stroke="#86bdf5" stroke-width="5" stroke-linecap="round"/>
+<line x1="247.11" y1="143.41" x2="358.38" y2="152.79" stroke="#86bdf5" stroke-width="5" stroke-linecap="round"/>
+<line x1="358.38" y1="152.79" x2="449.38" y2="142.97" stroke="#86bdf5" stroke-width="5" stroke-linecap="round"/>
+<line x1="449.38" y1="142.97" x2="468.39" y2="233.27" stroke="#86bdf5" stroke-width="5" stroke-linecap="round"/>
+<line x1="104.65" y1="228.72" x2="350.48" y2="293.05" stroke="#e39ad0" stroke-width="5" stroke-linecap="round"/>
+<line x1="350.48" y1="293.05" x2="468.39" y2="233.27" stroke="#e39ad0" stroke-width="5" stroke-linecap="round"/>
+<line x1="468.39" y1="233.27" x2="547.38" y2="156.07" stroke="#e39ad0" stroke-width="5" stroke-linecap="round"/>
+<line x1="547.38" y1="156.07" x2="579.94" y2="128.79" stroke="#e39ad0" stroke-width="5" stroke-linecap="round"/>
+<rect x="573.94" y="122.79" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="427.35" y="105.75" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="541.38" y="150.07" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="54.73" y="19.41" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="57.91" y="172.97" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="98.65" y="222.72" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="241.11" y="137.41" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="352.38" y="146.79" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="344.48" y="287.05" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="462.39" y="227.27" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<rect x="443.38" y="136.97" width="12" height="12" rx="4" fill="#365800" stroke="#90a477" stroke-width="1.5"/>
+<text x="74.73" y="30.41" text-anchor="start" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Seattle</text>
+<text x="77.91" y="203.97" text-anchor="start" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Sunnyvale</text>
+<text x="251.11" y="172.41" text-anchor="start" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Denver</text>
+<text x="102.65" y="257.72" text-anchor="middle" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Los Angeles</text>
+<text x="358.38" y="132.79" text-anchor="middle" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Kansas City</text>
+<text x="350.48" y="322.05" text-anchor="middle" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Houston</text>
+<text x="445.38" y="173.97" text-anchor="end" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Indianapolis</text>
+<text x="433.35" y="100.75" text-anchor="middle" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Chicago</text>
+<text x="482.39" y="252.27" text-anchor="start" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Atlanta</text>
+<text x="559.38" y="177.07" text-anchor="start" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">Washington</text>
+<text x="579.94" y="117.79" text-anchor="middle" fill="#93a09e" stroke="#0e1314" stroke-width="6" paint-order="stroke">New York</text>
+</svg>

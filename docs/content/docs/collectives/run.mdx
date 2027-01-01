@@ -1,0 +1,96 @@
+---
+title: Run an AllReduce
+description: Add up the vectors of four hosts in a ring, over TCP or RoCE, and read when each message completes.
+---
+
+Four hosts each hold a vector of 16,000 bytes, and each needs the sum of all four. How do they do this without one of them doing all the work? They stand in a ring and cut their vectors into four blocks. In each step every rank sends one block to the next rank:
+
+<Figure
+  src="/nspy-figures/ring.svg"
+  height={240}
+  alt="The four blocks of four ranks at the start and after each of six steps. In the first three steps the blocks collect the colours of more and more ranks. After step 3 each rank has one block with all four. In the last three steps these blocks are copied, and after step 6 every block of every rank has all four colours."
+/>
+
+In the first three steps the receiver adds what it gets to its own block. After step 3, each rank has one complete block. In the last three steps the complete blocks go around and are copied. All links are busy in all steps, and no rank sends more than another.
+
+`ring_all_reduce` makes the list of these messages, and [`Collective`](../../../../ns/collectives/runner.py) runs the list on a network:
+
+```python title="ring.py"
+import networkx as nx
+import simpy
+
+from ns.collectives import ring_all_reduce
+from ns.collectives.runner import Collective
+from ns.topos.network import Network
+
+env = simpy.Environment()
+
+# A star: the switch in the middle and one link to each host.
+hosts = ["a", "b", "c", "d"]
+graph = nx.star_graph(["switch", *hosts])
+graph.add_node("switch", type="switch")
+graph.add_nodes_from(hosts, type="host")
+
+# Every link: 8 Gbit/s and 100 ns of propagation.
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+# Rank 0 runs on host "a", rank 1 on "b", and so on.
+messages = ring_all_reduce(len(hosts), size=16_000)
+run = Collective(net, messages, hosts)
+
+# `done` fires when every message has been acknowledged.
+env.run(until=run.done)
+print(f"Ring AllReduce completed at {run.completion_time * 1e6:.3f} µs")
+```
+
+```text title="Output"
+Ring AllReduce completed at 40.320 µs
+```
+
+Each of the six steps takes 6.72 µs: 4 µs to send a block of 4,000 bytes, and the rest for the switch, the wires and the small first window of TCP.
+
+[`allreduce.py`](../../../../examples/allreduce.py) is the same program with more comments. For another exchange, take another function from [All schedules](schedules.mdx).
+
+## Run a schedule
+
+`Collective(net, messages, hosts)` takes the network, the schedule and the labels of the network's hosts in rank order.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `net` | The `Network` that carries the messages. | Required |
+| `messages` | The schedule. | Required |
+| `hosts` | Host labels in rank order. | Required |
+| `tcp` | Function that makes the TCP sender and sink of a flow. | TCP Reno, 1,000-byte MSS (largest payload of a segment), initial window of two segments |
+| `first_flow` | Flow ID of message 0. | 0 |
+| `compute` | Seconds that every rank computes before its first send. | 0 |
+| `roce` | Function that makes the RoCE (RDMA over Converged Ethernet, a transport on the network card) sender and sink of a flow. | `None`: use TCP |
+| `nvlink` | An [`NVLink`](nvlink.mdx) that times the messages inside a server. | `None`: all messages use the network |
+
+[`RendezvousCollective`](clear-to-send.mdx) also lets each receiver hold data back until it has a free buffer.
+
+A factory for `tcp=` or `roce=` takes a routed `Flow` and the source and destination `Host` objects and returns a sender and a sink, as in the [runner tests](../../../../tests/collectives/test_runner.py).
+
+## When a message starts and ends
+
+A rank waits for the final ACK (acknowledgment) of each of its earlier sends that the message lists in `after`, and for the last in-order byte of each incoming message in that list. It can then start at once, even if other ranks are still busy.
+
+| Attribute | Meaning |
+| --- | --- |
+| `run.started[i]` | Time in seconds at which message `i` was released. Its first packet may still wait to be sent. |
+| `run.received[i]` | Event: the receiver has every byte of message `i`. |
+| `run.acked[i]` | Event: the sender has the last ACK of message `i`. |
+| `run.done` | Event: all ACKs, and all arrivals over NVLink, have happened. |
+| `run.completion_time` | After `done`: the absolute time in seconds of the last ACK or, if later, the last arrival over NVLink. Without messages it is the end of the compute. Before `done` it raises `RuntimeError`. |
+
+Yield `run.received[i]` or `run.acked[i]` in a SimPy process to get either time in seconds. To run several collectives one after the other, start each at the `done` of the one before, as in [Steps of a training run](training.mdx).
+
+## Paths and flow IDs
+
+Every message between two hosts takes the same shortest path, and its replies follow the reverse path. A collective uses neither ECMP (spreading flows over several equal paths) nor per-packet spraying. Each message is a flow of its own with the ID `first_flow + message.id`, so give successive or concurrent collectives distinct ranges of flow IDs.
+
+## Details
+
+- A RoCE sender is created with the collective and takes its place on the network card in flow order, then waits for its release. A TCP connection is opened when its message is ready.
+- You can also [write a schedule by hand](schedules.mdx#write-your-own).
+- Pass the schedule object that a function returned. A copy made with `list(...)` or a slice loses the settings that [NVLink](nvlink.mdx) needs.
+- To repeat a Days run, create the collectives in flow order, so that each host reserves packet IDs in the same order. Days shows a start marker before the first send: `compute=1e-9` gives each rank a timer of one nanosecond with its own packet ID.

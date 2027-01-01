@@ -3,9 +3,17 @@ title: RoCE with selective recovery
 description: Keep the frames that arrive after a gap, and send only the missing ones again.
 ---
 
-RoCE (remote direct memory access over Ethernet) with [Go-back-N](roce.mdx) sends everything after a lost frame again. With selective recovery, the receiver keeps what arrives after a gap and reports which frames it has, and the sender repeats only the missing ones. Use it when frames can be lost or arrive out of order, for example with [spraying](../routing/spraying.mdx).
+With [Go-back-N](roce.mdx), one lost frame costs everything that was sent after it. A receiver with memory for a few frames can do better: it keeps what comes after the gap and says which frames it has. The sender repeats only the missing one:
 
-A port with room for two frames drops the third frame, which starts at byte 200. The receiver keeps the fourth, so the sender repeats only the third:
+<Figure
+  src="/nspy-figures/selective.svg"
+  height={215}
+  alt="A sender and a receiver over time. Packet 2 of five is lost. The receiver keeps 3, 4 and 5 and reports each. After a timeout the sender sends only packet 2 again."
+/>
+
+You need this also when nothing is lost but frames overtake each other, as with [spraying](../routing/spraying.mdx).
+
+In this program a port with room for two frames drops the third, which starts at byte 200. The fourth arrives and is kept:
 
 ```python title="selective.py"
 import simpy
@@ -41,31 +49,15 @@ True 1 [0, 100, 200, 300, 200]
 
 Use one `SelectiveRoCE` [sender](../../../../ns/packet/roce_generator.py) and one `SelectiveRoCESink` [receiver](../../../../ns/packet/roce_sink.py) per flow. The sender takes the MTU (largest payload of a frame) and `reorder_packets` from the sink, and registers the sink, so do not register it yourself. The two must be on different hosts in the same environment.
 
-## Sender
+[`selective_roce.py`](../../../../examples/selective_roce.py) loses three frames under both methods:
 
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `flow` | A `Flow` with the same size as the sink. | required |
-| `host` | The sending `Host`. | required |
-| `sink` | A fresh `SelectiveRoCESink`. | required |
-| `rto` | Initial retransmission timeout in seconds, positive. | required |
-| `retry_limit` | Positive number of consecutive timeouts that trigger repairs. The next one ends the flow. | 3 |
-| `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
-| `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
-| `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
-| `cc` | [`DCQCN`](dcqcn.mdx) or [`NSCC`](nscc.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
-| `variable_window` | Scale `window` with the DCQCN rate. | `False` |
+```text title="Output"
+recovery   frames again  bytes again  timeouts  finish (us)
+Go-back-N            69        69000         0        189.1
+selective             3         3000         1        197.2
+```
 
-## Sink
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `host` | The receiving `Host`. | required |
-| `size` | Flow size in bytes. | required |
-| `mtu` | Payload bytes of a full frame. | required |
-| `reorder_packets` | The reorder window in frames, from 1 to 32,640. | 64 |
-| `ack_size` | Bytes of a reply, at least 32. | 64 |
-| `rec_arrivals`, `rec_waits` | What to record. | `True` |
+Selective recovery repeats 3 frames in the place of 69. It is not faster here, because it waits for a timeout where Go-back-N gets a NACK. [Packet trimming](../queues/trimming.mdx) takes this wait away.
 
 ## New data and repairs
 
@@ -101,4 +93,28 @@ The [random comparisons with Days](../days/coverage.mdx#fresh-random-comparisons
 
 Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion. `sender.retransmissions` counts repairs that started transmission. `sender.timeouts` counts all expiries, including the one that ends a flow. `sender.retry_count` counts the timeout retries since the last advance.
 
-[`examples/selective_roce.py`](../../../../examples/selective_roce.py) compares the two recovery methods after three lost frames.
+## Settings
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `flow` | A `Flow` with the same size as the sink. | Required |
+| `host` | The sending `Host`. | Required |
+| `sink` | A fresh `SelectiveRoCESink`. | Required |
+| `rto` | Initial retransmission timeout in seconds, positive. | Required |
+| `retry_limit` | Positive number of consecutive timeouts that trigger repairs. The next one ends the flow. | 3 |
+| `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | The host's rate |
+| `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
+| `priority` | Priority of the data for PFC (priority flow control). | The flow ID |
+| `cc` | [`DCQCN`](dcqcn.mdx) or [`NSCC`](nscc.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
+| `variable_window` | Scale `window` with the DCQCN rate. | `False` |
+
+The sink, `SelectiveRoCESink`:
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `host` | The receiving `Host`. | Required |
+| `size` | Flow size in bytes. | Required |
+| `mtu` | Payload bytes of a full frame. | Required |
+| `reorder_packets` | The reorder window in frames, from 1 to 32,640. | 64 |
+| `ack_size` | Bytes of a reply, at least 32. | 64 |
+| `rec_arrivals`, `rec_waits` | What to record. | `True` |

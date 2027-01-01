@@ -1,0 +1,9 @@
+panel,mark,series,x,xend,y,label
+,box,flow1,0.0,1.5,in order of arrival,1500
+,box,flow2,1.5,2.0,in order of arrival,500
+,box,flow3,2.0,3.0,in order of arrival,1000
+,box,flow4,3.0,3.1,in order of arrival,100
+,box,flow4,0.0,0.1,shortest first,100
+,box,flow2,0.1,0.6,shortest first,500
+,box,flow3,0.6,1.6,shortest first,1000
+,box,flow1,1.6,3.1,shortest first,1500

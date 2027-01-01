@@ -1,0 +1,103 @@
+---
+title: Time and order
+description: Times are whole nanoseconds, and events of the same nanosecond run in a fixed order.
+---
+
+A sender waits for an ACK until 6000 ns, and the ACK arrives at exactly 6000 ns. Does the sender repeat the packet? In ns.py it does not, in every run and on every computer. Ties like this one are frequent in a simulation, because links have round rates and packets have equal sizes, so their order must not be left to chance.
+
+## Four phases in one nanosecond
+
+Events of the same nanosecond run in phases:
+
+<Figure
+  src="/nspy-figures/phases.svg"
+  height={224}
+  alt="Four boxes in order, all at 6000 ns. 1, arrivals: an ACK arrives. 2, timers: the timeout is called off. 3, service: the port chooses. 4, samples: a monitor looks."
+/>
+
+The ACK is an arrival and comes before the timer, which then has nothing left to do. A port or network card chooses its next packet after both, so that it sees everything that arrived in this nanosecond. In the program, two packets reach an idle scheduler together, the less urgent one first. The phases are then used directly, planned in the wrong order:
+
+```python title="order.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.scheduler.sp import SPServer
+from ns.utils.schedule import ARRIVAL, SERVICE, TIMER, call_at
+
+env = simpy.Environment()
+
+# Strict priority: flow 1 is more urgent than flow 0.
+server = SPServer(env, 8e9, priorities=[1, 2])
+server.out = sink = PacketSink(env)
+server.put(Packet(env.now, 1000, 0, flow_id=0))
+server.put(Packet(env.now, 1000, 0, flow_id=1))
+
+# Three calls at 6000 ns.
+call_at(env, 6000, print, "the port chooses", SERVICE)
+call_at(env, 6000, print, "the timeout comes", TIMER)
+call_at(env, 6000, print, "the ACK arrives", ARRIVAL)
+env.run()
+
+for flow_id in (1, 0):
+    print(f"flow {flow_id} at {round(sink.arrivals[flow_id][0] * 1e9)} ns")
+```
+
+```text title="Output"
+the ACK arrives
+the timeout comes
+the port chooses
+flow 1 at 1000 ns
+flow 0 at 2000 ns
+```
+
+The urgent packet goes first although it was put second. A scheduler that chose inside `put` would have sent the other one.
+
+| Phase | Name in the code | What runs in it |
+| --- | --- | --- |
+| 0 | SimPy's urgent events | The start and the interruption of a process. |
+| 1 | `ARRIVAL` | Packets that arrive, PAUSE frames and returned credits, and every `env.timeout`. |
+| 2 | `TIMER` | Timers of retransmission and pacing, samples of a `PortMonitor`. |
+| 3 | `SERVICE` | A host or a scheduler chooses its next packet. |
+| 4 | | Samples of a `ServerMonitor`. |
+
+## The order within a phase
+
+A host and each output port have an `Origin`: a number, and a counter for their events. Within a phase, the event of the lower number goes first, and events of the same origin go in the order in which they were planned. The result therefore follows from the network, and not from the line of your program that ran first. An event without an origin, such as `env.timeout`, goes before those that have one.
+
+Origins are numbered in the order in which they are created, or by a number that you pass. A [`Network`](../building/network.mdx) numbers them from its graph. The wire behind a port or a host uses the origin of its sender: `Wire(env, delay, origin=port.origin)`.
+
+A limit of a buffer does not depend on this order. A packet that leaves in the nanosecond of an arrival [still takes its place](../building/units.mdx#buffer-limits).
+
+## Time is whole nanoseconds
+
+You give times in seconds, and `env.now` is in seconds, as a float. Floats are rounded, and sums of them drift:
+
+```python title="drift.py"
+from ns.utils.schedule import to_ns
+
+time = 0.0
+for _ in range(12):
+    time += 0.5e-6
+
+print(time)
+print(time > 6e-6)
+print(to_ns(time))
+```
+
+```text title="Output"
+6.000000000000001e-06
+True
+6000
+```
+
+Twelve waits of 0.5 µs end a little after 6 µs. An event there would come after everything that belongs to 6 µs. Ports, wires, hosts and schedulers therefore count whole nanoseconds, as integers, with the functions of [`ns/utils/schedule.py`](../../../../ns/utils/schedule.py):
+
+| Function | What it does |
+| --- | --- |
+| `to_ns(seconds)` | Rounds to the nearest nanosecond. |
+| `seconds(ns)` | Gives the float for SimPy. `to_ns` turns it back into the same integer for 26 simulated days. |
+| `serialization_ns(size, rate)` | The time to send `size` bytes at `rate` bits/s, rounded up to a whole nanosecond. |
+| `call_at(env, time_ns, fn, arg, priority, key)` | Calls `fn(arg)` at this nanosecond, in this phase. A time in the past raises `ValueError`. |
+
+`DistPacketGenerator`, the shapers and the delayers wait with `env.timeout` and add floats. The next port, wire or scheduler rounds the time for its own sums, but the arrival itself stays where the float is, and can come just after the choice of a scheduler. Where exact ties matter, send with a [`ConstantSource`](../building/sources.mdx#constantsource), or put a `Wire` with a positive delay in between.

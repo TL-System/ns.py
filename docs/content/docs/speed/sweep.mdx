@@ -1,0 +1,59 @@
+---
+title: Many runs at once
+description: Run a simulation for many loads and random seeds on all cores, and take its settings from a file.
+---
+
+How long does a packet wait if the link is busy 20, 40, 60 or 80 percent of the time? One run gives one answer for one load and one random seed. For a curve you need many runs, and they do not depend on each other. So each can have its own process, on its own core:
+
+<Figure
+  src="/nspy-figures/sweep.svg"
+  height={470}
+  alt="The mean delay of an M/M/1 queue over the load. Eight dots for each of four loads lie close to the curve of the theory: about 1.0, 1.3, 2.0 and 4.0 seconds. At the load 0.8 the dots are spread the most."
+/>
+
+These are 32 runs of a queue with random arrivals and sizes, known as M/M/1, for which the theory gives the exact mean delay. Each dot is one run. At high load the runs differ more, and a single one would be a poor answer. [`parallel_sweep.py`](../../../../examples/parallel_sweep.py) averages the eight seeds of each load:
+
+```text title="Output"
+load  simulated  theory
+ 0.2    0.999 s  1.000 s
+ 0.4    1.346 s  1.333 s
+ 0.6    2.026 s  2.000 s
+ 0.8    4.126 s  4.000 s
+```
+
+## How it works
+
+Put one run into a function that takes its parameters and returns its result. Python's `ProcessPoolExecutor` then calls it for all pairs of load and seed, one process for each core:
+
+```python
+runs = list(product(LOADS, SEEDS))
+
+# `zip(*runs)` turns the pairs into one list of loads and one of seeds.
+with ProcessPoolExecutor() as pool:
+    delays = dict(zip(runs, pool.map(simulate, *zip(*runs)), strict=True))
+```
+
+- The function builds its own environment and its own `random.Random(seed)`. So the results are the same in any order, and with any number of cores.
+- Return numbers, and not the components. Everything that a process returns is copied.
+- Start the program under `if __name__ == "__main__":`. Each new process imports the file.
+
+One simulation alone cannot use several cores, because its events depend on each other.
+
+## Settings from a file
+
+To change the values of a run and not the program, put them into a YAML file. [`Config`](../../../../ns/utils/config.py) reads its section `params`. This is `config_file.yml`:
+
+```yaml
+params:
+  rate: 8000000        # bits/s
+  places: 4            # packets, the one being sent included
+  packets: 10
+```
+
+Any part of the program then reads `Config().params.rate`. The file is read once, at the first call, and every later call returns the same object. [`config_file.py`](../../../../examples/config_file.py) builds a port with these values:
+
+```text title="Output"
+8 Mbit/s, 4 places: 4 of 10 packets arrive, the last after 4 ms
+```
+
+`Config` takes the name of the file from the environment variable `config_file`. Without it, it takes the option `-c` or `--config` of the command line, and then `config.yml` in the current folder. A file without `params` gives no values, and if `params` or the file is not a mapping of names to values, `Config` raises `ValueError`.

@@ -47,7 +47,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `Network` | [`topos/network.py`](../../../ns/topos/network.py) | Turns a NetworkX graph into hosts, switches and links. | [Network](building/network.mdx) |
-| `read_topo` | [`topos/utils.py`](../../../ns/topos/utils.py) | Reads a GraphML file, such as those in [`internet_topo_zoo`](../../../ns/topos/internet_topo_zoo/), into a graph, with strings as node names. The files there have no hosts. Before you pass one to `Network`, make it a simple graph (`nx.Graph(graph)`), remove self-loops, give every node `type="switch"` and add hosts. | This page |
+| `read_topo` | [`topos/utils.py`](../../../ns/topos/utils.py) | Reads a GraphML file, such as those in [`internet_topo_zoo`](../../../ns/topos/internet_topo_zoo), into a graph, with strings as node names. The files there have no hosts. Before you pass one to `Network`, make it a simple graph (`nx.Graph(graph)`), remove self-loops, give every node `type="switch"` and add hosts. | This page |
 | `generate_flows`, `generate_fib` | [`topos/utils.py`](../../../ns/topos/utils.py) | Make random flows with paths, and write forwarding tables onto the nodes of a graph, for scripts that wire their own switches. | This page |
 
 ### Hosts, ports and links
@@ -55,20 +55,20 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
 | `Host` | [`host/host.py`](../../../ns/host/host.py) | The network card that the flows of one machine share, with one transmit queue. | [Network](building/network.mdx) |
-| `Port` | [`port/port.py`](../../../ns/port/port.py) | A FIFO output with a rate and tail drop. | [Time, sizes and results](building/index.mdx) |
+| `Port` | [`port/port.py`](../../../ns/port/port.py) | A FIFO output with a rate and tail drop. | [Units, limits and results](building/units.mdx) |
 | `Wire` | [`port/wire.py`](../../../ns/port/wire.py) | Adds propagation delay, and can lose packets. | [Links](building/links.mdx) |
 
 ### Switches, demultiplexers and other elements
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `SimplePacketSwitch` | [`switch/switch.py`](../../../ns/switch/switch.py) | A switch with a FIFO buffer on each output. | [Connecting components](building/components.mdx) |
+| `SimplePacketSwitch` | [`switch/switch.py`](../../../ns/switch/switch.py) | A switch with a FIFO buffer on each output. | [Connect components](building/components.mdx) |
 | `FairPacketSwitch` | [`switch/fair.py`](../../../ns/switch/fair.py) | A switch with a scheduler and a bounded buffer on each output. | [Schedulers](queues/schedulers.mdx) |
-| `FlowDemux` | [`demux/flow_demux.py`](../../../ns/demux/flow_demux.py) | Picks the output by flow ID. | [Connecting components](building/components.mdx) |
-| `FIBDemux` | [`demux/fib_demux.py`](../../../ns/demux/fib_demux.py) | Picks the output from a forwarding table (FIB). | [Connecting components](building/components.mdx) |
-| `RandomDemux` | [`demux/random_demux.py`](../../../ns/demux/random_demux.py) | Picks an output at random. | [Connecting components](building/components.mdx) |
-| `Splitter`, `NWaySplitter` | [`utils/splitter.py`](../../../ns/utils/splitter.py) | Send copies of each packet to two or more outputs. | [Connecting components](building/components.mdx) |
-| `Delayer`, `StackDelayer` | [`utils/delayer.py`](../../../ns/utils/delayer.py) | Hold packets for a random time, or for the time to process them one by one, without reordering. | [Connecting components](building/components.mdx) |
+| `FlowDemux` | [`demux/flow_demux.py`](../../../ns/demux/flow_demux.py) | Picks the output by flow ID. | [Connect components](building/components.mdx) |
+| `FIBDemux` | [`demux/fib_demux.py`](../../../ns/demux/fib_demux.py) | Picks the output from a forwarding table (FIB). | [Connect components](building/components.mdx) |
+| `RandomDemux` | [`demux/random_demux.py`](../../../ns/demux/random_demux.py) | Picks an output at random. | [Connect components](building/components.mdx) |
+| `Splitter`, `NWaySplitter` | [`utils/splitter.py`](../../../ns/utils/splitter.py) | Send copies of each packet to two or more outputs. | [Connect components](building/components.mdx) |
+| `Delayer`, `StackDelayer` | [`utils/delayer.py`](../../../ns/utils/delayer.py) | Hold packets for a random time, or for the time to process them one by one, without reordering. | [Connect components](building/components.mdx) |
 
 ### Sources and flows
 
@@ -79,13 +79,13 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `TracePacketGenerator` | [`packet/trace_generator.py`](../../../ns/packet/trace_generator.py) | Replays a trace file. | [Sources](building/sources.mdx) |
 | `BMAP_generator` | [`utils/generators/MAP_MSP_generator.py`](../../../ns/utils/generators/MAP_MSP_generator.py) | Yields intervals of bursty traffic from a Markovian arrival process. | [Sources](building/sources.mdx) |
 | `pareto_onoff_generator` | [`utils/generators/pareto_onoff_generator.py`](../../../ns/utils/generators/pareto_onoff_generator.py) | Yields intervals of Pareto on/off traffic. | [Sources](building/sources.mdx) |
-| `Flow`, `AppType` | [`flow/flow.py`](../../../ns/flow/flow.py) | Describe a flow for TCP and RoCE senders: end points, size, times and kind of application. | [Sources](building/sources.mdx#flows-that-produce-data-over-time) |
+| `Flow`, `AppType` | [`flow/flow.py`](../../../ns/flow/flow.py) | Describe a flow for TCP and RoCE senders: end points, size, times and kind of application. | [Sources](building/sources.mdx#applications-that-write-now-and-then) |
 
 ### Sinks, monitors and traces
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `PacketSink` | [`packet/sink.py`](../../../ns/packet/sink.py) | Receives packets and records delays and counts. | [Time, sizes and results](building/index.mdx#results) |
+| `PacketSink` | [`packet/sink.py`](../../../ns/packet/sink.py) | Receives packets and records delays and counts. | [Units, limits and results](building/units.mdx#results) |
 | `PortMonitor` | [`port/monitor.py`](../../../ns/port/monitor.py) | Samples the queue of a port. | [Monitors and traces](building/monitors.mdx) |
 | `ServerMonitor` | [`scheduler/monitor.py`](../../../ns/scheduler/monitor.py) | Samples the queues of a scheduler by class. | [Monitors and traces](building/monitors.mdx) |
 | `Recorder` | [`utils/recorder.py`](../../../ns/utils/recorder.py) | Records what happens on links and writes CSV files. | [Monitors and traces](building/monitors.mdx#record-a-link-without-days) |
@@ -123,14 +123,14 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | `TCPReno` | [`flow/cc.py`](../../../ns/flow/cc.py) | Reno congestion control. | [TCP](transport/tcp.mdx#reno) |
 | `TCPCubic` | [`flow/cubic.py`](../../../ns/flow/cubic.py) | CUBIC congestion control. | [TCP](transport/tcp.mdx#cubic) |
 | `DCTCP` | [`flow/dctcp.py`](../../../ns/flow/dctcp.py) | DCTCP, which reacts to ECN marks. | [TCP](transport/tcp.mdx#dctcp) |
-| `CongestionControl`, `LossBasedCongestionControl` | [`flow/cc.py`](../../../ns/flow/cc.py) | Base classes for your own congestion control; the second adds the loss handling that Reno and CUBIC share. | [TCP](transport/tcp.mdx#write-your-own) |
-| `RoCEPacketGenerator` | [`packet/roce_generator.py`](../../../ns/packet/roce_generator.py) | A paced Go-back-N sender on the network card. | [RoCE](transport/roce.mdx) |
-| `SelectiveRoCE` | [`packet/roce_generator.py`](../../../ns/packet/roce_generator.py) | A RoCE sender that repeats only missing frames. | [Selective recovery](transport/selective-recovery.mdx) |
+| `CongestionControl`, `LossBasedCongestionControl` | [`flow/cc.py`](../../../ns/flow/cc.py) | Base classes for your own congestion control; the second adds the loss handling that Reno and CUBIC share. | [Write your own congestion control](transport/own.mdx) |
+| `RoCEPacketGenerator` | [`packet/roce_generator.py`](../../../ns/packet/roce_generator.py) | A paced Go-back-N sender on the network card. | [RoCE with Go-back-N](transport/roce.mdx) |
+| `SelectiveRoCE` | [`packet/roce_generator.py`](../../../ns/packet/roce_generator.py) | A RoCE sender that repeats only missing frames. | [RoCE with selective recovery](transport/selective-recovery.mdx) |
 | `DCQCN` | [`flow/dcqcn.py`](../../../ns/flow/dcqcn.py) | Sets the pace of a RoCE sender from ECN echoes. | [DCQCN](transport/dcqcn.mdx) |
-| `DCQCNSource` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | A paced source that slows down on congestion notifications. | [DCQCN](transport/dcqcn.mdx#dcqcnsource) |
+| `DCQCNSource` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | A paced source that slows down on congestion notifications. | [DCQCN](transport/dcqcn.mdx#with-dcqcnsource) |
 | `HPCC` | [`flow/hpcc.py`](../../../ns/flow/hpcc.py) | Sets window and pace of a RoCE sender from switch telemetry. | [HPCC](transport/hpcc.mdx) |
 | `SwiftRoCE`, `Swift` | [`packet/swift.py`](../../../ns/packet/swift.py), [`flow/swift.py`](../../../ns/flow/swift.py) | A RoCE sender and its controller, which react to delay. | [Swift](transport/swift.mdx) |
-| `PLB` | [`flow/plb.py`](../../../ns/flow/plb.py) | Moves a Swift flow off a congested path. | [PLB](transport/plb.mdx) |
+| `PLB` | [`flow/plb.py`](../../../ns/flow/plb.py) | Moves a Swift flow off a congested path. | [Protective load balancing](transport/plb.mdx) |
 | `FalconRoCE`, `Falcon` | [`packet/falcon.py`](../../../ns/packet/falcon.py), [`flow/falcon.py`](../../../ns/flow/falcon.py) | A sender that repeats single packets, and its rules. | [Falcon](transport/falcon.mdx) |
 | `NSCC` | [`flow/nscc.py`](../../../ns/flow/nscc.py) | Sets the window of a `SelectiveRoCE` sender from ECN marks and delay. | [NSCC](transport/nscc.mdx) |
 
@@ -140,11 +140,11 @@ A scheduler is the sending side of a link with a queue per class of packets. `EC
 | --- | --- | --- | --- |
 | `TCPSink` | [`packet/tcp_sink.py`](../../../ns/packet/tcp_sink.py) | Receives TCP data and returns ACKs. | [TCP in detail](transport/tcp-timing.mdx#what-the-receiver-acknowledges) |
 | `SackSink` | [`packet/tcp_sack.py`](../../../ns/packet/tcp_sack.py) | Receives TCP data and reports in each ACK what arrived beyond a gap. | [TCP with SACK](transport/sack.mdx#what-the-receiver-reports) |
-| `RoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Accepts bytes in order, and reports progress and gaps. | [RoCE](transport/roce.mdx#sink) |
-| `SelectiveRoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Keeps out-of-order frames for a `SelectiveRoCE` sender. | [Selective recovery](transport/selective-recovery.mdx#sink) |
+| `RoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Accepts bytes in order, and reports progress and gaps. | [RoCE with Go-back-N](transport/roce.mdx#settings) |
+| `SelectiveRoCESink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | Keeps out-of-order frames for a `SelectiveRoCE` sender. | [RoCE with selective recovery](transport/selective-recovery.mdx#settings) |
 | `SwiftSink` | [`packet/roce_sink.py`](../../../ns/packet/roce_sink.py) | The receiver of a `SwiftRoCE` sender. | [Swift](transport/swift.mdx#sink) |
 | `FalconSink` | [`packet/falcon.py`](../../../ns/packet/falcon.py) | The receiver of a `FalconRoCE` sender. | [Falcon](transport/falcon.mdx#replies) |
-| `DCQCNSink` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | The receiver of a `DCQCNSource`. | [DCQCN](transport/dcqcn.mdx#dcqcnsink) |
+| `DCQCNSink` | [`packet/dcqcn_source.py`](../../../ns/packet/dcqcn_source.py) | The receiver of a `DCQCNSource`. | [DCQCN](transport/dcqcn.mdx#with-dcqcnsource) |
 
 ## Topologies and routing
 
@@ -152,18 +152,18 @@ Each `build` function returns a NetworkX graph.
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `fattree.build` | [`topos/fattree.py`](../../../ns/topos/fattree.py) | A fat tree. | [Topologies and paths](routing/topologies.mdx#builders) |
-| `leaf_spine.build` | [`topos/leaf_spine.py`](../../../ns/topos/leaf_spine.py) | A leaf-spine network. | [Topologies and paths](routing/topologies.mdx#builders) |
+| `fattree.build` | [`topos/fattree.py`](../../../ns/topos/fattree.py) | A fat tree. | [Topologies](routing/topologies.mdx#builders) |
+| `leaf_spine.build` | [`topos/leaf_spine.py`](../../../ns/topos/leaf_spine.py) | A leaf-spine network. | [Topologies](routing/topologies.mdx#builders) |
 | `rail.build` | [`topos/rail.py`](../../../ns/topos/rail.py) | A rail-optimized GPU fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
-| `dragonfly.build` | [`topos/dragonfly.py`](../../../ns/topos/dragonfly.py) | Fully meshed groups of routers. | [Topologies and paths](routing/topologies.mdx#builders) |
-| `torus.build` | [`topos/torus.py`](../../../ns/topos/torus.py) | A ring, grid or cube that wraps around. | [Topologies and paths](routing/topologies.mdx#builders) |
-| `shortest_path`, `all_shortest_paths`, `ecmp` | [`topos/routing.py`](../../../ns/topos/routing.py) | Find paths, and pick one per flow by a hash. | [Topologies and paths](routing/topologies.mdx#paths) |
-| `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Topologies and paths](routing/topologies.mdx#paths) |
+| `dragonfly.build` | [`topos/dragonfly.py`](../../../ns/topos/dragonfly.py) | Fully meshed groups of routers. | [Topologies](routing/topologies.mdx#builders) |
+| `torus.build` | [`topos/torus.py`](../../../ns/topos/torus.py) | A ring, grid or cube that wraps around. | [Topologies](routing/topologies.mdx#builders) |
+| `shortest_path`, `all_shortest_paths`, `ecmp` | [`topos/routing.py`](../../../ns/topos/routing.py) | Find paths, and pick one per flow by a hash. | [Paths and ECMP](routing/ecmp.mdx#find-paths-and-use-one) |
+| `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Paths and ECMP](routing/ecmp.mdx#find-paths-and-use-one) |
 | `rail.ECMP` | [`topos/rail.py`](../../../ns/topos/rail.py) | Data and reply paths on a rail fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
-| `Network.spray` | [`topos/network.py`](../../../ns/topos/network.py) | Spreads the packets of one flow over several paths. | [Spraying](routing/spraying.mdx) |
-| `Network.route_by_label` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/flow_label.py`](../../../ns/demux/flow_label.py) | Lets every switch choose by a hash of the flow label. | [PLB](transport/plb.mdx#routing-by-label) |
+| `Network.spray` | [`topos/network.py`](../../../ns/topos/network.py) | Spreads the packets of one flow over several paths. | [Per-packet spraying](routing/spraying.mdx) |
+| `Network.route_by_label` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/flow_label.py`](../../../ns/demux/flow_label.py) | Lets every switch choose by a hash of the flow label. | [Protective load balancing](transport/plb.mdx#routing-by-label) |
 | `Network.route_adaptive` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/adaptive.py`](../../../ns/demux/adaptive.py) | Lets every switch send each packet to a short queue among equal links. The network needs `adaptive=True`. | [Adaptive routing](routing/adaptive.mdx) |
-| `spray`, `spray_flow_key` | [`topos/routing.py`](../../../ns/topos/routing.py) | Say which path packet number n takes, without a network, and give the flow key that Days would use. | [Spraying](routing/spraying.mdx#one-path-for-packet-number-n) |
+| `spray`, `spray_flow_key` | [`topos/routing.py`](../../../ns/topos/routing.py) | Say which path packet number n takes, without a network, and give the flow key that Days would use. | [Per-packet spraying](routing/spraying.mdx#one-path-for-packet-number-n) |
 
 ## Collectives
 
@@ -171,14 +171,14 @@ A collective is a data exchange among a group of hosts. A schedule is the list o
 
 | Name | File | What it is for | Explained in |
 | --- | --- | --- | --- |
-| `ring_all_reduce`, `ring_all_gather`, `ring_reduce_scatter`, `ring_broadcast` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | Schedules that pass blocks around a ring. | [Collectives](collectives/index.mdx) |
-| `halving_doubling_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce between changing pairs of ranks. | [Collectives](collectives/index.mdx) |
+| `ring_all_reduce`, `ring_all_gather`, `ring_reduce_scatter`, `ring_broadcast` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | Schedules that pass blocks around a ring. | [All schedules](collectives/schedules.mdx) |
+| `halving_doubling_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce between changing pairs of ranks. | [All schedules](collectives/schedules.mdx) |
 | `hierarchical_all_reduce` | [`collectives/exchange.py`](../../../ns/collectives/exchange.py) | An AllReduce inside each server first. | [NVLink](collectives/nvlink.mdx) |
-| `double_tree_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce over two trees. | [Collectives](collectives/index.mdx) |
+| `double_tree_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce over two trees. | [All schedules](collectives/schedules.mdx) |
 | `nvls_all_reduce` | [`collectives/tree.py`](../../../ns/collectives/tree.py) | An AllReduce in which the NVLink switch adds. | [NVLink](collectives/nvlink.mdx#nvls-the-switch-adds-the-vectors) |
-| `send_recv`, `all_to_all`, `expert_all_to_all` | [`collectives/direct.py`](../../../ns/collectives/direct.py) | Schedules of direct messages. | [Collectives](collectives/index.mdx) |
-| `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [Collectives](collectives/index.mdx#details) |
-| `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Collectives](collectives/index.mdx#run-a-schedule) |
+| `send_recv`, `all_to_all`, `expert_all_to_all` | [`collectives/direct.py`](../../../ns/collectives/direct.py) | Schedules of direct messages. | [All schedules](collectives/schedules.mdx) |
+| `Message` | [`collectives/message.py`](../../../ns/collectives/message.py) | One message, for a schedule that you write by hand. | [All schedules](collectives/schedules.mdx#write-your-own) |
+| `Collective` | [`collectives/runner.py`](../../../ns/collectives/runner.py) | Runs a schedule over TCP or RoCE on a `Network`. | [Run an AllReduce](collectives/run.mdx#run-a-schedule) |
 | `NVLink` | [`collectives/nvlink.py`](../../../ns/collectives/nvlink.py) | Times the messages inside a server, over NVLink (the link between its GPUs). | [NVLink](collectives/nvlink.mdx) |
 | `RendezvousCollective`, `Rendezvous` | [`collectives/rendezvous.py`](../../../ns/collectives/rendezvous.py) | Runs a schedule in which receivers send a clear-to-send for each free buffer. | [Clear-to-send](collectives/clear-to-send.mdx) |
 
@@ -191,14 +191,15 @@ A collective is a data exchange among a group of hosts. A schedule is the list o
 
 ## For your own components
 
-These are the building blocks of the components above. [Writing components](building/own-components.mdx) shows how to make one, and [events](architecture/events.mdx) how events are ordered.
+These are the building blocks of the components above. [Write a component](building/own-components.mdx) shows how to make one, and [events](architecture/events.mdx) how events are ordered.
 
 | Name | File | What it is for |
 | --- | --- | --- |
 | `Scheduler` | [`scheduler/base.py`](../../../ns/scheduler/base.py) | The base class of the six schedulers. |
+| `Tap` | [`utils/recorder.py`](../../../ns/utils/recorder.py) | `Tap(function)` as an `out` calls your function with each packet. The function must pass the packet on to the next component itself, or it ends there. |
 | `Timer` | [`utils/timer.py`](../../../ns/utils/timer.py) | A one-shot timer that can be restarted, as for retransmission timeouts. |
 | `TaggedStore` | [`utils/taggedstore.py`](../../../ns/utils/taggedstore.py) | A `simpy.Store` that hands out items in the order of their tags. |
 | `to_ns`, `seconds`, `serialization_ns` | [`utils/schedule.py`](../../../ns/utils/schedule.py) | Convert between seconds and whole nanoseconds, and give the time to send `size` bytes at `rate` bits/s. |
 | `Origin`, `call_at`, `processed` | [`utils/schedule.py`](../../../ns/utils/schedule.py) | Order events of one nanosecond, schedule a call, and return an accepted event from `put`. |
-| `remove_packet` | [`utils/retained_store.py`](../../../ns/utils/retained_store.py) | Releases a packet in [a shared buffer](building/shared-buffers.mdx#write-your-own-consumer). |
+| `remove_packet` | [`utils/retained_store.py`](../../../ns/utils/retained_store.py) | Releases a packet in [a shared buffer](building/shared-buffers.mdx#write-your-own-last-stage). |
 | `Config` | [`utils/config.py`](../../../ns/utils/config.py) | One shared object that reads the parameters of a script from a YAML file. |

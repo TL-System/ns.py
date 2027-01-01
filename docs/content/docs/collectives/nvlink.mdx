@@ -3,11 +3,17 @@ title: NVLink
 description: Time the messages between GPUs of one server by a formula, and run hierarchical and NVLS AllReduce.
 ---
 
-NVLink is NVIDIA's fast link between the GPUs of one server, joined by a switch called the NVSwitch. With [`NVLink`](../../../../ns/collectives/nvlink.py), a [collective](index.mdx) times a message between two GPUs of one server by a formula, without packets or queues, while messages between servers still cross the network. Use it for GPU clusters.
+Two servers with two GPUs each need the sum of four vectors. Inside a server the GPUs have a fast link, and between the servers is a slower network. So the GPUs first add up inside, then between the servers, and then share the result inside:
 
-## A hierarchical AllReduce
+<Figure
+  src="/nspy-figures/hierarchical.svg"
+  height={289}
+  alt="Three panels with two servers of two GPUs. In phase 1 GPUs 0 and 1 exchange data, and so do 2 and 3. In phase 2 GPU 0 exchanges with 2, and 1 with 3. Phase 3 is like phase 1."
+/>
 
-Here the GPUs reduce and scatter inside their server, exchange blocks over TCP between servers, then gather inside the server. The rail fabric (a GPU network with one link per GPU) has two servers of two GPUs.
+In this way fewer bytes cross between the servers than in one ring over all four.
+
+The fast link is NVIDIA's NVLink, and the GPUs of a server are joined by a switch called the NVSwitch. With [`NVLink`](../../../../ns/collectives/nvlink.py), ns.py times a message inside a server by a formula, without packets or queues. Messages between servers cross the network as packets. This program does both, on a [rail network](../routing/topologies.mdx), in which the GPUs with the same number in each server share a switch:
 
 ```python title="hierarchical.py"
 import simpy
@@ -36,16 +42,28 @@ print(run.completion_time)  # in seconds
 
 Pass the rail graph to `Network` once. When the collective starts, it reads the `server` attribute of each participating host from `net.graph`. `rail.build` sets it, and on your own graph every participating host needs it. Without `nvlink=`, every message goes through the network.
 
-Pass the schedule object that the function returned to `Collective`. Copying its messages into a plain list loses the NVLink timing rules of the collective.
+Three examples show what this changes. [`nvlink.py`](../../../../examples/collectives/nvlink.py) sends one message both ways, over NVLink at 80 Gbit/s and over a network at 8 Gbit/s:
 
-## Parameters
+```text title="Output"
+one message, arrival time (µs)
+   bytes    NVLink   network
+     100     0.070     1.200
+    1000     0.250     3.000
+   48000     4.950    50.000
+
+all-to-all of 48,000 bytes on 4 GPUs of one server: 3.750 µs
+```
+
+[`hierarchical.py`](../../../../examples/collectives/hierarchical.py) counts the bytes that cross between the servers, 48,000 against 72,000 in a ring, and [`nvls.py`](../../../../examples/collectives/nvls.py) lets the switch in the server add.
+
+## Settings
 
 `NVLink(rate, delay, *, mtu=1000, model="port")`
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `rate` | Link rate in bits/s, a positive whole number. | required |
-| `delay` | Propagation delay of one hop in seconds, at least 1 ns after rounding. | required |
+| `rate` | Link rate in bits/s, a positive whole number. | Required |
+| `delay` | Propagation delay of one hop in seconds, at least 1 ns after rounding. | Required |
 | `mtu` | Largest packet in bytes. | 1000 |
 | `model` | How the sends of an all-to-all share a port: `"port"` or `"load"`. | `"port"` |
 
@@ -68,7 +86,7 @@ Port bytes is the size of the message itself, except in an all-to-all:
 
 ## When a local message completes
 
-`run.started[i]` is the release time of message `i`. The sender's `acked[i]` fires before the receiver's `received[i]`, by the shortest delay of any message for that directed pair of GPUs minus 1 ns. As in Days, the simulator that ns.py [compares with](../days/index.mdx), this counts all collectives of the run that share the `NVLink` object. An arrival comes before a sender timer at the same instant. `done` waits for both ends.
+`run.started[i]` is the release time of message `i`. The sender's `acked[i]` fires before the receiver's `received[i]`, by the shortest delay of any message for that directed pair of GPUs minus 1 ns. As in Days, the simulator that ns.py [compares with](../days/check.mdx), this counts all collectives of the run that share the `NVLink` object. An arrival comes before a sender timer at the same instant. `done` waits for both ends.
 
 As in Days, a ring that runs entirely on one server (all ranks) is timed as a whole, with one timer per rank. Its messages share the finish time of the rank and have no individual releases, so `started` stays empty. Each step of such a ring takes the delay of one block of `size // ranks // channels` bytes, with all channels on the port. A ring too small for one byte per block raises `ValueError`. Without `channels=`, Days counts one channel per rank.
 
@@ -80,14 +98,10 @@ For two GPUs on one server, call `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)
 
 | Argument | Meaning | Default |
 | --- | --- | --- |
-| `ranks`, `size` | Number of ranks and whole vector in bytes. | required |
+| `ranks`, `size` | Number of ranks and whole vector in bytes. | Required |
 | `head` | Rank that stands for the switch. | 0 |
 | `reduce` | Reduction time in seconds per stripe. | 0 |
 | `heads` | Distinct ranks that take turns as head. Used in place of `head`. | `None` |
 | `chunk_bytes` | Bytes per head in a full round, one chunk for every head. | `None`: the whole vector |
 
 The last, partial round is divided among the heads and rounded up to a multiple of 16 KiB per stripe. The stripes do not wait for one another. A run without `nvlink=` ignores `reduce`, and then the head needs a network link as fast as the switch. To repeat a Days run, pass its positive `reduce_ns` in seconds: the default in ns.py is zero.
-
-## Examples and source
-
-[`nvlink.py`](../../../../examples/collectives/nvlink.py) compares NVLink with the network, [`hierarchical.py`](../../../../examples/collectives/hierarchical.py) compares the hierarchical AllReduce with a ring, and [`nvls.py`](../../../../examples/collectives/nvls.py) uses one and four heads. The source is [`nvlink.py`](../../../../ns/collectives/nvlink.py).

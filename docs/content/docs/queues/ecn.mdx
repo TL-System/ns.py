@@ -1,76 +1,129 @@
 ---
 title: ECN marking
-description: Mark packets that find a long queue, so that senders slow down before anything is dropped.
+description: Mark packets while the queue still has room, so that senders slow down before anything is dropped.
 ---
 
-With Explicit Congestion Notification (ECN), a queue sets a mark, "congestion experienced" (`ce`), on packets while it still has room. The receiver reports the marks back and the sender slows down. In ns.py an [`ECNRamp`](../../../../ns/scheduler/ecn.py) says when to mark, and you give it to a scheduler, a switch or a `Network` as `ecn=`.
+A sender puts 16 Gbit/s into a port that sends 8 Gbit/s. The queue at the port grows, and the sender learns of it only when the queue is full and a packet is lost. With Explicit Congestion Notification (ECN) it learns earlier, because the queue marks packets for which it still has room:
 
-Ten packets of 1000 bytes arrive at once. The queue marks none below 2000 bytes, all from 6000 bytes, and some at random between:
+<Figure
+  src="/nspy-figures/ecn.svg"
+  height={246}
+  alt="A sender, a port with a queue and a receiver. Step 1: the port marks the packets that find a long queue. Step 2: the receiver reports the marks in its ACKs. Step 3: the sender slows down."
+/>
+
+The port does the first step: it sets `packet.ce`, "congestion experienced". The other two belong to the transport. [DCTCP](../transport/tcp.mdx) makes its window smaller by the share of marked bytes, and [DCQCN](../transport/dcqcn.mdx) lowers its rate after each report.
+
+## A queue that fills up
+
+Here the sender does not react, so that the queue passes through every state. An [`ECNRamp`](../../../../ns/scheduler/ecn.py) with two thresholds decides on the marks, and a log in front of the port notes what each packet found:
 
 ```python title="marking.py"
 import simpy
 
-from ns.packet.packet import Packet
+from ns.host.host import Host
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.fifo import FIFOServer
 
 
-class Marks:
-    """Note whether each packet was marked."""
+class Log:
+    """Pass packets on to the queue, and note what becomes of each."""
 
-    marks = ""
+    def __init__(self, env, queue):
+        self.env, self.queue = env, queue
+        self.arrivals = []
 
     def put(self, packet):
-        self.marks += "x" if packet.ce else "."
+        depth = self.queue.byte_size(0) + packet.size
+        accepted = self.queue.put(packet)
+        fate = "drop" if accepted is None else "mark" if packet.ce else "-"
+        self.arrivals.append((self.env.now, depth, fate))
+        return accepted
 
 
 env = simpy.Environment()
-ramp = ECNRamp(kmin=2000, kmax=6000, pmax=0.5, capacity=8000, seed=1)
-queue = FIFOServer(env, 8e9, ecn=ramp)
-queue.out = sink = Marks()
 
-for packet_id in range(10):
-    queue.put(Packet(env.now, 1000, packet_id))
+# The port sends 8 Gbit/s: 1 us for a packet of 1000 bytes.
+ramp = ECNRamp(kmin=2000, kmax=6000, pmax=0.5, capacity=8000, seed=7)
+queue = FIFOServer(env, rate=8e9, ecn=ramp)
+queue.out = sink = PacketSink(env)
+
+# The sender is twice as fast: 20 packets, one every 0.5 us.
+sender = Host(env, rate=16e9)
+sender.out = log = Log(env, queue)
+ConstantSource(sender, packet_size=1000, interval=0.5e-6, size=20_000)
+
 env.run()
 
-print("Marks:", sink.marks)
-print("Dropped:", queue.packets_dropped)
+for depth in range(1000, 10_000, 1000):
+    fates = [fate for _, found, fate in log.arrivals if found == depth]
+    print(f"{depth} bytes waiting: {' '.join(fates)}")
+print("Received:", sink.packets_received[0])
 ```
 
 ```text title="Output"
-Marks: ...xxxxx
-Dropped: 2
+1000 bytes waiting: - -
+2000 bytes waiting: - -
+3000 bytes waiting: - -
+4000 bytes waiting: mark -
+5000 bytes waiting: mark -
+6000 bytes waiting: mark mark
+7000 bytes waiting: mark mark
+8000 bytes waiting: mark mark mark mark
+9000 bytes waiting: drop drop
+Received: 18
 ```
 
-## Parameters
+A packet arrives every 0.5 µs and one leaves every 1 µs, so every second arrival finds 1000 bytes more. Below 2000 bytes nothing is marked, from 6000 bytes everything, and in between some packets at random. A packet that would bring the queue above 8000 bytes is dropped:
 
-`ECNRamp(kmin, kmax, pmax, capacity, seed=0, mark_at="arrival")`, with `1 <= kmin <= kmax <= capacity`.
+<Figure
+  src="/nspy-figures/ecn-run.svg"
+  height={480}
+  alt="The bytes that wait at the port over time. They rise by 1000 bytes per microsecond to 8000 bytes at 8 microseconds, and fall again after the last packet has arrived at 10 microseconds. Dots are arriving packets: unmarked below 4000 bytes, half of them marked at 4000 and 5000 bytes, all marked from 6000 bytes. Two crosses above 8000 bytes are dropped packets."
+/>
 
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `kmin` | Depth in bytes below which nothing is marked. | Required |
-| `kmax` | Depth in bytes from which everything is marked. | Required |
-| `pmax` | Probability approached just below `kmax`, above 0 and at most 1. | Required |
-| `capacity` | Most bytes waiting in the queue. It replaces `waiting_limit`. | Required |
-| `seed` | Chooses the sequence of random draws. | 0 |
-| `mark_at` | When the ramp decides: at `"arrival"` or at `"departure"`. | `"arrival"` |
+Dots are arriving packets: blue without a mark, orange with one. A cross is a dropped packet.
 
-## Marking rule
+## The rule
 
-The depth `d` is the waiting bytes of all classes, including the arriving packet and excluding the packet in service.
+The depth `d` is the number of waiting bytes of all classes. It includes the arriving packet and leaves out the packet that is being sent.
 
-| Depth | Marking probability |
+| Depth | Probability of a mark |
 | --- | --- |
 | Below `kmin` | 0 |
 | From `kmin` to below `kmax` | `pmax * (d - kmin) / (kmax - kmin)` |
-| At or above `kmax` | 1 |
-| Above `capacity` | The packet is dropped. An exact fit is allowed. |
+| `kmax` and above | 1 |
+| Above `capacity` | The packet is dropped. An exact fit is accepted. |
 
-For a step, a threshold with no ramp, use equal thresholds and `pmax=1`.
+A single run shows little of a probability. [`examples/ecn.py`](../../../../examples/ecn.py) sends eight packets at once through the same ramp, with 2000 seeds, and counts the marks at each depth:
+
+<Figure
+  src="/nspy-figures/ecn-ramp.svg"
+  height={430}
+  alt="The share of marked packets for each depth from 1000 to 8000 bytes, as dots close to the line of the formula: 0 up to 2000 bytes, then 0.13, 0.25 and 0.40 at 3000, 4000 and 5000 bytes, then 1 from 6000 bytes."
+/>
+
+With equal thresholds and `pmax=1`, the ramp becomes a step: every packet from that depth on is marked. DCTCP is usually run with a step.
+
+## Settings
+
+Give the ramp to a scheduler, a switch or a [`Network`](../building/network.mdx) as `ecn=`. Its signature is `ECNRamp(kmin, kmax, pmax, capacity, seed=0, *, mark_at="arrival")`.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `kmin` | Depth in bytes below which nothing is marked. At least 1. | Required |
+| `kmax` | Depth in bytes from which everything is marked. At least `kmin`. | Required |
+| `pmax` | Probability just below `kmax`. Above 0, at most 1, and 1 for a step. | Required |
+| `capacity` | Most bytes that may wait. At least `kmax`. It replaces `waiting_limit`. | Required |
+| `seed` | Chooses the random draws. | 0 |
+| `mark_at` | Decide at `"arrival"` or at `"departure"`. | `"arrival"` |
+
+Other values raise `ValueError`.
 
 ## Mark at departure
 
-By default the ramp decides when a packet joins the queue, so a mark tells of the queue before it. With `mark_at="departure"` it decides when the transmission of the packet starts, from the bytes that it leaves behind. The sender then hears of a growing queue earlier. Section 3.6.4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf) recommends this.
+By default the ramp decides when a packet joins the queue, and the mark waits with the packet until it is sent. With `mark_at="departure"` it decides when the transmission of a packet starts, from the bytes that the packet leaves behind. The sender hears of a growing queue earlier. Section 3.6.4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf) recommends this. Eight packets arrive at once, and the threshold is 4000 bytes:
 
 ```python title="departure.py"
 import simpy
@@ -91,7 +144,9 @@ class Marks:
 
 for mark_at in ("arrival", "departure"):
     env = simpy.Environment()
-    ramp = ECNRamp(kmin=4000, kmax=4000, pmax=1, capacity=8000, mark_at=mark_at)
+    ramp = ECNRamp(
+        kmin=4000, kmax=4000, pmax=1, capacity=8000, mark_at=mark_at
+    )
     queue = FIFOServer(env, 8e9, ecn=ramp)
     queue.out = sink = Marks()
     for packet_id in range(8):
@@ -105,18 +160,18 @@ arrival   ...xxxxx
 departure xxxx....
 ```
 
-The leaving packet itself does not count, so a packet that leaves an empty queue behind is never marked. The bytes of all classes count, and so do packets that arrive in the same nanosecond. `capacity` is tested at arrival in both cases. Marks at departure do not go together with [credits](credits.mdx).
+On arrival, the fourth packet is the first that finds 4000 bytes, itself included. At departure the first packet leaves 7000 bytes behind and is marked, the fourth leaves 4000, and the fifth only 3000. The marks travel with the first packets of the burst instead of the last ones.
 
-## Which packets get marked
+A packet that leaves an empty queue behind is never marked. Packets that arrive in the nanosecond of the decision count. `capacity` is tested at arrival in both cases. A scheduler with [credits](credits.mdx) marks only at arrival and refuses `"departure"` with `ValueError`.
 
-As in Days, a network simulator written in Rust by the same author, every data packet can get `ce`, including data from senders that ignore ECN. This differs from RFC 3168 §5. ACKs, NACKs and CNPs (the replies that report arrivals, losses and congestion) take space and never get a mark. An earlier mark survives every later hop.
+## Which packets are marked
 
-For a port with an explicit `Origin` (as in a `Network`), the seed, the origin's number and the transmission ID `packet.uid` determine each draw, as in Days. Other ports, and packets without a `uid`, take successive draws from the ramp. So give each run a new `ECNRamp` to repeat its marks.
+Every data packet can be marked, also one whose sender ignores ECN. The standard, RFC 3168, Section 5, marks only packets whose sender has said that it understands marks. ACKs, NACKs and CNPs, the replies that report arrivals, losses and congestion, take space in the queue and are never marked. A mark stays on a packet over all later hops.
 
-## Switches and flow control
+In a `Network`, the seed, the number of the port and the `uid` of the packet determine each draw, as in Days, the simulator whose packet records ns.py [reproduces](../days/check.mdx). Ports without a number of their own, and packets without a `uid`, take one draw after the other from the ramp. Give each run a new `ECNRamp`, so that it repeats its marks.
 
-Each scheduler accepts `ecn`, and either [`pfc`](pfc.mdx) or [`credit`](credits.mdx). With any of these, or with `telemetry=True` for [HPCC](../transport/hpcc.mdx), a `SimplePacketSwitch` uses a `FIFOServer` per output, with the same counters as a `FairPacketSwitch`. Otherwise each output is a `Port`, which needs one event per packet. A queue that rejects a packet gives it no buffer slot.
+## Together with other mechanisms
 
-If stages [share one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), give `ecn` to the slowest one.
+A scheduler takes `ecn` together with [`pfc`](pfc.mdx) or with [`credit`](credits.mdx). A `SimplePacketSwitch` with one of these, or with `telemetry=True` for [HPCC](../transport/hpcc.mdx), has a `FIFOServer` at each output instead of a `Port`. The counters are those of a `FairPacketSwitch`, and each packet costs one event more. A queue that refuses a packet gives it no place in the buffer of the switch.
 
-The [ECN example](../../../../examples/ecn.py) compares a step and a ramp, and [DCTCP](../transport/tcp.mdx) and [DCQCN](../transport/dcqcn.mdx) react to the marks.
+When several stages [share one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), the slowest one gets `ecn`, because the packets wait there.

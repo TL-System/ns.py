@@ -3,9 +3,15 @@ title: Protective load balancing
 description: Let a Swift flow leave a congested path by changing the flow label that switches hash.
 ---
 
-ECMP (equal-cost multipath) hashes each flow onto one of several equal paths. Two large flows can land on the same path and stay there while others are idle. With PLB (protective load balancing), a [Swift](swift.mdx) sender that keeps seeing long delays changes its **flow label**, a 20-bit number in every packet that the switches include in the hash. Its next packets then most likely take another path.
+[ECMP](../routing/ecmp.mdx) gives each flow a path by a hash. Two large flows can get the same one and stay there, while another path is idle. The sender notices that something is wrong, because its packets are late again and again. With protective load balancing (PLB) it then changes its **flow label**, a number of 20 bits in every packet, which the switches include in the hash. So the next packets most likely take another way:
 
-Two flows start on the same uplink of a fat tree. The program prints when each one finishes:
+<Figure
+  src="/nspy-figures/plb.svg"
+  height={220}
+  alt="Two flows from two hosts cross two switches in the middle. Before, both take the upper one. After a new label, the pink flow takes the lower one."
+/>
+
+PLB works with [Swift](swift.mdx) and [Falcon](falcon.mdx), which measure the delay. In this program two flows start on the same link of a fat tree, and it prints when each is done:
 
 ```python title="plb.py"
 import simpy
@@ -26,21 +32,41 @@ for balance in (False, True):
     net = Network(env, graph, rate=8e9, delay=500e-9)
     senders = []
 
-    # Hosts 20 and 21 share an edge switch. Hosts 33 and 35 are in another pod.
+    # Hosts 20 and 21 share a switch. Hosts 33 and 35 are in another pod.
     for flow_id, src, dst in ((0, 20, 35), (1, 21, 33)):
-        net.route_by_label(flow_id, all_shortest_paths(graph, src, dst), seed=4)
+        net.route_by_label(
+            flow_id, all_shortest_paths(graph, src, dst), seed=4
+        )
         flow = Flow(flow_id, src, dst, size=1_000_000)
-        sink = SwiftSink(env, host=net.hosts[dst], size=1_000_000, rx_service_rate=8e9)
-        cc = Swift(base_target_ns=15_000, hop_ns=0, initial_cwnd=8, ema_alpha=0.5)
+        sink = SwiftSink(
+            env, host=net.hosts[dst], size=1_000_000, rx_service_rate=8e9
+        )
+        cc = Swift(
+            base_target_ns=15_000, hop_ns=0, initial_cwnd=8, ema_alpha=0.5
+        )
         plb = PLB(attempt_threshold=3) if balance else None
         host = net.hosts[src]
         senders.append(
-            SwiftRoCE(env, flow, host=host, mtu=1000, rto=200e-6, cc=cc, sink=sink, plb=plb)
+            SwiftRoCE(
+                env,
+                flow,
+                host=host,
+                mtu=1000,
+                rto=200e-6,
+                cc=cc,
+                sink=sink,
+                plb=plb,
+            )
         )
 
     for sender in senders:
         env.run(until=sender.action)
-        print("PLB" if balance else "no PLB", sender.flow.fid, round(env.now * 1e6), "us")
+        print(
+            "PLB" if balance else "no PLB",
+            sender.flow.fid,
+            round(env.now * 1e6),
+            "us",
+        )
 ```
 
 ```text title="Output"
@@ -50,7 +76,9 @@ PLB 0 1198 us
 PLB 1 1268 us
 ```
 
-[`PLB`](../../../../ns/flow/plb.py) follows section 10.4 of the Falcon Networking Transport Protocol Specification 1.2.0 (Open Compute Project). Give each flow its own.
+1 MB needs 1 ms on a link of 8 Gbit/s, so two flows on one link need 2 ms. With PLB one of them soon moves, and both are done after about 1.2 ms.
+
+The rules of [`PLB`](../../../../ns/flow/plb.py) are those of section 10.4 of the Falcon Networking Transport Protocol Specification 1.2.0 (Open Compute Project). Give each flow its own.
 
 ## Routing by label
 
@@ -81,4 +109,4 @@ A round ends when as many packets are acknowledged as the congestion window held
 
 Packets on the new path can overtake those on the old one. Go-back-N takes that for a loss: the receiver sends a NACK, the window shrinks, and some packets are sent again. In the program, flow 1 repeats 7 packets.
 
-[`examples/plb.py`](../../../../examples/plb.py) counts the moves and the repeats of both flows.
+[`plb.py`](../../../../examples/plb.py) counts the moves and the repeated packets of both flows.

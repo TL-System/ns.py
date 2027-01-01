@@ -1,0 +1,23 @@
+---
+title: 5. Transport
+description: How a sender finds out how fast it may send, and what it does when a packet is lost.
+---
+
+A sender does not see the queues on its way. It sees only what comes back. If a queue is full, the next packet may be lost, or marked, or late, or carry a note from the switch. Every transport in this chapter reads one or two of these signs, and that is the main difference between them:
+
+<Figure
+  src="/nspy-figures/signals.svg"
+  height={312}
+  alt="Five rows. In each, a packet enters a switch with a full queue and comes out differently. Lost: Reno, CUBIC and Go-back-N. Marked: DCTCP, DCQCN and NSCC. Late: Swift, Falcon, BBR and NSCC. With the load of the link: HPCC. Only its headers: selective recovery and NSCC."
+/>
+
+After this chapter you can choose a transport for an experiment, set it up at both ends, and read its window or its rate while it runs. You can also write one of your own.
+
+- [TCP](tcp.mdx): Reno, CUBIC and DCTCP. [TCP in detail](tcp-timing.mdx) has the exact rules, and [TCP with SACK](sack.mdx) repairs many losses at once.
+- [BBR](bbr.mdx): a sender that measures the path.
+- [RoCE with Go-back-N](roce.mdx) and [with selective recovery](selective-recovery.mdx): reliable transport in the network card.
+- [DCQCN](dcqcn.mdx), [HPCC](hpcc.mdx), [Swift](swift.mdx) and [NSCC](nscc.mdx): congestion control for RoCE, by marks, by notes of the switches, by delay, and by marks and delay together.
+- [Protective load balancing](plb.mdx): a flow that leaves a full path.
+- [Falcon](falcon.mdx): single packets repaired, with the windows of Swift.
+- [Write your own congestion control](own.mdx): ten lines, and a test beside Reno.
+- [Four congestion controls on one link](compare.mdx): the queue under Reno, CUBIC, DCTCP and BBR.

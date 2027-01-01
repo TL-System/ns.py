@@ -1,0 +1,85 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='700.00' height='380.00' viewBox='0 0 700.00 380.00'>
+<!-- clear-to-send.csv sha256 2c886e2a70e7cefac9dabf4938130a0cfc66ba7874aca4288c8d673f175ce2ec -->
+<g class='svglite'>
+<defs>
+  <style type='text/css'><![CDATA[
+    .svglite line, .svglite polyline, .svglite polygon, .svglite path, .svglite rect, .svglite circle {
+      fill: none;
+      stroke: #000000;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-miterlimit: 10.00;
+    }
+    .svglite text {
+      white-space: pre;
+    }
+    .svglite g.glyphgroup path {
+      fill: inherit;
+      stroke: none;
+    }
+  ]]></style>
+</defs>
+<rect width='100%' height='100%' style='stroke: none; fill: none;'/>
+<defs>
+  <clipPath id='cpMC4wMHw3MDAuMDB8MC4wMHwzODAuMDA='>
+    <rect x='0.00' y='0.00' width='700.00' height='380.00' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHwzODAuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpNzguMTB8Njg0LjA2fDUuOTh8MzE5LjMw'>
+    <rect x='78.10' y='5.98' width='605.96' height='313.33' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpNzguMTB8Njg0LjA2fDUuOTh8MzE5LjMw)'>
+<rect x='78.10' y='5.98' width='605.96' height='313.33' style='stroke-width: 1.07; stroke: none; fill: #FFFFFF;' />
+<polyline points='78.10,319.30 78.10,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='194.63,319.30 194.63,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='311.16,319.30 311.16,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='427.69,319.30 427.69,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='544.22,319.30 544.22,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='660.75,319.30 660.75,5.98 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<line x1='369.43' y1='129.35' x2='381.83' y2='98.02' style='stroke-width: 1.92; stroke: #12181A; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
+<line x1='369.43' y1='227.26' x2='382.20' y2='98.02' style='stroke-width: 1.92; stroke: #12181A; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
+<line x1='504.88' y1='129.35' x2='517.28' y2='98.02' style='stroke-width: 1.92; stroke: #12181A; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
+<line x1='528.19' y1='227.26' x2='540.59' y2='98.02' style='stroke-width: 1.92; stroke: #12181A; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
+<rect x='78.10' y='31.44' width='291.33' height='66.58' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='381.83' y='129.35' width='123.06' height='66.58' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<rect x='382.20' y='227.26' width='145.99' height='66.58' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<rect x='517.51' y='129.35' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<rect x='540.82' y='227.26' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<text x='223.77' y='71.90' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='135.62px' lengthAdjust='spacingAndGlyphs'>waits for rank 1</text>
+<text x='443.36' y='169.81' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 1</text>
+<text x='455.19' y='267.73' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 2</text>
+<text x='578.93' y='169.81' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 3</text>
+<text x='602.23' y='267.73' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 4</text>
+<text x='357.78' y='145.34' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='116.72px' lengthAdjust='spacingAndGlyphs'>clear-to-send</text>
+<rect x='78.10' y='5.98' width='605.96' height='313.33' style='stroke-width: 0.75; stroke: #12181A;' />
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHwzODAuMDA=)'>
+<text x='70.93' y='71.90' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='63.38px' lengthAdjust='spacingAndGlyphs'>Rank 0</text>
+<text x='70.93' y='159.01' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='68.94px' lengthAdjust='spacingAndGlyphs'>Rank 1,</text>
+<text x='70.93' y='180.61' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='67.50px' lengthAdjust='spacingAndGlyphs'>buffer 1</text>
+<text x='70.93' y='256.93' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='68.94px' lengthAdjust='spacingAndGlyphs'>Rank 1,</text>
+<text x='70.93' y='278.53' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='67.50px' lengthAdjust='spacingAndGlyphs'>buffer 2</text>
+<polyline points='73.12,64.73 78.10,64.73 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='73.12,162.64 78.10,162.64 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='73.12,260.55 78.10,260.55 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='78.10,324.28 78.10,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='194.63,324.28 194.63,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='311.16,324.28 311.16,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='427.69,324.28 427.69,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='544.22,324.28 544.22,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='660.75,324.28 660.75,319.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<text x='78.10' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>0</text>
+<text x='194.63' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>20</text>
+<text x='311.16' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>40</text>
+<text x='427.69' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>60</text>
+<text x='544.22' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>80</text>
+<text x='660.75' y='340.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='33.38px' lengthAdjust='spacingAndGlyphs'>100</text>
+<text x='381.08' y='369.60' text-anchor='middle' style='font-size: 20.00px; font-weight: bold;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='87.88px' lengthAdjust='spacingAndGlyphs'>Time (µs)</text>
+</g>
+</g>
+</svg>

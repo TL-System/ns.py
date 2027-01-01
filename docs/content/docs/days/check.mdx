@@ -1,0 +1,118 @@
+---
+title: Check it yourself
+description: Repeat a comparison of ns.py with Days, and compare a network of your own.
+---
+
+Host 0 sends four packets, one each microsecond. The next link is slower, and only one packet can wait for it. When does each packet leave each link? This is what the two simulators say:
+
+<Figure
+  src="/nspy-figures/record.svg"
+  height={520}
+  alt="The packets 0, 6, 12 and 18 on links 0, 3 and 4 over 8.2 microseconds, once as recorded by Days and once by ns.py. Both pictures are the same. Packet 12 is only on link 0."
+/>
+
+The rows are the links 0, 3 and 4, and the boxes are the packets. Days gives out numbers in steps of six here, so the packets are 0, 6, 12 and 18. Packet 12 finds no place at the second link and is dropped. Each picture is drawn from a file of one simulator, and the two files are equal in every byte.
+
+For one scenario, **exact** means that all bytes of these three CSV files match a Days run with `--engine serial --observe full`:
+
+| File | Contents |
+| --- | --- |
+| `departures.csv` | When each packet left each link, in nanoseconds. |
+| `arrivals.csv` | When it arrived, and whether it was admitted, dropped or delivered. |
+| `packets.csv` | Its flow, size, route and congestion mark. |
+
+This includes every packet ID, link, time, disposition (what happened to the packet) and route, the order of events at the same time, headers and line endings. It does not include internal state or the files of protocol transitions. It holds for all [protocols](../protocols.mdx) that both have: the queues and schedulers, ECN, trimming, PFC and link credits, TCP, RoCE and its congestion controls, Falcon, routing and spraying, and the collectives.
+
+## Run the check
+
+You need no Days installation: the repository holds [recorded Days runs](../../../../tests/reference/days) in 34 scenarios, and the tests compare ns.py with them on every change. From the repository root:
+
+```sh
+uv run --locked python scripts/compare_days.py tests/reference/days/swift
+```
+
+It simulates the scenario in ns.py, compares the files, and ends with:
+
+```text
+departures.csv, arrivals.csv, packets.csv equal Days byte for byte.
+87 SimPy events, 10 packets, 5 delivered, 0 dropped.
+```
+
+Replace `swift` with any of `wfq`, `reno`, `cubic`, `dctcp`, `pfc`, `roce_go_back_n`, `roce_selective`, `dcqcn` or `hpcc`, or check all eighteen cases of the script with pytest:
+
+```sh
+uv run --locked pytest -q tests/exact/test_compare_days.py -k test_days_bytes
+```
+
+The [checker](../../../../scripts/compare_days.py) builds hosts, switch ports and wires from the scenario in the JSON file next to the CSVs. It computes routes with `ns.topos.routing.shortest_path` before it reads the expected CSVs. It writes the new files to `build/compare_days/<name>/`, or to `--output DIR`. A mismatch exits with status 1 and shows the first row that differs on each side, counting the header as row 1. Each packet row shows the packet ID. Arrival and departure rows also show the time and process.
+
+## Compare a network of your own
+
+[`record_and_compare.py`](../../../../examples/record_and_compare.py) builds the network of the figure from a `Host`, two `Port`s and three `Wire`s, puts the taps of a [`Recorder`](../building/monitors.mdx#record-a-link-without-days) on both ends of each link, and compares the files with those of Days. Then it gives the ports two waiting places in the place of one:
+
+```text title="Output"
+waiting places: 1
+  departures.csv equal
+  arrivals.csv   equal
+  packets.csv    equal
+waiting places: 2
+  departures.csv Days  18,7100,3,3,4
+                 ns.py  12,7100,3,3,4
+  arrivals.csv   Days  12,3100,dropped,3,0
+                 ns.py  12,3100,admitted,3,0
+  packets.csv    Days  12,0,data,1000,0;3;4,1,0
+                 ns.py  12,0,data,1000,0;3;4,3,0
+```
+
+With one place, all three files are equal. With two, packet 12 is admitted, and the program shows the first line that differs in each file. In `arrivals.csv` you see the reason at once: the same packet at the same time, `dropped` in Days and `admitted` here.
+
+## Run Days yourself
+
+With Days [built from `f5a4c4fc3`](../../../../tests/reference/days/README.md#fresh-comparisons), you can compare a new TOML scenario or run 200 random incasts (many senders into one port) for each queue discipline.
+
+```sh
+DAYS=/path/to/days
+uv run --locked python scripts/compare_days.py scenario.toml --days "$DAYS"
+for kind in FIFO SP DRR WRR WFQ
+do
+    uv run --locked python tests/exact/random_fifo.py --days "$DAYS" \
+        --discipline "$kind" --seed 20261226 --cases 200
+done
+uv run --locked python tests/exact/random_tcp.py --days "$DAYS" \
+    --seed 20261226 --cases 200
+for mechanism in ecn pfc credit
+do
+    uv run --locked python tests/exact/random_fabric.py --days "$DAYS" \
+        --mechanism "$mechanism" --seed 20261226 --cases 200
+done
+for traffic in roce mixed roce-dcqcn roce-dcqcn-mixed \
+    selective selective-mixed selective-dcqcn selective-dcqcn-mixed hpcc hpcc-mixed \
+    swift swift-mixed
+do
+    uv run --locked python tests/exact/random_roce.py --days "$DAYS" \
+        --traffic "$traffic" --seed 20261226 --cases 200
+done
+```
+
+These scripts do not build scenarios with TCP SACK, BBR, NSCC, Falcon, PLB, trimming, adaptive routing or clear-to-send. For these, the repository has [30 scenarios](../../../../tests/reference/scenarios/README.md) with their records. Run one in Days, and compare the files:
+
+```sh
+"$DAYS" tests/reference/scenarios/falcon_plb.toml --engine serial --observe full --output build/falcon_plb
+for file in departures arrivals packets
+do
+    cmp build/falcon_plb/$file.csv tests/reference/scenarios/falcon_plb/$file.csv && echo "$file equal"
+done
+```
+
+The scripts above write the files of Days into a temporary directory. Further scripts for routing and collectives are on [Scenarios and their options](scenarios.mdx). What each script builds:
+
+- The [incasts](../../../../tests/exact/random_fifo.py) use fractional transmission times and make packets from different senders reach the same port in the same nanosecond. The lower sending port number wins the first waiting slot, even when its packet left later. Each scenario must have a tie where some packets enter and others drop. Without `--discipline` the queue is FIFO. The four runs with a scheduler use more flows than classes and include packets larger than the base quantum of [DRR](../queues/disciplines.mdx#deficit-round-robin), the smallest grant in bytes at the start of a visit.
+- The [fabric cases](../../../../tests/exact/random_fabric.py) rotate through all five disciplines. Add `--discipline DRR` to run every case with DRR, for example. Each sender has two constant flows that share a card and a trunk to different destinations. Rates and delays vary per edge. PFC cases turn control of the hosts on and off. Some runs combine marking with PFC or credits. Each run must drain, and a mismatch prints the seed, the scenario and the first record that differs.
+
+## Where a run stops
+
+A Days run includes the last nanosecond of its `duration`, while SimPy stops just before `until`. For a duration of `d` nanoseconds, run until `seconds(d + 1)`, with `seconds` from `ns.utils.schedule`.
+
+Pass the same stop time as `finish` to `ConstantSource` and as `Flow.finish_time` to `DCQCNSource`. These sources reserve packet IDs in advance. After the first packet, the stop time keeps them from reserving IDs for packets beyond the run.
+
+For [clear-to-send](../collectives/clear-to-send.mdx#flow-and-packet-ids) with `consume_ns`, pass the stop time as `finish` to `RendezvousCollective`. In ns.py a copy that would end at or after the stop takes no packet ID.
