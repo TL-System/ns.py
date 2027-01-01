@@ -8,7 +8,7 @@ turning a NetworkX graph into hosts, switches and links with `Network`. A
 simulation is one Python file. Times are in seconds, link rates in bits per
 second and sizes in bytes. The models deliberately omit some production
 protocol mechanisms; read about
-[time, sizes and results](docs/content/docs/building/index.mdx) and the page of a protocol before
+[time, sizes and results](docs/content/docs/building/units.mdx) and the page of a protocol before
 interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/content/docs/protocols.mdx) shows what is here, and the
 [changelog](CHANGELOG.md) what changed in version 0.7.0.
@@ -233,7 +233,7 @@ schedulers of a switch.
 
 ### Collectives
 
-* `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [Collectives](docs/content/docs/collectives/index.mdx) explains them all.
+* `ring_all_reduce` ([`ns/collectives/exchange.py`](ns/collectives/exchange.py)), `double_tree_all_reduce` ([`ns/collectives/tree.py`](ns/collectives/tree.py)), `all_to_all` ([`ns/collectives/direct.py`](ns/collectives/direct.py)) and others: list the messages of a collective. [Collectives](docs/content/docs/collectives/run.mdx) explains them all.
 * `Collective` ([`ns/collectives/runner.py`](ns/collectives/runner.py)): runs a schedule over TCP or RoCE on a `Network`.
 * `NVLink` ([`ns/collectives/nvlink.py`](ns/collectives/nvlink.py)): times the messages that stay inside one server.
 * `RendezvousCollective` ([`ns/collectives/rendezvous.py`](ns/collectives/rendezvous.py)): runs a schedule in which each receiver sends a clear-to-send for every free buffer, as in NCCL.
@@ -348,7 +348,7 @@ every protocol.
 
 ### Real traffic
 
-* [`real_traffic/`](examples/real_traffic/): real clients and servers talking through a simulated network, described below.
+* [`real_traffic/`](examples/real_traffic): real clients and servers talking through a simulated network, described below.
 
 ## The same results as Days, byte for byte
 
@@ -379,7 +379,7 @@ departures.csv, arrivals.csv, packets.csv equal Days byte for byte.
 
 With a Days binary, further scripts generate random networks and traffic from a
 seed, run both simulators and compare them.
-[The same results as Days](docs/content/docs/days/index.mdx) explains these checks and how to
+[The same results as Days](docs/content/docs/days/check.mdx) explains these checks and how to
 record your own simulation, and the [reference fixtures](tests/reference/README.md)
 hold the recorded runs.
 
@@ -568,7 +568,7 @@ Run the regression suite with:
 uv run --locked pytest -q
 ```
 
-The [test suite](tests/) groups checks by component. For each pull request, on
+The [test suite](tests) groups checks by component. For each pull request, on
 Python 3.14 and 3.15, CI runs `ruff format --check`, `ruff check`, `ty check`,
 the tests, the examples, `uv build`, and an import of every module from the
 built wheel. To run the examples as CI does, with Matplotlib's headless `Agg`
@@ -578,8 +578,8 @@ backend and a 90-second timeout each:
 uv run --locked python scripts/run_examples.py
 ```
 
-It runs every example in [`examples/`](examples/), several at the same time. If an
+It runs every example in [`examples/`](examples), several at the same time. If an
 example's docstring shows its output, the script checks that the program still prints
-it. The [real-traffic examples](examples/real_traffic/) need the clients and servers
-described above, and the [benchmarks](examples/benchmarks/) take long, so run those
+it. The [real-traffic examples](examples/real_traffic) need the clients and servers
+described above, and the [benchmarks](examples/benchmarks) take long, so run those
 yourself.
