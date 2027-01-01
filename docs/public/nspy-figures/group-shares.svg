@@ -1,50 +1,169 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="700" height="340" viewBox="0 0 700 340" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
-<text x="0" y="19.0" text-anchor="start" fill="#12181a">all four send: Mbit/s of each flow</text>
-<text x="0" y="67.0" text-anchor="start" fill="#12181a">one level</text>
-<rect x="112" y="34" width="289.0" height="52" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
-<text x="256.5" y="55.5" text-anchor="middle" fill="#12181a">video a</text>
-<text x="256.5" y="78.5" text-anchor="middle" fill="#12181a">6</text>
-<rect x="401.0" y="34" width="96.33" height="52" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
-<text x="449.17" y="55.5" text-anchor="middle" fill="#12181a">video b</text>
-<text x="449.17" y="78.5" text-anchor="middle" fill="#12181a">2</text>
-<rect x="497.33" y="34" width="96.33" height="52" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
-<text x="545.5" y="55.5" text-anchor="middle" fill="#12181a">mail a</text>
-<text x="545.5" y="78.5" text-anchor="middle" fill="#12181a">2</text>
-<rect x="593.67" y="34" width="96.33" height="52" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
-<text x="641.83" y="55.5" text-anchor="middle" fill="#12181a">mail b</text>
-<text x="641.83" y="78.5" text-anchor="middle" fill="#12181a">2</text>
-<text x="0" y="127.0" text-anchor="start" fill="#12181a">two levels</text>
-<rect x="112" y="94" width="289.0" height="52" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
-<text x="256.5" y="115.5" text-anchor="middle" fill="#12181a">video a</text>
-<text x="256.5" y="138.5" text-anchor="middle" fill="#12181a">6</text>
-<rect x="401.0" y="94" width="96.33" height="52" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
-<text x="449.17" y="115.5" text-anchor="middle" fill="#12181a">video b</text>
-<text x="449.17" y="138.5" text-anchor="middle" fill="#12181a">2</text>
-<rect x="497.33" y="94" width="96.33" height="52" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
-<text x="545.5" y="115.5" text-anchor="middle" fill="#12181a">mail a</text>
-<text x="545.5" y="138.5" text-anchor="middle" fill="#12181a">2</text>
-<rect x="593.67" y="94" width="96.33" height="52" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
-<text x="641.83" y="115.5" text-anchor="middle" fill="#12181a">mail b</text>
-<text x="641.83" y="138.5" text-anchor="middle" fill="#12181a">2</text>
-<text x="0" y="195.0" text-anchor="start" fill="#12181a">video a has stopped: Mbit/s of each flow</text>
-<text x="0" y="243.0" text-anchor="start" fill="#12181a">one level</text>
-<rect x="112.0" y="210" width="192.67" height="52" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
-<text x="208.33" y="231.5" text-anchor="middle" fill="#12181a">video b</text>
-<text x="208.33" y="254.5" text-anchor="middle" fill="#12181a">4</text>
-<rect x="304.67" y="210" width="192.67" height="52" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
-<text x="401.0" y="231.5" text-anchor="middle" fill="#12181a">mail a</text>
-<text x="401.0" y="254.5" text-anchor="middle" fill="#12181a">4</text>
-<rect x="497.33" y="210" width="192.67" height="52" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
-<text x="593.67" y="231.5" text-anchor="middle" fill="#12181a">mail b</text>
-<text x="593.67" y="254.5" text-anchor="middle" fill="#12181a">4</text>
-<text x="0" y="303.0" text-anchor="start" fill="#12181a">two levels</text>
-<rect x="112.0" y="270" width="385.33" height="52" fill="#df7cb8" stroke="#784a69" stroke-width="1"/>
-<text x="304.67" y="291.5" text-anchor="middle" fill="#12181a">video b</text>
-<text x="304.67" y="314.5" text-anchor="middle" fill="#12181a">8</text>
-<rect x="497.33" y="270" width="96.33" height="52" fill="#ffe88d" stroke="#888054" stroke-width="1"/>
-<text x="545.5" y="291.5" text-anchor="middle" fill="#12181a">mail a</text>
-<text x="545.5" y="314.5" text-anchor="middle" fill="#12181a">2</text>
-<rect x="593.67" y="270" width="96.33" height="52" fill="#8fe8ea" stroke="#508082" stroke-width="1"/>
-<text x="641.83" y="291.5" text-anchor="middle" fill="#12181a">mail b</text>
-<text x="641.83" y="314.5" text-anchor="middle" fill="#12181a">2</text>
+<?xml version='1.0' encoding='UTF-8' ?>
+<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='700.00' height='500.00' viewBox='0 0 700.00 500.00'>
+<!-- group-shares.csv sha256 84d8ca97ea8eeb4533c26bf94470bf1fbfa1890a245ae02c154b1c3bbdff018d -->
+<g class='svglite'>
+<defs>
+  <style type='text/css'><![CDATA[
+    .svglite line, .svglite polyline, .svglite polygon, .svglite path, .svglite rect, .svglite circle {
+      fill: none;
+      stroke: #000000;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-miterlimit: 10.00;
+    }
+    .svglite text {
+      white-space: pre;
+    }
+    .svglite g.glyphgroup path {
+      fill: inherit;
+      stroke: none;
+    }
+  ]]></style>
+</defs>
+<rect width='100%' height='100%' style='stroke: none; fill: none;'/>
+<defs>
+  <clipPath id='cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA='>
+    <rect x='0.00' y='0.00' width='700.00' height='500.00' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpMTAyLjU0fDY4NC4wNnwzMi43Nnw0MzkuMzA='>
+    <rect x='102.54' y='32.76' width='581.52' height='406.54' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMTAyLjU0fDY4NC4wNnwzMi43Nnw0MzkuMzA=)'>
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpMC4wMHw3MDAuMDB8MC4wMHwyMjUuMTM='>
+    <rect x='0.000000000000050' y='0.00000000000011' width='700.00' height='225.13' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHwyMjUuMTM=)'>
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpMC4wMHw3MDAuMDB8MjI1LjEzfDUwMC4wMA=='>
+    <rect x='0.000000000000050' y='225.13' width='700.00' height='274.87' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MjI1LjEzfDUwMC4wMA==)'>
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpMTAyLjU0fDY4NC4wNnwzMi43NnwyMTQuMTc='>
+    <rect x='102.54' y='32.76' width='581.52' height='181.41' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMTAyLjU0fDY4NC4wNnwzMi43NnwyMTQuMTc=)'>
+<rect x='102.54' y='32.76' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #FFFFFF;' />
+<polyline points='102.54,214.17 102.54,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='199.46,214.17 199.46,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='296.38,214.17 296.38,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='393.30,214.17 393.30,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='490.22,214.17 490.22,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='587.14,214.17 587.14,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='684.06,214.17 684.06,32.76 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<rect x='102.54' y='47.60' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<rect x='393.30' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DF7CB8;' />
+<rect x='490.22' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFE88D;' />
+<rect x='587.14' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #8FE8EA;' />
+<rect x='102.54' y='130.06' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
+<rect x='393.30' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DF7CB8;' />
+<rect x='490.22' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFE88D;' />
+<rect x='587.14' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #8FE8EA;' />
+<text x='247.92' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video a</text>
+<text x='247.92' y='100.21' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>6</text>
+<text x='441.76' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
+<text x='441.76' y='100.21' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='538.68' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail a</text>
+<text x='538.68' y='100.21' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='635.60' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail b</text>
+<text x='635.60' y='100.21' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='247.92' y='161.07' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video a</text>
+<text x='247.92' y='182.67' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>6</text>
+<text x='441.76' y='161.07' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
+<text x='441.76' y='182.67' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='538.68' y='161.07' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail a</text>
+<text x='538.68' y='182.67' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='635.60' y='161.07' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail b</text>
+<text x='635.60' y='182.67' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<rect x='102.54' y='32.76' width='581.52' height='181.41' style='stroke-width: 0.75; stroke: #12181A;' />
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+<text x='95.37' y='89.41' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='84.50px' lengthAdjust='spacingAndGlyphs'>One level</text>
+<text x='95.37' y='171.87' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='93.38px' lengthAdjust='spacingAndGlyphs'>Two levels</text>
+<polyline points='97.56,82.24 102.54,82.24 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='97.56,164.70 102.54,164.70 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='102.54,219.15 102.54,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='199.46,219.15 199.46,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='296.38,219.15 296.38,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='393.30,219.15 393.30,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='490.22,219.15 490.22,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='587.14,219.15 587.14,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='684.06,219.15 684.06,214.17 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<text x='102.54' y='20.37' style='font-size: 20.00px; font-weight: bold;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='122.25px' lengthAdjust='spacingAndGlyphs'>All four send</text>
+</g>
+<defs>
+  <clipPath id='cpMTAyLjU0fDY4NC4wNnwyNTcuODl8NDM5LjMw'>
+    <rect x='102.54' y='257.89' width='581.52' height='181.41' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMTAyLjU0fDY4NC4wNnwyNTcuODl8NDM5LjMw)'>
+<rect x='102.54' y='257.89' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #FFFFFF;' />
+<polyline points='102.54,439.30 102.54,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='199.46,439.30 199.46,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='296.38,439.30 296.38,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='393.30,439.30 393.30,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='490.22,439.30 490.22,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='587.14,439.30 587.14,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='684.06,439.30 684.06,257.89 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<rect x='102.54' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DF7CB8;' />
+<rect x='296.38' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFE88D;' />
+<rect x='490.22' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #8FE8EA;' />
+<rect x='102.54' y='355.19' width='387.68' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DF7CB8;' />
+<rect x='490.22' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFE88D;' />
+<rect x='587.14' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #8FE8EA;' />
+<text x='199.46' y='303.74' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
+<text x='199.46' y='325.34' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>4</text>
+<text x='393.30' y='303.74' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail a</text>
+<text x='393.30' y='325.34' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>4</text>
+<text x='587.14' y='303.74' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail b</text>
+<text x='587.14' y='325.34' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>4</text>
+<text x='296.38' y='386.20' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
+<text x='296.38' y='407.80' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>8</text>
+<text x='538.68' y='386.20' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail a</text>
+<text x='538.68' y='407.80' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='635.60' y='386.20' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail b</text>
+<text x='635.60' y='407.80' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<rect x='102.54' y='257.89' width='581.52' height='181.41' style='stroke-width: 0.75; stroke: #12181A;' />
+</g>
+<g clip-path='url(#cpMC4wMHw3MDAuMDB8MC4wMHw1MDAuMDA=)'>
+<text x='95.37' y='314.54' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='84.50px' lengthAdjust='spacingAndGlyphs'>One level</text>
+<text x='95.37' y='397.00' text-anchor='end' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='93.38px' lengthAdjust='spacingAndGlyphs'>Two levels</text>
+<polyline points='97.56,307.37 102.54,307.37 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='97.56,389.83 102.54,389.83 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='102.54,444.28 102.54,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='199.46,444.28 199.46,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='296.38,444.28 296.38,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='393.30,444.28 393.30,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='490.22,444.28 490.22,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='587.14,444.28 587.14,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<polyline points='684.06,444.28 684.06,439.30 ' style='stroke-width: 0.43; stroke: #12181A; stroke-linecap: butt;' />
+<text x='102.54' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>0</text>
+<text x='199.46' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>2</text>
+<text x='296.38' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>4</text>
+<text x='393.30' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>6</text>
+<text x='490.22' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>8</text>
+<text x='587.14' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>10</text>
+<text x='684.06' y='460.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='22.25px' lengthAdjust='spacingAndGlyphs'>12</text>
+<text x='393.30' y='489.60' text-anchor='middle' style='font-size: 20.00px; font-weight: bold;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='188.84px' lengthAdjust='spacingAndGlyphs'>Throughput (Mbit/s)</text>
+<text x='102.54' y='245.50' style='font-size: 20.00px; font-weight: bold;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='194.19px' lengthAdjust='spacingAndGlyphs'>Video a has stopped</text>
+</g>
+</g>
 </svg>

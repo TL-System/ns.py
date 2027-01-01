@@ -79,7 +79,7 @@ A packet arrives every 0.5 µs and one leaves every 1 µs, so every second arriv
 
 <Figure
   src="/nspy-figures/ecn-run.svg"
-  height={420}
+  height={480}
   alt="The bytes that wait at the port over time. They rise by 1000 bytes per microsecond to 8000 bytes at 8 microseconds, and fall again after the last packet has arrived at 10 microseconds. Dots are arriving packets: unmarked below 4000 bytes, half of them marked at 4000 and 5000 bytes, all marked from 6000 bytes. Two crosses above 8000 bytes are dropped packets."
 />
 
@@ -100,7 +100,7 @@ A single run shows little of a probability. [`examples/ecn.py`](../../../../exam
 
 <Figure
   src="/nspy-figures/ecn-ramp.svg"
-  height={380}
+  height={430}
   alt="The share of marked packets for each depth from 1000 to 8000 bytes, as dots on the line of the formula: 0 up to 2000 bytes, then rising to 0.38 at 5000 bytes, then 1 from 6000 bytes."
 />
 

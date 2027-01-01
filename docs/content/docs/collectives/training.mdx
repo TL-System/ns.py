@@ -7,7 +7,7 @@ Training a model repeats two things: each rank calculates its changes, and an Al
 
 <Figure
   src="/nspy-figures/training.svg"
-  height={310}
+  height={400}
   alt="Three training steps of four ranks over 730 microseconds. In steps 1 and 3 all ranks compute for 100 microseconds, and the AllReduce follows. In step 2, rank 2 computes for 180 microseconds, and ranks 0, 1 and 3 wait for it."
 />
 

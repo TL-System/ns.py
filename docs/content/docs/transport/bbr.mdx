@@ -7,8 +7,8 @@ Reno and CUBIC send more until a packet is lost. So they fill the queue of the s
 
 <Figure
   src="/nspy-figures/bbr.svg"
-  height={380}
-  alt="Packets in flight over 460 milliseconds, with the states as coloured bands. In startup the flow rises to 26 packets, in drain it falls to 12. In cruise it stays at the BDP of 11. In the state up it rises to 21, and in the state down it falls back to 11."
+  height={480}
+  alt="Packets in flight over 460 milliseconds, with the states as coloured bands. In startup the flow rises to 27 packets, in drain it falls to 12. In cruise it stays at the BDP of 11. In the state up it rises to 21, and in the state down it falls back to 11."
 />
 
 At the start it doubles its rate in each round trip, until the bandwidth no longer grows. That leaves a queue, which it drains. Later it tries a higher rate from time to time, in the state `up`, in case more bandwidth has become free.

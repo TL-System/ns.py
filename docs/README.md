@@ -33,7 +33,7 @@ quickstart and the examples stand before the chapters, and the appendix after th
 
 ## Figures
 
-A figure is one of two kinds, and a page shows both in the same way:
+A figure is one of three kinds, and a page shows each in the same way:
 `<Figure src="/nspy-figures/NAME.svg" height={...} alt="..." />`.
 
 **Diagrams** are drawn by [`figures/figures.py`](figures/figures.py) with the
@@ -49,18 +49,28 @@ light and the dark theme. Without a name it draws all diagrams. You can also ope
 file on [excalidraw.com](https://excalidraw.com), change it, and run the same command with `--svg`,
 which draws the files as they are.
 
-**Plots** are drawn by [`figures/plots.py`](figures/plots.py) from real runs. It takes the program
-from the page or from `examples/`, runs it, and draws what it recorded:
+**Plots** show real runs. [`figures/plots.py`](figures/plots.py) takes the program from the page or
+from `examples/`, runs it, and writes what the plot shows to `figures/data/NAME.csv`.
+[`figures/plots.R`](figures/plots.R) draws this file, with the R packages that
+[`figures/theme.R`](figures/theme.R) loads:
 
 ```bash
 uv run python docs/figures/plots.py NAME
+Rscript docs/figures/plots.R NAME
 ```
 
-Run it again after a change of the program, or the figure no longer shows what the page says.
+Run both again after a change of the program, or the figure no longer shows what the page says.
+
+**Drawings of networks**, and of blocks of data, have their nodes and paths from ns.py.
+[`figures/networks.py`](figures/networks.py) draws them without R:
+
+```bash
+uv run python docs/figures/networks.py NAME
+```
 
 [`figures/colours.py`](figures/colours.py) gives each colour its meaning: the packets of the first
-flow are blue in every figure, a mark is orange, a switch is green. This file and `figures/style.py`
-are the same in Days and in ns.py.
+flow are blue in every figure, a mark is orange, a switch is green. This file,
+`figures/style.py` and `figures/theme.R` are the same in Days and in ns.py.
 
 ## Fonts
 
