@@ -52,15 +52,15 @@
 <rect x='72.54' y='269.49' width='83.77' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
 <rect x='156.31' y='269.49' width='97.70' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <rect x='254.01' y='51.33' width='83.77' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
-<rect x='337.78' y='51.33' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DCC3A8;' />
+<rect x='337.78' y='51.33' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='404.79' y='51.33' width='97.36' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <rect x='254.01' y='124.05' width='83.77' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
-<rect x='337.78' y='124.05' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DCC3A8;' />
+<rect x='337.78' y='124.05' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='404.79' y='124.05' width='97.36' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <rect x='254.01' y='196.77' width='150.79' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
 <rect x='404.79' y='196.77' width='97.36' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <rect x='254.01' y='269.49' width='83.77' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
-<rect x='337.78' y='269.49' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DCC3A8;' />
+<rect x='337.78' y='269.49' width='67.02' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='404.79' y='269.49' width='97.36' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <rect x='502.15' y='51.33' width='83.77' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
 <rect x='585.92' y='51.33' width='97.70' height='52.36' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
@@ -99,7 +99,7 @@
 <text x='658.93' y='360.83' text-anchor='middle' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='33.38px' lengthAdjust='spacingAndGlyphs'>700</text>
 <text x='378.30' y='389.60' text-anchor='middle' style='font-size: 20.00px; font-weight: bold;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='87.88px' lengthAdjust='spacingAndGlyphs'>Time (µs)</text>
 <rect x='73.04' y='6.47' width='32.88' height='18.93' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFB4B0;' />
-<rect x='221.03' y='6.47' width='32.88' height='18.93' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #DCC3A8;' />
+<rect x='221.03' y='6.47' width='32.88' height='18.93' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
 <rect x='417.92' y='6.47' width='32.88' height='18.93' style='stroke-width: 0.75; stroke: #333333; stroke-linecap: butt; stroke-linejoin: miter; fill: #B4D3FF;' />
 <text x='112.39' y='23.12' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='86.72px' lengthAdjust='spacingAndGlyphs'>computes</text>
 <text x='260.38' y='23.12' style='font-size: 20.00px;fill: #12181A; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='135.62px' lengthAdjust='spacingAndGlyphs'>waits for rank 2</text>

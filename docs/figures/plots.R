@@ -31,6 +31,7 @@ bare <- function() theme(axis.text.x = element_blank(), axis.title.x = element_b
 # Rows of boxes along an axis. `p` has x, xend, row (1 is the first one), role, and words in `label`.
 strips <- function(p, names, half = 0.4) {
   p$ymin <- p$row - half; p$ymax <- p$row + half
+  C$open_fill <- C$panel  # an empty box: nothing happens
   fills <- unlist(C[paste0(unique(p$role), "_fill")]); names(fills) <- unique(p$role)
   list(
     geom_rect(data = p, inherit.aes = FALSE, aes(xmin = x, xmax = xend, ymin = ymin, ymax = ymax, fill = role), colour = C$edge, linewidth = 0.35),
@@ -279,7 +280,7 @@ FIGURES$schedules <- list(height = 1000, plot = function(d) {
 FIGURES$`clear-to-send` <- list(height = 380, plot = function(d) {
   p <- d; p$row <- ifelse(p$y == "buffer 1", 2, 3); data <- p[p$series == "chunk", ]; cts <- p[p$series != "chunk", ]
   data$role <- "flow1"; data$label <- paste("chunk", data$label)
-  wait <- data.frame(x = 0, xend = 50, row = 1, role = "paused", label = "waits for rank 1")
+  wait <- data.frame(x = 0, xend = 50, row = 1, role = "open", label = "waits for rank 1")
   keep <- c("x", "xend", "row", "role", "label")
   ggplot() + geom_segment(data = cts, aes(x = x, y = row - 0.34, xend = xend, yend = 1.34), colour = C$ink, linetype = "22", linewidth = LINE * 0.6) +
     strips(rbind(wait, data[keep]), c("Rank 0", "Rank 1,\nbuffer 1", "Rank 1,\nbuffer 2"), 0.34) + words(48, 1.75, "clear-to-send", "ink", 1) +
@@ -288,9 +289,9 @@ FIGURES$`clear-to-send` <- list(height = 380, plot = function(d) {
 
 FIGURES$training <- list(height = 400, plot = function(d) {
   p <- of(d, "box"); p <- p[p$xend > p$x, ]; p$row <- p$y + 1
-  p$role <- c(computes = "host", waits = "paused", AllReduce = "flow1")[p$series]; p$label <- ""
+  p$role <- c(computes = "host", waits = "open", AllReduce = "flow1")[p$series]; p$label <- ""
   ggplot() + strips(p, paste("Rank", 0:3), 0.36) +
-    scale_fill_manual(values = named(c(host = "host_fill", paused = "paused_fill", flow1 = "flow1_fill")), labels = c("computes", "waits for rank 2", "AllReduce"), limits = c("host", "paused", "flow1")) +
+    scale_fill_manual(values = named(c(host = "host_fill", open = "panel", flow1 = "flow1_fill")), labels = c("computes", "waits for rank 2", "AllReduce"), limits = c("host", "open", "flow1")) +
     over("Time (\u00b5s)", seq(0, 700, 100), c(0, 730), 0) + view() + theme(panel.grid.major.y = element_blank(), panel.grid.minor.y = element_blank())
 })
 

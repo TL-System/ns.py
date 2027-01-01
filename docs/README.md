@@ -51,8 +51,9 @@ which draws the files as they are.
 
 **Plots** show real runs. [`figures/plots.py`](figures/plots.py) takes the program from the page or
 from `examples/`, runs it, and writes what the plot shows to `figures/data/NAME.csv`.
-[`figures/plots.R`](figures/plots.R) draws this file, with the R packages that
-[`figures/theme.R`](figures/theme.R) loads:
+[`figures/plots.R`](figures/plots.R) draws this file in the look of
+[`figures/theme.R`](figures/theme.R). It needs the R packages `ggplot2`, `ggpattern`, `patchwork`
+and `svglite`:
 
 ```bash
 uv run python docs/figures/plots.py NAME
