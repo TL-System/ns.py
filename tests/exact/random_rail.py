@@ -383,7 +383,8 @@ def run_days(days: Path, source: Path, output: Path, seed: int) -> bool:
         capture_output=True,
         text=True,
     )
-    if result.returncode == 1 and result.stderr.startswith("error: failed to lower "):
+    refusals = ("error: failed to lower ", "error: failed to compile ")  # old, new Days
+    if result.returncode == 1 and result.stderr.startswith(refusals):
         print(f"seed={seed} refused: {result.stderr.strip()}")
         return False
     if result.returncode:

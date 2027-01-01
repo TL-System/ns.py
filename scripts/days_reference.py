@@ -331,7 +331,7 @@ def run_days(binary: Path, source: Path, out: Path, horizon: int | None = None) 
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     if summary["git_revision"] != COMMIT:
         raise ValueError(f"Expected Days {COMMIT}, got {summary['git_revision']}")
-    if summary["engine"] != "scalar" or summary["observation_mode"] != "Full":
+    if summary["engine"] not in ("scalar", "serial") or summary["observation_mode"] != "Full":
         raise ValueError(f"Expected full scalar observations for {source.name}")
     if omitted := summary.get("omitted"):
         raise ValueError(f"Missing observations for {source.name}: {omitted}")

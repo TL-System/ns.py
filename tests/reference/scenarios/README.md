@@ -5,9 +5,7 @@ in the same format as the [Days recordings](../days/). ns.py wrote these files, 
 same three files** (`departures.csv`, `arrivals.csv` and `packets.csv`) from the same TOML, byte for
 byte, for all 30 scenarios.
 
-`selective_backoff` and `tcp_lost_again` run on Days `c2ea0aa7f`. The others need the
-[newer protocols](../../../docs/content/docs/days/index.mdx#not-yet-in-published-days). We compared them
-with a development version of Days that is not published yet.
+All 30 run on Days `f5a4c4fc3`. `selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
 runs a scenario of Days without a new protocol through the same code, and compares that with the
@@ -40,8 +38,8 @@ uv run --locked python -m tests.reference.scenarios.replay
   ACKs, NACKs and CNPs. A dropped packet has the links up to the output that dropped it. A node in the
   records is then a whole switch, not one of its outputs. When two outputs of a switch finish in the
   same nanosecond, the one that started first comes first.
-- A scenario must run until every packet has arrived. The records of a packet that is still at its host
-  or on a link at the end would be incomplete.
+- A scenario must run until every packet that left its host has arrived. The records of a packet that
+  is still on a link at the end would be incomplete. A packet that never left its host is listed.
 - With `[switch.trim]`, the row of `arrivals.csv` says `trimmed` where a switch trims a packet and keeps
   it, and where a trimmed packet reaches its receiver. A trimmed packet at a later switch is
   `admitted`. `packets.csv` has the size before trimming. The NACK has the kind `roce_selective_nack`.

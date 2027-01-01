@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ns.py"
-version = "0.6.1"
+version = "0.7.0"
 description = "ns.py: a pythonic discrete-event network simulator"
 # Match NetworkX's exclusion of the affected CPython 3.14.1 patch release.
 requires-python = ">=3.14,!=3.14.1"

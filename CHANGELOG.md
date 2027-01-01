@@ -1,21 +1,55 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (January 1, 2027)
 
-The packet records of the newer protocols are now equal to those of Days, byte for byte.
-They are TCP with SACK, BBR, NSCC, Falcon, protective load balancing, packet trimming, ECN
-marks at departure, clear-to-send and adaptive routing. If you already use them from
-GitHub, these things change:
+Eight new protocols. ns.py now shares all
+[41 protocols](docs/content/docs/protocols.mdx) of Days, with the same packet records
+byte for byte.
+
+### New
+
+- [TCP with SACK](docs/content/docs/transport/sack.mdx): the receiver reports gaps, so
+  that the sender repairs several losses in one round trip.
+- [BBR version 3](docs/content/docs/transport/bbr.mdx): TCP paced by the measured
+  delivery rate and round-trip time.
+- [NSCC](docs/content/docs/transport/nscc.mdx) of Ultra Ethernet: congestion control for
+  RoCE with selective recovery, from marks and queueing delay.
+- [Falcon](docs/content/docs/transport/falcon.mdx): a transport for the network card that
+  keeps packets out of order and sends again only what is missing.
+- [Protective load balancing](docs/content/docs/transport/plb.mdx): a Swift or Falcon flow
+  changes its path when congestion lasts.
+- [Packet trimming](docs/content/docs/queues/trimming.mdx): a full switch forwards only
+  the header, and the receiver asks for the rest again.
+- [Adaptive routing](docs/content/docs/routing/adaptive.mdx): each switch sends a packet
+  to a short queue, replies too. It needs `Network(..., adaptive=True)`.
+- [Clear-to-send](docs/content/docs/collectives/clear-to-send.mdx) for collectives: a
+  receiver holds back the next chunk until it has a free buffer.
+- [ECN marks at departure](docs/content/docs/queues/ecn.mdx#mark-at-departure), besides
+  marks on arrival.
+
+### Results can differ
+
+- Reno, CUBIC and DCTCP reduce their window after a loss from at most one congestion
+  window. Old: from a window that duplicate ACKs had enlarged. A second timeout for the
+  same segment leaves the slow start threshold alone.
+- DRR gives a class its bytes when its turn starts. Old: when the round started again, so
+  packets could leave in another order.
+- A reply to a sprayed packet takes the way back of that transmission. Old: always the
+  first path.
+- RoCE with selective recovery doubles its timeout after each timeout that leads to a
+  retry. A NACK that leads to a repair starts the wait again and does not count as a retry.
+- HPCC adds 80 bytes by default, for every packet size. Old: one packet. Pass
+  `ai_bytes=mtu` for the old increase.
+
+### If you already used the new protocols from GitHub
 
 - Adaptive routing needs `Network(..., adaptive=True)`. Without it `route_adaptive` raises
-  a `ValueError`.
-- In such a network a switch is one sender. Its outputs share one `origin.number` and one
-  count of events, and `origin.slot` is the port number. This can change which of two
-  packets goes first in the same nanosecond, and which packets get an ECN mark. Other
-  networks do not change.
+  a `ValueError`. A switch in such a network is one sender: its outputs share one
+  `origin.number` and one count of events, and `origin.slot` is the port number. This can
+  change which of two packets goes first in the same nanosecond, and which packets get an
+  ECN mark.
 - The ACKs of NSCC have the `kind` `roce_nscc_ack`. Old: `roce_selective_ack`.
-- A TCP flow with BBR takes one more packet ID of its host when it starts, so later IDs of
-  that host change.
+- A TCP flow with BBR takes one more packet ID of its host when it starts.
 
 ## 0.6.1 (December 27, 2026)
 

@@ -11,17 +11,14 @@ protocol mechanisms; read about
 [time, sizes and results](docs/content/docs/building/index.mdx) and the page of a protocol before
 interpreting results as TCP, WFQ or RED behavior. The
 [list of protocols](docs/content/docs/protocols.mdx) shows what is here, and the
-[changelog](CHANGELOG.md) what changed in version 0.6.1.
+[changelog](CHANGELOG.md) what changed in version 0.7.0.
 
 **Its results are identical to those of Days, byte for byte.** Days is a network
 simulator written in Rust by the same author. For all
-[33 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
+[41 protocols](docs/content/docs/protocols.mdx) that both have, the same scenario gives the same
 record of every packet: when it left and reached each link, in which order, and
 whether it was marked or dropped. So you can study a protocol in readable Python and
 [check the run](#the-same-results-as-days-byte-for-byte) against a second simulator.
-
-The newer protocols are listed under
-[Not yet in published Days](docs/content/docs/days/index.mdx#not-yet-in-published-days).
 
 ## A first simulation
 
@@ -365,8 +362,8 @@ files, and for the same scenario all bytes of them are equal:
 * `packets.csv`: its flow, size, route and congestion mark.
 
 This holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and
-its congestion controls, routing and spraying, and the collectives. The tests compare
-ns.py with a recorded Days run in 34 scenarios, on every change. You can do the same
+its congestion controls, Falcon, routing and spraying, trimming, and the collectives. The
+tests compare ns.py with the records of Days in 64 scenarios, on every change. You can do the same
 without installing Days:
 
 ```shell
