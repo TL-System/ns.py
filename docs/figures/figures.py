@@ -450,6 +450,28 @@ def selective(E):
     )  # fmt: skip
 
 
+def hierarchical(E):
+    """Three phases on two servers with two GPUs each: inside, between, inside."""
+    for k, (title, note) in enumerate(
+        (("1. inside", "add up"), ("2. between", "add up, then share"), ("3. inside", "share"))
+    ):
+        x = k * 240
+        text(E, x + 100, 10, title)
+        for s in range(2):
+            left = x + s * 120
+            tile(E, left, 32, 80, 168, "host")
+            for g in range(2):
+                tile(E, left + 16, 46 + g * 88, 48, 52, f"flow{2 * s + g + 1}", str(2 * s + g))
+            if k != 1:
+                arrow(E, left + 40, 102, left + 40, 130, both=True)
+        if k == 1:
+            for g in range(2):
+                arrow(E, x + 68, 72 + g * 88, x + 132, 72 + g * 88, both=True)
+        text(E, x + 100, 222, note, MUTED)
+    text(E, 40, 256, "server 0", MUTED)
+    text(E, 160, 256, "server 1", MUTED)
+
+
 def signals(E):
     """What a packet tells about a full queue, for each family of senders."""
     rows = (
@@ -667,6 +689,7 @@ FIGURES = {
     "two-levels": two_levels,
     "adaptive": adaptive,
     "signals": signals,
+    "hierarchical": hierarchical,
     "tcp-loss": tcp_loss,
     "go-back-n": go_back_n,
     "selective": selective,

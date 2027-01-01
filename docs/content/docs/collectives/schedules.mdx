@@ -1,6 +1,104 @@
 ---
-title: "All schedules"
-description: "All schedules"
+title: All schedules
+description: Eleven functions that say who sends what to whom, and the time that each needs.
 ---
 
-To be written.
+An AllReduce needs no ring. The ranks can also work in pairs, or along a tree. Here are eight exchanges on four ranks around one switch, all with vectors of 48,000 bytes and links of 8 Gbit/s. Each line is a message, from the time when it starts to the time when it has arrived:
+
+<Figure
+  src="/nspy-figures/schedules.svg"
+  height={790}
+  alt="Eight panels over time with four ranks each. Ring AllReduce: six steps, 91 microseconds. Halving and doubling: four steps, 85. Double tree: 153. Hierarchical: 85. ReduceScatter: three steps, 45. AllGather: three steps, 45. All-to-all: all twelve messages at once, 39. Broadcast: three messages one after the other, 151."
+/>
+
+The first four are all an AllReduce. In the ring each rank talks only to its neighbours. With halving and doubling, the partner changes in each step, and so does the size. In the tree all data goes up to a root and comes down again. The time depends on the size of the vector and on the number of ranks.
+
+[`double_tree.py`](../../../../examples/collectives/double_tree.py) varies the size on eight ranks. The tree has fewer steps in a row, but larger messages:
+
+```text title="Output"
+stripe 0 upward:   1->2  2->4  3->2  4->0  5->6  6->4  7->6
+stripe 0 downward: 0->4  2->3  2->1  4->6  4->2  6->7  6->5
+
+vector (bytes)   double tree (µs)   ring (µs)
+          8000             53.448      57.792
+         80000            413.448     183.792
+        800000           4013.448    1443.792
+```
+
+[`halving_doubling.py`](../../../../examples/collectives/halving_doubling.py) varies the number of ranks with 16,000 bytes. Both send the same number of bytes, and the ring needs more steps:
+
+```text title="Output"
+4 ranks, 16000 bytes, the messages of rank 0:
+  step 1: to rank 1, bytes 8000..16000
+  step 2: to rank 2, bytes 4000..8000
+  step 3: to rank 2, bytes 0..4000
+  step 4: to rank 1, bytes 0..8000
+
+ranks   steps HD   HD (µs)   steps ring   ring (µs)
+    4          4    36.512            6    42.768
+    8          6    46.768           14    71.792
+   16          8    55.024           30   123.840
+```
+
+These results are for one switch. [`all_to_all.py`](../../../../examples/collectives/all_to_all.py) has two switches with one link between them. The ring still sends one block at a time over this link in each direction, and only pays for the longer way. The messages of an all-to-all have to share the link, and it becomes the slowest part.
+
+## The functions
+
+All functions are in `ns.collectives`. `ranks` is the number of ranks and `size` is in bytes. Pass the whole vector size, also for AllGather and ReduceScatter. A single rank or an empty vector needs no traffic, except that `send_recv` needs two ranks. A reduction is assumed to be associative and commutative (the order of adding does not matter).
+
+| Function | What the ranks end with | Arguments after `ranks, size` (default) |
+| --- | --- | --- |
+| `ring_reduce_scatter` | Each rank has one block of the sum. | `channels=None` |
+| `ring_all_gather` | Each starts with one block and ends with all. | `channels=None` |
+| `ring_all_reduce` | Each has the whole sum. | `channels=None` |
+| `ring_broadcast` | All have the vector of the root. | `root=0`, `channels=None` |
+| `send_recv` | Rank 1 has the data of rank 0. `ranks` must be 2. | none |
+| `all_to_all` | Each rank has sent a separate block to every other rank. | none |
+| `expert_all_to_all` | An all-to-all with unequal block sizes, see below. | `seed` (required) and more |
+| `double_tree_all_reduce` | Each has the whole sum, built over two binary trees. | `channels=2`, `gpus_per_server=1` |
+| `halving_doubling_all_reduce` | Each has the whole sum. `ranks` must be a power of two. | none |
+| `hierarchical_all_reduce` | Each has the whole sum, added up inside each server first. | `gpus_per_server` (required, divides `ranks`) |
+| `nvls_all_reduce` | Each has the whole sum, added up by the switch inside a server. | see [NVLink](nvlink.mdx) |
+
+Each has an example in [`examples/collectives/`](../../../../examples/collectives), which works out the time by hand. AllReduce in a ring is in [`allreduce.py`](../../../../examples/allreduce.py).
+
+### Channels
+
+A channel is one ring, given as a permutation of the ranks in the order around the circle. Several channels run at the same time, each with its own part of the vector. The default is the one ring 0, 1, ..., `ranks` - 1. For `double_tree_all_reduce`, `channels` is instead the number of stripes (parts of the vector that take their own way), positive and even, and `gpus_per_server` is how many consecutive ranks are on each server. Only the first of them connects to other servers, and each later one to the rank before it.
+
+### Bytes that do not divide evenly
+
+| Function | Remainder |
+| --- | --- |
+| Rings without `channels` | The last block takes it. |
+| Rings with `channels` | Each channel carries `size // ranks // len(channels)` bytes per rank, and the remainder is not sent. A nonzero `size` below `ranks * len(channels)` raises `ValueError`. |
+| `ring_broadcast` | The last stripe takes it. A nonzero `size` below the number of channels raises `ValueError`. |
+| `all_to_all` | Each block is `size // ranks` bytes and the remainder is dropped, as in Days, the simulator that ns.py [compares with](../days/check.mdx). If `size < ranks`, which Days refuses, the last block keeps all bytes. |
+| `double_tree_all_reduce` | The last stripe takes it. |
+| `hierarchical_all_reduce`, `halving_doubling_all_reduce` | The last part of each split takes it. |
+
+### Unequal all-to-all for experts
+
+`expert_all_to_all` models the dispatch of a mixture of experts model (many small networks, the experts, spread over the ranks) as in GShard: each token picks `topk` experts, and a copy of it goes to the ranks that hold them. A rank routes `size` bytes in total, local copies included, which are not sent. Uneven sizes give the first copies one extra byte each. A pair with no bytes has no message.
+
+| Argument | Meaning | Default |
+| --- | --- | --- |
+| `seed` | Seed of the random draws. | required |
+| `tokens` | Tokens of each rank. | 16 |
+| `topk` | Distinct experts that each token picks. | 2 |
+| `experts_per_rank` | Experts on each rank. | 2 |
+| `matrix`, `group` | Tell apart the routing matrices of one run. | 0 |
+| `skew` | `"zipf1"` (or `"zipf"`), where popular experts get more tokens, or `"uniform"`. | `"zipf1"` |
+| `transpose` | Send the transposed matrix, the combine step that brings results back. Use the same seed, `matrix` and `group`. | `False` |
+
+[`expert_all_to_all.py`](../../../../examples/collectives/expert_all_to_all.py) prints the bytes of each pair. Its seed is an extreme case: with popular experts, one rank receives more than twice as much as with equal ones, and the exchange takes 168 µs in the place of 75. On average over 1,000 seeds, the busiest link carries 119,000 bytes in the place of 86,000.
+
+## Write your own
+
+A schedule is a list of [`Message`](../../../../ns/collectives/message.py) objects, and you can write one by hand. Here rank 0 sends 1,000 bytes to rank 1, which passes them on to rank 2:
+
+```python
+messages = [Message(0, 0, 1, 1000, ()), Message(1, 1, 2, 1000, after=(0,))]
+```
+
+The arguments are `id`, `src`, `dst`, `size` and `after`. The `id` is the place in the list. `after` names the messages that must be complete first, and may only name messages that the sending rank sends or receives. Cycles are refused.

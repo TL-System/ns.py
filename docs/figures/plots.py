@@ -813,6 +813,194 @@ def own_control(c):
     a.label(20, 30, "Reno", "flow2")
 
 
+RANKS = ("flow1", "flow2", "flow3", "flow4")
+
+
+def blocks(c, x, y, row, w=30, h=28, names=None):
+    """A vector as a row of blocks. Each block is the set of ranks whose values it holds."""
+    for i, held in enumerate(row):
+        left = x + i * w
+        for k, rank in enumerate(sorted(held)):
+            part = h / len(held)
+            c.rect(left, y + k * part, w - 2, part, RANKS[rank], outline=False)
+        c.add(
+            "rect", x=left, y=y, width=w - 2, height=h, fill="none" if held else "[empty.fill]",
+            stroke="[ink]" if held else "[link]", stroke_width=1.5,
+        )  # fmt: skip
+        if names and held:
+            c.text(left + w / 2 - 1, y + h / 2, str(names[i]))
+
+
+def collectives(c):
+    """What four ranks hold before and after four collectives."""
+    ranks = range(4)
+    own, everyone = [[{r}] * 4 for r in ranks], [set(ranks)] * 4
+    place = [list(ranks)] * 4
+    panels = (
+        ("AllReduce", own, [everyone] * 4, None, None),
+        # The sum of a block is complete at the rank before the one that sent it first.
+        ("ReduceScatter", own, [[everyone[0] if i == (r + 1) % 4 else set() for i in ranks] for r in ranks],
+         None, None),
+        ("AllGather", [[{r} if i == r else set() for i in ranks] for r in ranks],
+         [[{i} for i in ranks]] * 4, None, None),
+        ("all-to-all", own, [[{i} for i in ranks]] * 4, place, [[r] * 4 for r in ranks]),
+    )  # fmt: skip
+    for k, (title, before, after, names, then) in enumerate(panels):
+        x, y = (k % 2) * 364, (k // 2) * 194
+        c.text(x + 26, y + 12, title, align="start")
+        for r in ranks:
+            c.text(x + 8, y + 50 + r * 36, str(r), "quiet")
+            blocks(c, x + 26, y + 36 + r * 36, before[r], names=names and names[r])
+            blocks(c, x + 212, y + 36 + r * 36, after[r], names=then and then[r])
+        arrow(c, x + 156, y + 104, x + 200)
+
+
+def arrow(c, x1, y, x2):
+    c.add("path", d=f"M{x1} {y}H{x2 - 8}", stroke="[ink]", stroke_width=2)
+    c.add("path", d=f"M{x2} {y}L{x2 - 12} {y - 5}V{y + 5}Z", fill="[ink]")
+
+
+def star(messages, ranks=4):
+    """Run a schedule over one switch, as in examples/collectives."""
+    import networkx as nx
+    import simpy
+
+    from ns.collectives.runner import Collective
+    from ns.topos.network import Network
+
+    env, hosts = simpy.Environment(), list(range(ranks))
+    graph = nx.star_graph(["switch", *hosts])
+    graph.add_node("switch", type="switch")
+    graph.add_nodes_from(hosts, type="host")
+    names = example("collectives/send_recv")
+    run = Collective(
+        Network(env, graph, rate=8e9, delay=0.5e-6), messages, hosts, roce=names["endpoints"]
+    )
+    env.run(until=run.done)
+    return run
+
+
+def ring(c):
+    """The blocks of each rank at the start and after each step of a ring AllReduce."""
+    from ns.collectives import ring_all_reduce
+
+    messages = ring_all_reduce(4, 16_000)
+    step = {m.id: step_of(messages, m) for m in messages}
+    held = [[{r} for _ in range(4)] for r in range(4)]
+    for s in range(7):
+        x = 22 + s * 97
+        c.text(x + 40, 12, "start" if s == 0 else str(s), "quiet" if s else "ink")
+        if s:
+            new = [[set(b) for b in row] for row in held]
+            for m in messages:
+                if step[m.id] == s:
+                    i = m.offset // 4000
+                    new[m.dst][i] = held[m.src][i] | (held[m.dst][i] if m.reduce else set())
+            held = new
+        for r in range(4):
+            if s == 0:
+                c.text(6, 54 + r * 50, str(r), "quiet")
+            blocks(c, x, 34 + r * 50, held[r], w=21, h=40)
+    assert all(b == {0, 1, 2, 3} for row in held for b in row)
+
+
+def step_of(messages, m):
+    """The step of a message: one more than the last of those it waits for."""
+    return 1 + max((step_of(messages, messages[p]) for p in m.after), default=0)
+
+
+def schedules(c):
+    """Every message of eight collectives, from its start to its arrival."""
+    from ns import collectives as ns
+
+    size = 48_000
+    panels = (
+        ("ring AllReduce", ns.ring_all_reduce(4, size)),
+        ("halving and doubling", ns.halving_doubling_all_reduce(4, size)),
+        ("double tree", ns.double_tree_all_reduce(4, size)),
+        ("hierarchical", ns.hierarchical_all_reduce(4, size, 2)),
+        ("ReduceScatter", ns.ring_reduce_scatter(4, size)),
+        ("AllGather", ns.ring_all_gather(4, size)),
+        ("all-to-all", ns.all_to_all(4, size)),
+        ("broadcast", ns.ring_broadcast(4, size)),
+    )
+    for k, (title, messages) in enumerate(panels):
+        x, y = 22 + (k % 2) * 354, 34 + (k // 2) * 178
+        run = star(messages)
+        last = k // 2 == 3
+        a = c.axes(
+            x, y, 320, 116, (0, 170), (3.3, -0.3), range(0, 151, 50) if last else (), (),
+            "time (µs)" if last else "", grid=False,
+        )  # fmt: skip
+        c.text(x, y - 20, title, align="start")
+        end = run.completion_time * 1e6
+        c.text(x + 320, y - 20, f"{end:.0f} µs", "quiet", "end")
+        for r in range(4):
+            c.text(x - 14, a.y(r), str(r), "quiet")
+            c.add("line", x1=x, x2=x + 320, y1=a.y(r), y2=a.y(r), stroke="[grid]", stroke_width=3)
+        for m in messages:
+            x1, x2 = a.x(run.started[m.id] * 1e6), a.x(run.received[m.id].value * 1e6)
+            colour = "flow1" if m.reduce else "flow2"
+            y1, y2 = a.y(m.src), a.y(m.dst)
+            c.add("line", x1=x1, y1=y1, x2=x2, y2=y2, stroke=f"[{colour}]", stroke_width=2.5)
+            c.add("circle", cx=x2, cy=y2, r=4, fill=f"[{colour}]")
+    foot = 34 + 4 * 178 + 22
+    for x, colour, name in (
+        (22, "flow1", "the receiver adds it"),
+        (290, "flow2", "the receiver keeps it"),
+    ):
+        c.add("line", x1=x, x2=x + 34, y1=foot, y2=foot, stroke=f"[{colour}]", stroke_width=3)
+        c.text(x + 44, foot, name, colour, "start")
+
+
+def clear_to_send(c):
+    """Two buffers, four chunks: when each is asked for, and when it has arrived."""
+    run = program("collectives/clear-to-send", "clear_to_send.py")["run"]
+    a = c.axes(104, 6, 586, 214, (0, 106), (0, 1), range(0, 101, 20), (), "time (µs)", grid=False)
+    sender, rows = 34, (122, 182)
+    a.c.rect(a.x(0), sender - 16, a.x(50) - a.x(0), 32, "plain", True, False)
+    c.text(a.x(25), sender, "waits for rank 1", "quiet")
+    c.text(0, sender, "rank 0", align="start")
+    for k, y in enumerate(rows):
+        c.text(0, y, f"buffer {k + 1}", align="start")
+    for y in (sender, *rows):
+        c.add("line", x1=104, x2=690, y1=y + 18, y2=y + 18, stroke="[grid]", stroke_width=2)
+    for i, task in enumerate(run.plan.tasks):
+        start, end = run.started[i] * 1e6, run.received[i].value * 1e6
+        y = rows[task.chunk % 2]
+        if task.kind == 1:
+            c.add(
+                "line", x1=a.x(start), y1=y - 16, x2=a.x(end), y2=sender + 22, stroke="[ack]",
+                stroke_width=2.5, stroke_dasharray="7 5",
+            )  # fmt: skip
+        else:
+            c.rect(a.x(start), y - 16, a.x(end) - a.x(start), 32, "flow1")
+            c.text(a.x((start + end) / 2), y, f"chunk {task.chunk + 1}")
+    c.text(a.x(50) - 10, 88, "clear-to-send", "ack", "end")
+
+
+def training(c):
+    """Three steps of four ranks."""
+    names = example("training_steps")
+    a = c.axes(
+        22, 44, 668, 196, (0, 730), (4, 0), range(0, 701, 100), (), "time (µs)", grid=False
+    )  # fmt: skip
+    for compute, (start, run) in zip(names["COMPUTE"], names["train"](), strict=True):
+        begin, end = start * 1e6, run.completion_time * 1e6
+        for r, us in enumerate(compute):
+            y, enter, all_in = a.y(r + 0.5), begin + us, begin + max(compute)
+            c.rect(a.x(begin), y - 18, a.x(enter) - a.x(begin), 36, "host")
+            if all_in > enter:
+                c.rect(a.x(enter), y - 18, a.x(all_in) - a.x(enter), 36, "empty")
+            c.rect(a.x(all_in), y - 18, a.x(end) - a.x(all_in), 36, "flow1")
+    for r in range(4):
+        c.text(8, a.y(r + 0.5), str(r), "quiet")
+    for x, role, name in ((22, "host", "computes"), (190, "empty", "waits for rank 2"),
+                          (430, "flow1", "AllReduce")):  # fmt: skip
+        c.rect(x, 4, 24, 20, role)
+        c.text(x + 34, 14, name, align="start")
+
+
 # The function that draws, and the height.
 PLOTS = {
     "sources": (sources, 300),
@@ -841,6 +1029,11 @@ PLOTS = {
     "falcon": (falcon, 310),
     "nscc": (nscc, 360),
     "own": (own_control, 380),
+    "collectives": (collectives, 390),
+    "ring": (ring, 240),
+    "schedules": (schedules, 790),
+    "clear-to-send": (clear_to_send, 290),
+    "training": (training, 310),
     "ecn-run": (ecn_run, 420),
     "ecn-ramp": (ecn_ramp, 380),
 }

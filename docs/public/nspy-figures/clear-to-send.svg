@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="290" viewBox="0 0 700 290" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="104.0" x2="104.0" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="104.0" y="248.0" text-anchor="middle" fill="#5b676a">0</text>
+<line x1="214.57" x2="214.57" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="214.57" y="248.0" text-anchor="middle" fill="#5b676a">20</text>
+<line x1="325.13" x2="325.13" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="325.13" y="248.0" text-anchor="middle" fill="#5b676a">40</text>
+<line x1="435.7" x2="435.7" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="435.7" y="248.0" text-anchor="middle" fill="#5b676a">60</text>
+<line x1="546.26" x2="546.26" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="546.26" y="248.0" text-anchor="middle" fill="#5b676a">80</text>
+<line x1="656.83" x2="656.83" y1="220" y2="226" stroke="#5b676a" stroke-width="2"/>
+<text x="656.83" y="248.0" text-anchor="middle" fill="#5b676a">100</text>
+<line x1="104" x2="690" y1="220" y2="220" stroke="#5b676a" stroke-width="2"/>
+<text x="690" y="275.0" text-anchor="end" fill="#12181a">time (µs)</text>
+<rect x="104.0" y="18" width="276.42" height="32" fill="#f1f4f3"/>
+<text x="242.21" y="41.0" text-anchor="middle" fill="#5b676a">waits for rank 1</text>
+<text x="0" y="41.0" text-anchor="start" fill="#12181a">rank 0</text>
+<text x="0" y="129.0" text-anchor="start" fill="#12181a">buffer 1</text>
+<text x="0" y="189.0" text-anchor="start" fill="#12181a">buffer 2</text>
+<line x1="104" x2="690" y1="52" y2="52" stroke="#e3e8e7" stroke-width="2"/>
+<line x1="104" x2="690" y1="140" y2="140" stroke="#e3e8e7" stroke-width="2"/>
+<line x1="104" x2="690" y1="200" y2="200" stroke="#e3e8e7" stroke-width="2"/>
+<line x1="380.42" y1="106" x2="392.18" y2="56" stroke="#414b4e" stroke-width="2.5" stroke-dasharray="7 5"/>
+<line x1="380.42" y1="166" x2="392.53" y2="56" stroke="#414b4e" stroke-width="2.5" stroke-dasharray="7 5"/>
+<line x1="508.94" y1="106" x2="520.7" y2="56" stroke="#414b4e" stroke-width="2.5" stroke-dasharray="7 5"/>
+<line x1="531.05" y1="166" x2="542.81" y2="56" stroke="#414b4e" stroke-width="2.5" stroke-dasharray="7 5"/>
+<rect x="392.18" y="106" width="116.76" height="32" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="450.56" y="129.0" text-anchor="middle" fill="#12181a">chunk 1</text>
+<rect x="392.53" y="166" width="138.52" height="32" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="461.79" y="189.0" text-anchor="middle" fill="#12181a">chunk 2</text>
+<rect x="520.92" y="106" width="116.54" height="32" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="579.19" y="129.0" text-anchor="middle" fill="#12181a">chunk 3</text>
+<rect x="543.04" y="166" width="116.54" height="32" fill="#b4d3ff" stroke="#63768c" stroke-width="1"/>
+<text x="601.3" y="189.0" text-anchor="middle" fill="#12181a">chunk 4</text>
+<text x="370.42" y="95.0" text-anchor="end" fill="#414b4e">clear-to-send</text>
+</svg>

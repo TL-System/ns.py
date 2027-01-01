@@ -1,6 +1,24 @@
 ---
-title: "6. Collectives"
-description: "6. Collectives"
+title: 6. Collectives
+description: Exchanges of a whole group of machines, as in the training of a model, and how long they take.
 ---
 
-To be written.
+Four machines train a model together. Each has calculated its own changes, and now every one needs the sum of all four. This is a **collective**: an exchange in which a whole group takes part. Each member is a **rank**, with a number from 0. Here are four collectives, with one colour for the values of each rank:
+
+<Figure
+  src="/nspy-figures/collectives.svg"
+  height={390}
+  alt="Four collectives on four ranks with vectors of four blocks. AllReduce: at the end each rank has all blocks with the values of all four ranks. ReduceScatter: each rank has one such block. AllGather: each rank starts with one block and ends with all four. All-to-all: each rank starts with a block for each rank and ends with one block from each."
+/>
+
+A block with several colours is a sum. The numbers in the last one say for which rank a block is.
+
+A collective is made of messages from one rank to another, and some of them wait for others. ns.py knows who sends what to whom, and runs these messages over your network. It calculates no sums: only the sizes and the order of the messages matter for the time.
+
+After this chapter you can run any of these exchanges on a network of your own, with TCP or RoCE, and say which link or which rank sets the time.
+
+- [Run an AllReduce](run.mdx): the steps of a ring, a program, and the times of each message.
+- [All schedules](schedules.mdx): eleven ways to exchange data, side by side.
+- [NVLink](nvlink.mdx): two GPUs in one server.
+- [Clear-to-send](clear-to-send.mdx): a receiver that has no free buffer yet.
+- [Steps of a training run](training.mdx): compute, exchange, and compute again.

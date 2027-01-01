@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="310" viewBox="0 0 700 310" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="22.0" x2="22.0" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="22.0" y="268.0" text-anchor="middle" fill="#93a09e">0</text>
+<line x1="113.51" x2="113.51" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="113.51" y="268.0" text-anchor="middle" fill="#93a09e">100</text>
+<line x1="205.01" x2="205.01" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="205.01" y="268.0" text-anchor="middle" fill="#93a09e">200</text>
+<line x1="296.52" x2="296.52" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="296.52" y="268.0" text-anchor="middle" fill="#93a09e">300</text>
+<line x1="388.03" x2="388.03" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="388.03" y="268.0" text-anchor="middle" fill="#93a09e">400</text>
+<line x1="479.53" x2="479.53" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="479.53" y="268.0" text-anchor="middle" fill="#93a09e">500</text>
+<line x1="571.04" x2="571.04" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="571.04" y="268.0" text-anchor="middle" fill="#93a09e">600</text>
+<line x1="662.55" x2="662.55" y1="240" y2="246" stroke="#93a09e" stroke-width="2"/>
+<text x="662.55" y="268.0" text-anchor="middle" fill="#93a09e">700</text>
+<line x1="22" x2="690" y1="240" y2="240" stroke="#93a09e" stroke-width="2"/>
+<text x="690" y="295.0" text-anchor="end" fill="#eaf0ee">time (µs)</text>
+<rect x="22.0" y="50.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="113.51" y="50.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="22.0" y="99.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="113.51" y="99.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="22.0" y="148.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="113.51" y="148.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="22.0" y="197.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="113.51" y="197.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="220.23" y="50.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="311.73" y="50.5" width="73.21" height="36" fill="#0e1314" stroke="#93a09e" stroke-width="1"/>
+<rect x="384.94" y="50.5" width="106.35" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="220.23" y="99.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="311.73" y="99.5" width="73.21" height="36" fill="#0e1314" stroke="#93a09e" stroke-width="1"/>
+<rect x="384.94" y="99.5" width="106.35" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="220.23" y="148.5" width="164.71" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="384.94" y="148.5" width="106.35" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="220.23" y="197.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="311.73" y="197.5" width="73.21" height="36" fill="#0e1314" stroke="#93a09e" stroke-width="1"/>
+<rect x="384.94" y="197.5" width="106.35" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="491.29" y="50.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="582.8" y="50.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="491.29" y="99.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="582.8" y="99.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="491.29" y="148.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="582.8" y="148.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<rect x="491.29" y="197.5" width="91.51" height="36" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<rect x="582.8" y="197.5" width="106.72" height="36" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<text x="8" y="75.5" text-anchor="middle" fill="#93a09e">0</text>
+<text x="8" y="124.5" text-anchor="middle" fill="#93a09e">1</text>
+<text x="8" y="173.5" text-anchor="middle" fill="#93a09e">2</text>
+<text x="8" y="222.5" text-anchor="middle" fill="#93a09e">3</text>
+<rect x="22" y="4" width="24" height="20" fill="#a5334d" stroke="#c8929e" stroke-width="1"/>
+<text x="56" y="21.0" text-anchor="start" fill="#eaf0ee">computes</text>
+<rect x="190" y="4" width="24" height="20" fill="#0e1314" stroke="#93a09e" stroke-width="1"/>
+<text x="224" y="21.0" text-anchor="start" fill="#eaf0ee">waits for rank 2</text>
+<rect x="430" y="4" width="24" height="20" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<text x="464" y="21.0" text-anchor="start" fill="#eaf0ee">AllReduce</text>
+</svg>

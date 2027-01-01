@@ -1,13 +1,19 @@
 ---
-title: Collectives
-description: Run AllReduce, AllGather, all-to-all and other collective exchanges over TCP or RoCE, and read when each message completes.
+title: Run an AllReduce
+description: Add up the vectors of four hosts in a ring, over TCP or RoCE, and read when each message completes.
 ---
 
-A collective is a data exchange that a whole group of processes takes part in, such as adding up one vector that each of them holds. It is the main traffic of distributed training. Each member of the group is a rank, numbered from 0. In ns.py a function builds the schedule, a list of point-to-point messages that says which messages each one waits for, and [`Collective`](../../../../ns/collectives/runner.py) runs that list on a network. No values are computed: only the sizes of the messages and their order affect the timing.
+Four hosts each hold a vector of 16,000 bytes, and each needs the sum of all four. How do they do this without one of them doing all the work? They stand in a ring and cut their vectors into four blocks. In each step every rank sends one block to the next rank:
 
-## A ring AllReduce
+<Figure
+  src="/nspy-figures/ring.svg"
+  height={240}
+  alt="The four blocks of four ranks at the start and after each of six steps. In the first three steps the blocks collect the colours of more and more ranks. After step 3 each rank has one block with all four. In the last three steps these blocks are copied, and after step 6 every block of every rank has all four colours."
+/>
 
-Four hosts around one switch each hold a vector of 16,000 bytes, and all of them end up with the sum. The ranks pass blocks of 4000 bytes around the ring: three steps in which each adds what it receives, then three steps that pass the finished blocks on.
+In the first three steps the receiver adds what it gets to its own block. After step 3, each rank has one complete block. In the last three steps the complete blocks go around and are copied. All links are busy in all steps, and no rank sends more than another.
+
+`ring_all_reduce` makes the list of these messages, and [`Collective`](../../../../ns/collectives/runner.py) runs the list on a network:
 
 ```python title="ring.py"
 import networkx as nx
@@ -41,50 +47,9 @@ print(f"Ring AllReduce completed at {run.completion_time * 1e6:.3f} µs")
 Ring AllReduce completed at 40.320 µs
 ```
 
-## Schedules
+Each of the six steps takes 6.72 µs: 4 µs to send a block of 4,000 bytes, and the rest for the switch, the wires and the small first window of TCP.
 
-All functions are in `ns.collectives`. `ranks` is the number of ranks and `size` is in bytes. Pass the whole vector size, also for AllGather and ReduceScatter. A single rank or an empty vector needs no traffic, except that `send_recv` needs two ranks. A reduction is assumed to be associative and commutative (the order of adding does not matter).
-
-| Function | What the ranks end with | Arguments after `ranks, size` (default) |
-| --- | --- | --- |
-| `ring_reduce_scatter` | Each rank has one block of the sum. | `channels=None` |
-| `ring_all_gather` | Each starts with one block and ends with all. | `channels=None` |
-| `ring_all_reduce` | Each has the whole sum. | `channels=None` |
-| `ring_broadcast` | All have the vector of the root. | `root=0`, `channels=None` |
-| `send_recv` | Rank 1 has the data of rank 0. `ranks` must be 2. | none |
-| `all_to_all` | Each rank has sent a separate block to every other rank. | none |
-| `expert_all_to_all` | An all-to-all with unequal block sizes, see below. | `seed` (required) and more |
-| `double_tree_all_reduce` | Each has the whole sum, built over two binary trees. | `channels=2`, `gpus_per_server=1` |
-| `halving_doubling_all_reduce` | Each has the whole sum. `ranks` must be a power of two. | none |
-| `hierarchical_all_reduce` | Each has the whole sum, added up inside each server first. | `gpus_per_server` (required, divides `ranks`) |
-| `nvls_all_reduce` | Each has the whole sum, added up by the switch inside a server. | see [NVLink](nvlink.mdx) |
-
-A channel is one ring, given as a permutation of the ranks in the order around the circle. Several channels run at the same time, each with its own part of the vector. The default is the one ring 0, 1, ..., `ranks` - 1. For `double_tree_all_reduce`, `channels` is instead the number of stripes (parts of the vector that take their own way), positive and even, and `gpus_per_server` is how many consecutive ranks are on each server. Only the first of them connects to other servers, and each later one to the rank before it.
-
-### Bytes that do not divide evenly
-
-| Function | Remainder |
-| --- | --- |
-| Rings without `channels` | The last block takes it. |
-| Rings with `channels` | Each channel carries `size // ranks // len(channels)` bytes per rank, and the remainder is not sent. A nonzero `size` below `ranks * len(channels)` raises `ValueError`. |
-| `ring_broadcast` | The last stripe takes it. A nonzero `size` below the number of channels raises `ValueError`. |
-| `all_to_all` | Each block is `size // ranks` bytes and the remainder is dropped, as in Days, the simulator that ns.py [compares with](../days/check.mdx). If `size < ranks`, which Days refuses, the last block keeps all bytes. |
-| `double_tree_all_reduce` | The last stripe takes it. |
-| `hierarchical_all_reduce`, `halving_doubling_all_reduce` | The last part of each split takes it. |
-
-### Unequal all-to-all for experts
-
-`expert_all_to_all` models the dispatch of a mixture of experts model (many small networks, the experts, spread over the ranks) as in GShard: each token picks `topk` experts, and a copy of it goes to the ranks that hold them. A rank routes `size` bytes in total, local copies included, which are not sent. Uneven sizes give the first copies one extra byte each. A pair with no bytes has no message.
-
-| Argument | Meaning | Default |
-| --- | --- | --- |
-| `seed` | Seed of the random draws. | required |
-| `tokens` | Tokens of each rank. | 16 |
-| `topk` | Distinct experts that each token picks. | 2 |
-| `experts_per_rank` | Experts on each rank. | 2 |
-| `matrix`, `group` | Tell apart the routing matrices of one run. | 0 |
-| `skew` | `"zipf1"` (or `"zipf"`), where popular experts get more tokens, or `"uniform"`. | `"zipf1"` |
-| `transpose` | Send the transposed matrix, the combine step that brings results back. Use the same seed, `matrix` and `group`. | `False` |
+For another exchange, take another function from [All schedules](schedules.mdx).
 
 ## Run a schedule
 
@@ -117,7 +82,7 @@ A rank waits for the final ACK (acknowledgment) of each of its earlier sends tha
 | `run.done` | Event: all ACKs, and all arrivals over NVLink, have happened. |
 | `run.completion_time` | After `done`: the absolute time in seconds of the last ACK or, if later, the last arrival over NVLink. Without messages it is the end of the compute. Before `done` it raises `RuntimeError`. |
 
-Yield `run.received[i]` or `run.acked[i]` in a SimPy process to get either time in seconds. For successive collectives, start the second one at `done`, so that it waits for all ranks. Use a SimPy timeout between the calls for computation.
+Yield `run.received[i]` or `run.acked[i]` in a SimPy process to get either time in seconds. To run several collectives one after the other, start each at the `done` of the one before, as in [Steps of a training run](training.mdx).
 
 ## Paths and flow IDs
 
@@ -129,7 +94,3 @@ Every message between two hosts takes the same shortest path, and its replies fo
 - A hand-written list of [`Message`](../../../../ns/collectives/message.py) objects works too. `id` is the index in the list, and `after` may only name messages that the sending rank sends or receives. Cycles are refused.
 - Pass the schedule object that a function returned. A copy made with `list(...)` or a slice loses the settings that [NVLink](nvlink.mdx) needs.
 - To repeat a Days run, create the collectives in flow order, so that each host reserves packet IDs in the same order. Days shows a start marker before the first send: `compute=1e-9` gives each rank a timer of one nanosecond with its own packet ID.
-
-## Examples and source
-
-[`allreduce.py`](../../../../examples/allreduce.py) is the ring above. [`examples/collectives/`](../../../../examples/collectives) has one example for each other schedule. The source is [`ns/collectives/`](../../../../ns/collectives).
