@@ -1,6 +1,5 @@
 """The diagrams in the documentation of ns.py. See ../README.md."""
 
-import shutil
 from pathlib import Path
 
 from style import (
@@ -772,7 +771,3 @@ SVG = HERE.parent / "public/nspy-figures"
 
 if __name__ == "__main__":
     build(FIGURES, {name: SVG / f"{name}.svg" for name in FIGURES}, HERE)
-    # The README shows this one, also in the packages that are already published.
-    for theme in ("", "-dark"):
-        old = HERE.parent / f"emulation/emulation_mode{theme}.svg"
-        shutil.copyfile(SVG / f"emulation{theme}.svg", old)
