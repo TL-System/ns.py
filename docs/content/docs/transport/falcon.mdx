@@ -3,9 +3,17 @@ title: Falcon
 description: Repair single packets after a loss, found by time or by distance, with the two windows of Swift.
 ---
 
-Falcon is a reliable transport in the network card. The receiver keeps packets that arrive out of order and reports them in a bitmap, and the sender repeats only what it takes for lost. Two windows of [Swift](swift.mdx) limit the sender, and [PLB](plb.mdx) can move the flow to another path. The [rules of the sender](../../../../ns/flow/falcon.py) and [both ends](../../../../ns/packet/falcon.py) follow the [Falcon Networking Transport Protocol Specification 1.2.0](https://www.opencompute.org/wp-content/uploads/2026/11/Falcon-Networking-Transport-Protocol-v1.2.0.pdf) of the Open Compute Project.
+Twenty packets are on their way, and packet 5 is lost. When does the sender know? The receiver of Falcon keeps what arrives and reports it in a bitmap. So the sender sees the gap, and everything that has arrived behind it:
 
-One packet of a small flow is lost on the wire. The program prints each data packet as it leaves and each reply as it arrives:
+<Figure
+  src="/nspy-figures/falcon.svg"
+  height={310}
+  alt="What the sender knows after each of six replies, as a row of 20 packets. At 10.3 microseconds packets 0 to 3 have arrived. At 10.7 packet 5 is missing and 6 and 7 have arrived. The next three replies add four packets each, and 5 is still missing. At 24.1 all 20 have arrived."
+/>
+
+A packet can also come late because it took another way. So the sender waits a little after it has seen the gap, and then repeats packet 5 alone. Falcon is a reliable transport in the network card. Two windows of [Swift](swift.mdx) limit the sender, and [PLB](plb.mdx) can move the flow to another path.
+
+The program of the figure prints packet 5 and each reply as it arrives:
 
 ```python title="falcon.py"
 import simpy
@@ -59,7 +67,16 @@ print(sender.retransmissions, "repeated,", sender.timeouts, "timeouts")
 1 repeated, 0 timeouts
 ```
 
-Bit 0 stands for the base, which is the first packet that is missing.
+Bit 0 of the bitmap stands for the base, the first packet that is missing.
+
+[`falcon.py`](../../../../examples/falcon.py) compares both ways to find a loss with Swift over Go-back-N, in an incast of sixteen hosts:
+
+```text title="Output"
+                 last flow  repeats  timeouts  replies
+Swift, Go-back-N    543 us      350        13     1024
+Falcon, distance    400 us      264        20      258
+Falcon, RACK-TLP    334 us      285         0      281
+```
 
 ## Replies
 
@@ -107,7 +124,7 @@ The first loss of a packet cuts `fcwnd` by `max_cut`, at most once per round tri
 | `ack_request_log2` | Otherwise each 2<sup>n</sup>-th packet does. | 4 |
 | `max_timeouts`, `max_early_retransmissions` | How often one packet may be repeated for each reason. | 2<sup>32</sup> - 1 |
 
-Falcon prints no default values. Most of these come from Isekai, the simulator of its authors.
+The specification prints no default values. Most of these come from Isekai, the simulator of its authors.
 
 `FalconSink(env, host=..., size=...)` takes `rx_window` (512 packets), `ack_timeout` (8e-6 seconds), `overhead` (62 bytes for Ethernet, IPv6 and UDP around each reply), and the parameters of the buffer of [`SwiftSink`](swift.mdx#sink).
 
@@ -121,4 +138,6 @@ Packets of a Falcon flow may overtake each other, so it can use [spraying](../ro
 - There are no transactions, no encryption and no Resync packets.
 - The header of a data packet (28 bytes) takes no time on a link.
 
-[`examples/falcon.py`](../../../../examples/falcon.py) compares Falcon with Swift over Go-back-N in an incast of sixteen hosts.
+## Source
+
+The [rules of the sender](../../../../ns/flow/falcon.py) and [both ends](../../../../ns/packet/falcon.py) follow the [Falcon Networking Transport Protocol Specification 1.2.0](https://www.opencompute.org/wp-content/uploads/2026/11/Falcon-Networking-Transport-Protocol-v1.2.0.pdf) of the Open Compute Project.

@@ -3,9 +3,15 @@ title: RoCE with Go-back-N
 description: Send a flow over RDMA over Converged Ethernet, and see how losses are repaired by sending again from the first missing byte.
 ---
 
-RoCE is remote direct memory access (RDMA) over Converged Ethernet: a network card sends a stream of bytes to another one in frames (packets) and repeats what gets lost. With Go-back-N, the receiver discards everything after a gap, and the sender goes back to the first missing byte. This models InfiniBand reliable connections, as Days (a network simulator written in Rust) does.
+With RDMA, a network card writes into the memory of another machine, and the processors do nothing. RoCE does this over Ethernet. A card has little memory for packets that come out of order, so the simplest way to repair a loss is to keep none of them. This is called Go-back-N: the receiver throws away everything after a gap, and the sender goes back to the first missing byte:
 
-Three hosts send to a fourth through a switch with room for 16 packets, so frames are dropped and sent again:
+<Figure
+  src="/nspy-figures/go-back-n.svg"
+  height={213}
+  alt="A sender and a receiver over time. Packet 2 of five is lost. The receiver throws away 3, 4 and 5 and answers 3 with a NACK for 2. The sender sends 2, 3, 4 and 5 again."
+/>
+
+One loss costs all that is on its way. ns.py models a reliable connection of InfiniBand, as Days does. RoCE calls its packets frames. Here three hosts send to a fourth through a switch with room for 16 of them:
 
 ```python title="incast.py"
 import networkx as nx
@@ -47,38 +53,15 @@ Flow 2: 57 frames sent again
 Flow 3: 100 frames sent again
 ```
 
-Each flow has a [sender](../../../../ns/packet/roce_generator.py), `RoCEPacketGenerator`, and a [sink](../../../../ns/packet/roce_sink.py), `RoCESink`. Pass `sink=` to the sender to register both ends by flow ID and to check their settings. Connect the hosts' `out` links for data and for returning ACKs (a [network](../building/network.mdx) does that). Yield `sender.action` in a SimPy process to wait until the last byte is acknowledged.
+192 frames would have been enough. The switch dropped 156, and the senders repeated 157, and some of these were dropped as well.
 
-## Sender
+Each flow has a sender, [`RoCEPacketGenerator`](../../../../ns/packet/roce_generator.py), and a sink, [`RoCESink`](../../../../ns/packet/roce_sink.py). Pass `sink=` to the sender: it then registers both ends by flow ID and compares their settings. Connect the hosts in both directions, for data and for ACKs, which a [network](../building/network.mdx) does for you. To wait until the last byte is acknowledged, yield `sender.action` in a SimPy process.
 
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `flow` | A `Flow` with a positive integer `size` in bytes, an optional `start_time` in seconds, and no `finish_time`. | required |
-| `host` | The sending `Host`. | required |
-| `mtu` | Largest payload of a frame in bytes. | required |
-| `rto` | Retransmission timeout in seconds, 0 for none. | required |
-| `rate` | Pacing rate in bits/s, a whole number. Must stay unset with `cc`. | the host's rate |
-| `window` | Most bytes in flight (sent and not acknowledged). 0 is no limit. | 0 |
-| `priority` | Priority of the data for PFC (priority flow control). Give it exactly when the host's PFC has its own classifier. | the flow ID |
-| `sink` | The receiver to register. | `None` |
-| `cc` | [`HPCC`](hpcc.mdx) or [`DCQCN`](dcqcn.mdx), one per flow. | `None` |
-| `variable_window` | Scale `window` with the DCQCN rate. Needs `cc` and a positive `window`. | `False` |
-
-## Sink
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `host` | The receiving `Host`. | required |
-| `size` | Flow size in bytes, as on the sender. | required |
-| `ack_every_packets` | In-order frames per ACK. | 1 |
-| `nack_interval` | Least seconds between NACKs for the same missing byte. | 500e-6 |
-| `duplicate_ack` | Answer duplicates with an ACK. | `True` |
-| `ack_size` | Bytes of a reply, plus any telemetry. | 64 |
-| `rec_arrivals`, `rec_waits` | What to record, as in other sinks. | `True` |
+[`roce.py`](../../../../examples/roce.py) has eight senders with ECN and [PFC](../queues/pfc.mdx), which prevents the losses.
 
 ## Sequence numbers and window
 
-The byte offsets are the packet sequence numbers (PSNs). A frame that starts at `packet.packet_id` contains up to `mtu` of the remaining bytes. Each retry gets a fresh `uid`. The sender may start a frame while `next_psn - snd_una < window`, even if the frame crosses the window.
+The packet sequence number (PSN) of a frame is the offset of its first byte. A frame that starts at `packet.packet_id` contains up to `mtu` of the remaining bytes. Each retry gets a fresh `uid`. The sender may start a frame while `next_psn - snd_una < window`, even if the frame crosses the window.
 
 ## Who gets the host's card
 
@@ -108,4 +91,29 @@ A NACK or a timeout restarts transmission at the first unacknowledged byte. The 
 
 `rto=0` leaves only NACK recovery. Then the window must reach the first ACK, and the loss of the final packet or ACK can leave the flow incomplete. `duplicate_ack=False` also requires `rto=0`, since a repeated final packet would get no reply.
 
-[`examples/roce.py`](../../../../examples/roce.py) runs an incast (many senders to one receiver) of eight flows with ECN marking and PFC. To keep what arrives after a gap, use [selective recovery](selective-recovery.mdx).
+## Settings
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `flow` | A `Flow` with a positive integer `size` in bytes, an optional `start_time` in seconds, and no `finish_time`. | required |
+| `host` | The sending `Host`. | required |
+| `mtu` | Largest payload of a frame in bytes. | required |
+| `rto` | Retransmission timeout in seconds, 0 for none. | required |
+| `rate` | Pacing rate in bits/s, a whole number. Must stay unset with `cc`. | the host's rate |
+| `window` | Most bytes in flight (sent and not acknowledged). 0 is no limit. | 0 |
+| `priority` | Priority of the data for PFC (priority flow control). Give it exactly when the host's PFC has its own classifier. | the flow ID |
+| `sink` | The receiver to register. | `None` |
+| `cc` | [`HPCC`](hpcc.mdx) or [`DCQCN`](dcqcn.mdx), one per flow. | `None` |
+| `variable_window` | Scale `window` with the DCQCN rate. Needs `cc` and a positive `window`. | `False` |
+
+The sink, `RoCESink`:
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `host` | The receiving `Host`. | required |
+| `size` | Flow size in bytes, as on the sender. | required |
+| `ack_every_packets` | In-order frames per ACK. | 1 |
+| `nack_interval` | Least seconds between NACKs for the same missing byte. | 500e-6 |
+| `duplicate_ack` | Answer duplicates with an ACK. | `True` |
+| `ack_size` | Bytes of a reply, plus any telemetry. | 64 |
+| `rec_arrivals`, `rec_waits` | What to record, as in other sinks. | `True` |

@@ -3,11 +3,15 @@ title: TCP in detail
 description: When a TCP sender transmits, what the receiver acknowledges, how losses are repaired, and how the timeout is computed.
 ---
 
-These are the exact rules of [TCP](tcp.mdx) in ns.py. Read them when a time or a count in a run surprises you, or when you compare ns.py with another simulator.
+How does a sender know that segment 2 is missing? An ACK has the number of the next byte that the receiver wants. If 2 is lost and 3, 4 and 5 arrive, the receiver asks for 2 three more times. After the third such duplicate ACK the sender repeats 2. If nothing follows the lost segment, there are no duplicates, and only the timer helps:
 
-A `TCPPacketGenerator` sends a byte stream through `put()` and `out` connections. Each `TCPSink` represents one connection whose first data byte has sequence number zero. A sequence number is the position of a byte in the stream.
+<Figure
+  src="/nspy-figures/tcp-loss.svg"
+  height={433}
+  alt="Two diagrams over time with a sender and a receiver. Above, segment 2 is lost, and 3, 4 and 5 are each answered with an ACK for 2. Then the sender sends 2 again and the receiver asks for 6. Below, segment 2 is lost and nothing follows. The sender waits for a timeout of at least 1 second and sends 2 again."
+/>
 
-Here the only segment is delivered, but its ACK is lost. The sender waits for its retransmission timeout (RTO) of 1 second and sends the segment again:
+This page has the exact rules of [TCP](tcp.mdx) in ns.py, for the case that a time or a count in a run surprises you. In the next program the only segment arrives, but its ACK is lost:
 
 ```python title="lost_ack.py"
 import simpy
@@ -47,11 +51,7 @@ Finished at 1.0 s, RTO 1.0 s
 Arrived: 246 bytes, delivered: 123
 ```
 
-The sink saw 246 bytes arrive and delivered 123.
-
-## What the models leave out
-
-This transport model omits connection handshakes, TCP timestamps, receive-window limits and delayed ACKs. `TCPPacketGenerator` also omits SACK (selective acknowledgment), which has [a sender of its own](sack.mdx).
+The timer starts with 1 second, its value before the first measurement. The sink saw 246 bytes arrive and delivered 123 of them.
 
 ## Units and segments
 
@@ -128,14 +128,14 @@ The RTT (round-trip time) sample is the current time minus the echoed `sent_time
 
 `TCPSink` always sets the echo. For an ACK without it, such as one built by hand, Karn's rule applies: only an ACK for exactly one complete outstanding segment that was never retransmitted or partially acknowledged gives a sample. An ACK that spans several segments is ambiguous. An ambiguous ACK keeps the current backed-off RTO.
 
-The estimator follows RFC 6298:
+The calculation follows RFC 6298:
 
 - The first sample sets SRTT (the smoothed RTT) to the RTT and RTTVAR (its variation) to RTT/2.
 - Later samples update RTTVAR, using the previous SRTT, and then SRTT.
 - RTO is `SRTT + max(G, 4 * RTTVAR)`, clamped to 1 to 60 seconds, with `G = 0.001` seconds.
 - RTO starts at 1 second. Doubling also stops at 60 seconds.
 
-`G` limits the uncertainty term of the estimator, not the clock of SimPy. Each average is floored to whole nanoseconds, for Reno, CUBIC and DCTCP alike. The sampling of attempts and the integer averages follow Days (a network simulator written in Rust), at revision `fa99eb32`.
+`G` limits the uncertainty term of the estimator, not the clock of SimPy. Each average is floored to whole nanoseconds, for Reno, CUBIC and DCTCP alike. The sampling and the integer averages are those of Days.
 
 ## Events at the same time
 
@@ -143,4 +143,8 @@ An ACK that arrives at the retransmission deadline cancels the timeout, whicheve
 
 `env.run(until=t)` with a number stops before ordinary events at `t`. To check a run, observe past the boundary and drain past backed-off deadlines, or a run that was cut off looks like lost transport work.
 
-The source is in [`tcp_generator.py`](../../../../ns/packet/tcp_generator.py) and [`tcp_sink.py`](../../../../ns/packet/tcp_sink.py), and [`examples/tcp.py`](../../../../examples/tcp.py) prints a run with losses.
+## What the models leave out
+
+There are no handshakes at the start and the end, no TCP timestamps, no limit by the receiver's window and no delayed ACKs. `TCPPacketGenerator` has no SACK (selective acknowledgment), which has [a sender of its own](sack.mdx).
+
+The code is in [`tcp_generator.py`](../../../../ns/packet/tcp_generator.py) and [`tcp_sink.py`](../../../../ns/packet/tcp_sink.py).

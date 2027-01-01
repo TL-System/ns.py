@@ -9,7 +9,7 @@ The tests hold ns.py to recorded runs of [Days](https://days.sh), the Rust simul
 
 The two simulators share [41 protocols](../protocols.mdx). The tests compare all 34 [recorded scenarios](../../../../tests/reference/days/README.md) byte for byte.
 
-Of these scenarios, 33 also ran on Days `f5a4c4fc3` with no change to the packet records. The remaining scenario, [`dcqcn`](../../../../tests/reference/days/dcqcn.json), keeps the recording from `fa99eb32`. It uses a standalone source with a token bucket. Days now runs DCQCN only on RoCE queue pairs. ns.py still has [`DCQCNSource`](../transport/dcqcn.mdx#dcqcnsource) and the [token bucket shaper](../queues/shapers.mdx).
+Of these scenarios, 33 also ran on Days `f5a4c4fc3` with no change to the packet records. The remaining scenario, [`dcqcn`](../../../../tests/reference/days/dcqcn.json), keeps the recording from `fa99eb32`. It uses a standalone source with a token bucket. Days now runs DCQCN only on RoCE queue pairs. ns.py still has [`DCQCNSource`](../transport/dcqcn.mdx#with-dcqcnsource) and the [token bucket shaper](../queues/shapers.mdx).
 
 | Scenarios | What runs them | What they cover |
 | --- | --- | --- |

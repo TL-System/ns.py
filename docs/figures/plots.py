@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from plot import Canvas
 
@@ -341,10 +342,12 @@ def network(c, places, edges, paths=(), size=20, link="link", names=True):
             c.text(x, y, str(node))
 
 
-def spread(nodes, x1, x2, y, role="switch"):
+def spread(nodes: Any, x1, x2, y, role="switch"):
     """Places for nodes in a row."""
+    found: dict[Any, tuple[float, float, str]]
     step = (x2 - x1) / max(len(nodes) - 1, 1)
-    return {node: (x1 + i * step, y, role) for i, node in enumerate(nodes)}
+    found = {node: (x1 + i * step, y, role) for i, node in enumerate(nodes)}
+    return found
 
 
 def topologies(c):
@@ -430,6 +433,7 @@ def choices(c):
     ):  # fmt: skip
         x = k * 240
         c.text(x + 105, 12, title)
+        places: dict[Any, tuple[int, int, str]]
         places = {"a": (x + 12, 140, "host"), "b": (x + 198, 140, "host")}
         places |= {"u": (x + 44, 140, "switch"), "v": (x + 166, 140, "switch")}
         for s in range(4):
@@ -561,6 +565,254 @@ def routings(c):
     a.label(93, 7, "adaptive", "queue")
 
 
+def thin(points, step):
+    """One point for each step of time, the last one in it. The first and the last stay."""
+    kept = {}
+    for x, y in points:
+        kept[int(x / step)] = (x, y)
+    return [points[0], *kept.values()]
+
+
+def tcp_windows(c):
+    """The windows of Reno and CUBIC over three seconds."""
+    names = example("tcp_side_by_side")
+    for row, (name, colour) in enumerate((("Reno", "flow1"), ("CUBIC", "flow2"))):
+        a = c.axes(
+            44, 46 + row * 190, 640, 130, (0, 3), (0, 140), (0, 1, 2, 3) if row else (),
+            (0, 60, 120), "time (s)" if row else "", f"{name}: window (packets)",
+        )  # fmt: skip
+        path = names["Path"](names["CONTROLS"][name]())
+        cwnd = watch(path.env, lambda p=path: p.control.cwnd / 1000, until=3)[0]
+        a.level(124, "path and queue are full", "quiet")
+        a.line(thin([(time / 1e6, value) for time, value in cwnd], 0.004), colour, width=2)
+
+
+def tcp_queues(c):
+    """The queue under each of four congestion controls."""
+    names = example("tcp_side_by_side")
+    for row, (name, control) in enumerate(names["CONTROLS"].items()):
+        last = row == 3
+        a = c.axes(
+            44, 46 + row * 126, 640, 76, (0, 3), (0, 66), (0, 1, 2, 3) if last else (), (0, 62),
+            "time (s)" if last else "", f"{name}: packets in the queue",
+        )  # fmt: skip
+        path = names["Path"](control())
+        held = watch(path.env, lambda p=path: p.queue.total_packets(), until=3)[0]
+        points = {}
+        for time, value in held:  # the most in each 5 ms
+            k = int(time / 5e3)
+            points[k] = max(points.get(k, 0), value)
+        if name == "DCTCP":
+            a.level(12, "marks from 12 on", "marked")
+        a.line(
+            [(k / 200, value) for k, value in points.items()], "queue", width=2, fill="queue.pale"
+        )
+
+
+def sack(c):
+    """Every segment that both senders send, by its number, over time."""
+    run = program(
+        "transport/sack",
+        "sack.py",
+        [
+            ("for sender_class, sink_class in", "sent = {}\n\nfor sender_class, sink_class in"),
+            (
+                "there, b, back, a\n",
+                (
+                    "there, b, back, a\n"
+                    "    log = sent[sender_class.__name__] = []\n"
+                    "    a.out = type('Tap', (), {'put': lambda self, packet, port=port, log=log, env=env: "
+                    "(log.append((env.now * 1e3, packet.packet_id // 1000)), port.put(packet))[1]})()\n"
+                ),
+            ),
+        ],
+    )
+    for k, (name, log) in enumerate(run["sent"].items()):
+        a = c.axes(
+            44 + k * 350, 50, 296, 260, (0, 24), (0, 205), (0, 10, 20), (0, 100, 200) if not k else (),
+            "time (ms)", "segment" if not k else "",
+        )  # fmt: skip
+        seen, first, again = set(), [], []
+        for time, number in log:
+            (again if number in seen else first).append((time, number))
+            seen.add(number)
+        for points, role, size in ((first, "flow1.line", 4), (again, "marked.line", 7)):
+            for time, number in points:
+                c.add(
+                    "circle", cx=a.x(time), cy=a.y(number), r=size / 2, fill=f"[{role}]",
+                )  # fmt: skip
+        a.label(4, 194, "with SACK" if k else "without", dx=-20)
+        if k:
+            a.label(12, 60, "sent again", "marked", dx=-20)
+
+
+def bbr(c):
+    """Bytes in flight of a BBR flow, with its states."""
+    run = program("transport/bbr", "bbr.py", [("env.run()\n", "")])
+    a = c.axes(
+        44, 50, 640, 260, (0, 460), (0, 33), range(0, 401, 100), (0, 11, 22), "time (ms)",
+        "packets in flight",
+    )  # fmt: skip
+    rules = run["rules"]
+    flight, state = watch(run["env"], lambda: rules.inflight / 1000, lambda: rules.state)
+    bands, last = [], None
+    for time, name in state:
+        if name != last:
+            bands.append([name, time / 1e3, None])
+            last = name
+        bands[-1][2] = time / 1e3
+    shown = {"startup": "flow4", "drain": "flow3", "cruise": "flow1", "refill": "flow4"}
+    shown |= {"up": "flow2", "down": "flow3"}
+    for name, x1, x2 in bands:
+        if name in shown and x2 - x1 > 5:
+            a.band(x1, x2, shown[name])
+            if x2 - x1 > 30:
+                a.label((x1 + x2) / 2, 31, name, align="middle")
+    a.level(11, "", "quiet")
+    a.label(140, 8.6, "one BDP", "quiet")
+    a.line(thin([(time / 1e3, value) for time, value in flight], 1), "flow1", width=3)
+
+
+def dcqcn(c):
+    """The rates of two DCQCN senders."""
+    names = example("dcqcn", [("    env.run()\n", "    return env, senders\n")])
+    with contextlib.redirect_stdout(io.StringIO()):
+        env, senders = names["main"]()
+        rates = watch(
+            env, *(lambda s=s: None if s.snd_una == s.size else s.rate / 1e9 for s in senders),
+            until=5.6e-3,
+        )  # fmt: skip
+    a = c.axes(
+        44, 50, 640, 260, (0, 5.6), (0, 8.8), range(6), range(0, 9, 2), "time (ms)", "rate (Gbit/s)"
+    )  # fmt: skip
+    a.level(4, "half of the link", "quiet")
+    for k, rate in enumerate(rates):
+        points = [(time / 1e3, value) for time, value in rate if value is not None]
+        a.line(thin(points, 0.005), f"flow{k + 1}", steps=True, width=3 if k else 8)
+    a.label(3.5, 7.0, "flow 0", "flow1")
+    a.label(2.6, 2.6, "flow 1, done at 2.5 ms", "flow2")
+
+
+def hpcc(c):
+    """The queue with and without HPCC."""
+    names = example("hpcc", [("    # Printed: the queue", "    return lengths\n    # Printed:")])
+    a = c.axes(
+        50, 50, 634, 260, (0, 600), (0, 800), range(0, 601, 100), range(0, 801, 200), "time (µs)",
+        "packets in the queue",
+    )  # fmt: skip
+    for use, colour in ((False, "dropped"), (True, "queue")):
+        lengths = names["run"](use)
+        a.line(list(enumerate(lengths)), colour, width=3)
+    a.label(190, 640, "without HPCC", "dropped", "end")
+    a.label(300, 60, "HPCC: 1 or 2 packets", "queue")
+
+
+def swift(c):
+    """The smoothed delay of a Swift flow and its target, above its window."""
+    run = program(
+        "transport/swift",
+        "swift_delay.py",
+        [
+            ("for us in (", "for us in () and ("),
+            ("\nenv.run()\n", ("\ndelay, window = watch(env, lambda: cc.smoothed_delay_ns, "
+             "lambda: cc.cwnd, until=400e-6)\n")),
+            ("assert sender", "assert 1 or sender"),
+        ],
+    )  # fmt: skip
+    a = c.axes(44, 46, 640, 160, (0, 400), (0, 34), (), (0, 10, 20, 30), "", "smoothed delay (µs)")
+    a.level(run["cc"].target_delay / 1e3, "target", "quiet")
+    points = [(time, (value or 0) / 1e3) for time, value in run["delay"]]
+    a.line(thin(points, 0.5), "flow1", steps=True)
+    b = c.axes(
+        44, 262, 640, 110, (0, 400), (0, 18), range(0, 401, 100), (0, 8, 16), "time (µs)",
+        "window (packets)",
+    )  # fmt: skip
+    b.line(thin(run["window"], 0.5), "flow2", steps=True)
+
+
+def plb(c):
+    """Two flows on one way, and on two ways after one of them has changed its label."""
+    for k, title in enumerate(("before", "after a new label")):
+        x = k * 372
+        c.text(x + 160, 12, title)
+        places = {"a": (x + 14, 72, "host"), "b": (x + 14, 168, "host")}
+        places |= {"edge": (x + 78, 120, "switch"), "far": (x + 240, 120, "switch")}
+        places |= {"u1": (x + 160, 56, "switch"), "u2": (x + 160, 184, "switch")}
+        places |= {"c": (x + 304, 72, "host"), "d": (x + 304, 168, "host")}
+        edges = [("a", "edge"), ("b", "edge"), ("far", "c"), ("far", "d")]
+        edges += [(u, v) for u in ("edge", "far") for v in ("u1", "u2")]
+        paths = [(["a", "edge", "u1", "far", "c"], "flow1")]
+        paths.append((["b", "edge", "u2" if k else "u1", "far", "d"], "flow2"))
+        network(c, places, edges, paths, size=26, names=False)
+
+
+def falcon(c):
+    """What each reply of Falcon says about the 20 packets."""
+    run = program(
+        "transport/falcon",
+        "falcon.py",
+        [
+            ("env.run()\n", "env.run()\n"),
+            ("def replies(packet):\n", ("found = []\n\n\ndef replies(packet):\n"
+             "    found.append((env.now * 1e6, packet.ack // 1000, packet.bitmap))\n")),
+        ],
+    )  # fmt: skip
+    left, w = 104, 29
+    for i in range(20):
+        c.text(left + (i + 0.5) * w, 12, str(i), "quiet")
+    for row, (time, base, bitmap) in enumerate(run["found"]):
+        y = 30 + row * 40
+        c.text(0, y + 15, f"{time:.1f} µs", align="start")
+        top = base + bitmap.bit_length()
+        for i in range(20):
+            there = i < base or (bitmap >> (i - base)) & 1
+            missing = not there and i < top
+            role = "flow1" if there else "empty"
+            c.rect(left + i * w + 1, y, w - 2, 30, role)
+            if missing:
+                for d in (1, -1):
+                    c.add(
+                        "line", x1=left + i * w + 8, x2=left + (i + 1) * w - 8, y1=y + 15 - 7 * d,
+                        y2=y + 15 + 7 * d, stroke="[dropped]", stroke_width=3,
+                    )  # fmt: skip
+
+
+def nscc(c):
+    """The windows of two NSCC senders, of which the second starts later."""
+    run = program("transport/nscc", "nscc.py", [("for us in (50,", "for us in () and (50,")])
+    env, windows = run["env"], run["windows"]
+    first, second = watch(env, *(lambda cc=cc: cc.cwnd / 1e3 for cc in windows), until=400e-6)
+    a = c.axes(
+        44, 50, 640, 240, (0, 400), (0, 95), range(0, 401, 100), range(0, 81, 20), "time (µs)",
+        "window (kB)",
+    )  # fmt: skip
+    a.level(29, "half of the path", "quiet")
+    a.line(thin(first, 0.5), "flow1", steps=True, width=8)
+    a.line(thin([(x, y) for x, y in second if x >= 100], 0.5), "flow2", steps=True)
+    a.label(20, 78, "a alone", "flow1")
+    a.label(104, 92, "b starts", "flow2", dx=4)
+
+
+def own_control(c):
+    """The windows of two congestion controls that share a link."""
+    names = example("own_congestion_control")
+    env, windows, _ = names["run"](names["Gentle"], names["TCPReno"])
+    curves = watch(env, *(lambda cc=cc: cc.cwnd / 1000 for cc in windows), until=30)
+    a = c.axes(
+        44, 50, 640, 260, (0, 30), (0, 66), range(0, 31, 10), range(0, 61, 20), "time (s)",
+        "window (packets)",
+    )  # fmt: skip
+    for curve, colour in zip(curves, ("flow1", "flow2"), strict=True):
+        # Duplicate ACKs add to the window for a moment. The least value of each fifth of a
+        # second leaves this out.
+        least = {}
+        for time, value in curve:
+            least[int(time / 2e5)] = min(least.get(int(time / 2e5), value), value)
+        a.line([(k / 5, value) for k, value in least.items()], colour)
+    a.label(20, 58, "Gentle", "flow1")
+    a.label(20, 30, "Reno", "flow2")
+
+
 # The function that draws, and the height.
 PLOTS = {
     "sources": (sources, 300),
@@ -578,6 +830,17 @@ PLOTS = {
     "spraying": (spraying, 290),
     "backbone": (backbone, 330),
     "routings": (routings, 380),
+    "tcp-window": (tcp_windows, 430),
+    "tcp-queues": (tcp_queues, 580),
+    "sack": (sack, 380),
+    "bbr": (bbr, 380),
+    "dcqcn-rate": (dcqcn, 380),
+    "hpcc-queue": (hpcc, 380),
+    "swift": (swift, 440),
+    "plb": (plb, 220),
+    "falcon": (falcon, 310),
+    "nscc": (nscc, 360),
+    "own": (own_control, 380),
     "ecn-run": (ecn_run, 420),
     "ecn-ramp": (ecn_ramp, 380),
 }

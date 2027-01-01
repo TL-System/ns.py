@@ -382,6 +382,107 @@ def adaptive(E):
             arrow(E, 130, 127, 280, 151, CURVE["flow1"])
 
 
+def timeline(E, top, title, sends, replies, width=WIDTH, notes=()):
+    """A sender above a receiver over time.
+
+    `sends` has for each packet x, its number, and a word: "", "lost", "again" or "thrown"
+    (the receiver does not keep it). `replies` has x at the receiver and the text.
+    """
+    a, b, slope = top + 50, top + 150, 46
+    text(E, 0, top + 10, title, align="left")
+    for y, name in ((a, "sender"), (b, "receiver")):
+        text(E, 0, y, name, align="left")
+        rule(E, 96, y, width, y, CURVE["link"], w=4)
+    for x, number, kind in sends:
+        again = "again" in kind
+        packet(E, x, a, "flow1", 28, 26, again=again)
+        text(E, x, a, str(number))
+        if "lost" in kind:
+            arrow(E, x + 6, a + 16, x + 13, a + 28, CURVE["dropped"])
+            lost(E, x + 17, a + 42, 24, 20)
+            continue
+        arrow(E, x + 6, a + 16, x + slope - 6, b - 16)
+        if "thrown" in kind:
+            lost(E, x + slope, b, 26, 24)
+        else:
+            packet(E, x + slope, b, "flow1", 28, 26)
+            text(E, x + slope, b, str(number))
+    for x, name in replies:
+        arrow(E, x + 4, b - 18, x + slope, a + 18, CURVE["ack"], dashed=True)
+        text(E, x, b + 30, name, CURVE["ack"])
+    for x1, x2, name in notes:
+        arrow(E, x1, a - 26, x2, a - 26, MUTED, both=True)
+        text(E, (x1 + x2) / 2, a - 42, name, MUTED)
+
+
+def tcp_loss(E):
+    """Three duplicate ACKs, and a timeout."""
+    timeline(
+        E, 0, "three duplicate ACKs",
+        [(120, 1, ""), (160, 2, "lost"), (200, 3, ""), (240, 4, ""), (280, 5, ""), (390, 2, "again")],
+        [(166, "2"), (246, "2"), (286, "2"), (326, "2"), (436, "6")],
+    )  # fmt: skip
+    timeline(
+        E, 220, "nothing more to send",
+        [(120, 1, ""), (160, 2, "lost"), (560, 2, "again")],
+        [(166, "2"), (606, "3")],
+        notes=[(212, 560, "timeout, at least 1 s")],
+    )  # fmt: skip
+
+
+def go_back_n(E):
+    """Everything after the lost packet is thrown away and sent again."""
+    timeline(
+        E, 0, "Go-back-N", [(120, 1, ""), (160, 2, "lost"), (200, 3, "thrown"), (240, 4, "thrown"),
+                   (280, 5, "thrown"), (330, 2, "again"), (370, 3, "again"), (410, 4, "again"),
+                   (450, 5, "again")],
+        [(166, "ACK"), (246, "NACK 2"), (496, "ACK")],
+    )  # fmt: skip
+
+
+def selective(E):
+    """The receiver keeps what comes after the gap, and one packet is sent again."""
+    timeline(
+        E, 0, "selective recovery", [(120, 1, ""), (160, 2, "lost"), (200, 3, ""), (240, 4, ""), (280, 5, ""),
+                   (500, 2, "again")],
+        [(166, "ACK"), (246, "has 3"), (286, "4"), (326, "5"), (546, "ACK")],
+        notes=[(212, 500, "timeout")],
+    )  # fmt: skip
+
+
+def signals(E):
+    """What a packet tells about a full queue, for each family of senders."""
+    rows = (
+        ("lost", "lost", "Reno, CUBIC, Go-back-N"),
+        ("marked", "marked", "DCTCP, DCQCN, NSCC"),
+        ("late", "late", "Swift, Falcon, BBR, NSCC"),
+        ("stamped", "with the load of the link", "HPCC"),
+        ("cut", "only its headers", "selective recovery, NSCC"),
+    )
+    for k, (kind, name, who) in enumerate(rows):
+        y = 22 + k * 62
+        packet(E, 14, y, "flow1", 28, 22)
+        arrow(E, 34, y, 62, y)
+        tile(E, 66, y - 22, 116, 44, "switch")
+        queue(E, 124, y, ["flow2"] * 4, w=23, h=28)
+        arrow(E, 186, y, 214, y)
+        if kind == "lost":
+            lost(E, 236, y, 28, 22)
+        elif kind == "cut":
+            packet(E, 236, y, "flow1", header=True, h=22)
+        elif kind == "late":
+            for i in range(3):
+                rule(E, 220 + i * 7, y - 8, 220 + i * 7, y + 8, MUTED)
+            packet(E, 256, y, "flow1", 28, 22)
+        else:
+            packet(E, 236, y, "flow1", 28, 22, marked=kind == "marked")
+            if kind == "stamped":
+                mark(E, 228, y, "queue", 7, 22)
+                mark(E, 236, y, "queue", 7, 22)
+        text(E, 284, y, name, align="left")
+        text(E, WIDTH, y, who, MUTED, align="right")
+
+
 def emulation(E):
     left, zone, inner = 136, 252, 276
     w = WIDTH - zone - 2 * (inner - zone)
@@ -565,6 +666,10 @@ FIGURES = {
     "credits": credits_,
     "two-levels": two_levels,
     "adaptive": adaptive,
+    "signals": signals,
+    "tcp-loss": tcp_loss,
+    "go-back-n": go_back_n,
+    "selective": selective,
     "quickstart": quickstart,
     "packet-time": packet_time,
     "phases": phases,

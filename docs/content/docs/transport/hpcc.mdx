@@ -3,9 +3,15 @@ title: HPCC
 description: Keep queues short with High Precision Congestion Control, which reads the load of every link from the switches.
 ---
 
-High Precision Congestion Control (HPCC) uses in-band telemetry (INT): each switch writes a stamp about its link into every data packet, and the ACK brings the stamps back. The sender sets its window (bytes in flight) and rate so that the busiest link is nearly full and its queue stays short. It does not wait for a loss or a mark. It runs on a [RoCE sender](roce.mdx) (remote direct memory access over Ethernet) with Go-back-N.
+A loss or a mark says that a queue is too long. It does not say how long, or how fast it grows. With High Precision Congestion Control (HPCC), each switch writes a stamp into every data packet: how many bytes wait, and how many it has sent. The ACK brings the stamps back. Now the sender can calculate how busy each link is, and sets its window so that the busiest one is nearly full and its queue nearly empty:
 
-Turn telemetry on once, with `telemetry=True`, and give each sender its own [controller](../../../../ns/flow/hpcc.py). Here four sources send to host 5 over one 8 Gbit/s switch output. The waiting queue falls from 22 packets at 10 µs to one at 100 µs while all four flows are active:
+<Figure
+  src="/nspy-figures/hpcc-queue.svg"
+  height={380}
+  alt="Packets in the queue over 600 microseconds. Without HPCC the queue grows to 768 packets at 260 microseconds and then falls slowly. With HPCC it has 22 packets at 10 microseconds and then 1 or 2."
+/>
+
+Four hosts send to a fifth over a link of 8 Gbit/s. [`hpcc.py`](../../../../examples/hpcc.py) compares the queue with and without HPCC. HPCC runs on a [RoCE sender](roce.mdx) with Go-back-N. Turn the stamps on once, with `telemetry=True`, and give each sender its own [controller](../../../../ns/flow/hpcc.py):
 
 ```python title="hpcc.py"
 import networkx as nx
@@ -47,24 +53,6 @@ env.run()
 500 us, 1 packets waiting
 ```
 
-## Parameters
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | required |
-| `max_rate` | Highest rate in bits/s, the rate of the host link. | required |
-| `mtu` | Payload bytes of a full packet. Kept for compatibility with earlier calls. | 1000 |
-| `target_ppm` | Target utilization of the busiest link, in parts per million. | 950,000 |
-| `ai_bytes` | Additive step of the window, in bytes. | 80 |
-| `max_stage` | Window updates in a row that may only add, before one also scales by the utilization. | 5 |
-| `min_rate` | Lowest rate in bits/s. | 100 Mbit/s, or `max_rate` if that is lower |
-| `total_bytes` | Flow size in bytes. A RoCE sender supplies it. | `None` |
-| `int_bytes_per_hop` | Bytes of one switch's stamp, added to data and replies. | 0 |
-
-The default increase is 80 bytes for every packet size. To reproduce the earlier increase of one full packet, pass `ai_bytes=mtu` with the sender's payload MTU.
-
-On links slower than 100 Mbit/s set a smaller `min_rate`, or the window cannot shrink.
-
 ## The base round trip
 
 In the program above a byte takes 1 ns on each link. A 1,008-byte frame crosses two links to the receiver, a 72-byte ACK crosses two links back, and there are four propagation delays of 1,000 ns: 2,016 + 144 + 4,000 = 6,160 ns.
@@ -96,10 +84,22 @@ ACKs and NACKs carry the data's stamps back. A stamp counts only the packets tha
 
 The controller follows Li et al. (SIGCOMM 2019, Algorithm 1): from two stamps it computes how loaded each link is (queue plus sending rate, relative to what the link can carry), and it sets the window and rate from the busiest link. ECN marks play no part.
 
-## Details
+## Settings
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | required |
+| `max_rate` | Highest rate in bits/s, the rate of the host link. | required |
+| `mtu` | Payload bytes of a full packet. Kept for compatibility with earlier calls. | 1000 |
+| `target_ppm` | Target utilization of the busiest link, in parts per million. | 950,000 |
+| `ai_bytes` | Additive step of the window, in bytes. | 80 |
+| `max_stage` | Window updates in a row that may only add, before one also scales by the utilization. | 5 |
+| `min_rate` | Lowest rate in bits/s. | 100 Mbit/s, or `max_rate` if that is lower |
+| `total_bytes` | Flow size in bytes. A RoCE sender supplies it. | `None` |
+| `int_bytes_per_hop` | Bytes of one switch's stamp, added to data and replies. | 0 |
+
+The default increase is 80 bytes for every packet size. For an increase of one full packet, pass `ai_bytes=mtu`. On links slower than 100 Mbit/s set a smaller `min_rate`, or the window cannot shrink.
 
 - With `rto=0`, even the smallest window must reach the next ACK.
-- As in Days (a network simulator written in Rust), a pacing tick stays fixed once set, at most one base RTT ahead. The sender checks the rate again when it fires.
-- A pause consumes pacing time, so a sender can resume immediately without having built up a burst.
-
-[`examples/hpcc.py`](../../../../examples/hpcc.py) compares the queue with and without HPCC.
+- As in Days, a pacing tick does not move once it is set, and is at most one base round trip ahead. The sender checks the rate again when it comes.
+- Time under a pause counts as pacing time. The sender goes on at once after it, without a burst.

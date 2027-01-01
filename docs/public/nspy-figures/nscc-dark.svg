@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="360" viewBox="0 0 700 360" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="44" x2="684" y1="290.0" y2="290.0" stroke="#232c2e"/>
+<text x="34" y="297.0" text-anchor="end" fill="#93a09e">0</text>
+<line x1="44" x2="684" y1="239.47" y2="239.47" stroke="#232c2e"/>
+<text x="34" y="246.47" text-anchor="end" fill="#93a09e">20</text>
+<line x1="44" x2="684" y1="188.95" y2="188.95" stroke="#232c2e"/>
+<text x="34" y="195.95" text-anchor="end" fill="#93a09e">40</text>
+<line x1="44" x2="684" y1="138.42" y2="138.42" stroke="#232c2e"/>
+<text x="34" y="145.42" text-anchor="end" fill="#93a09e">60</text>
+<line x1="44" x2="684" y1="87.89" y2="87.89" stroke="#232c2e"/>
+<text x="34" y="94.89" text-anchor="end" fill="#93a09e">80</text>
+<line x1="44.0" x2="44.0" y1="290" y2="296" stroke="#93a09e" stroke-width="2"/>
+<text x="44.0" y="318.0" text-anchor="middle" fill="#93a09e">0</text>
+<line x1="204.0" x2="204.0" y1="290" y2="296" stroke="#93a09e" stroke-width="2"/>
+<text x="204.0" y="318.0" text-anchor="middle" fill="#93a09e">100</text>
+<line x1="364.0" x2="364.0" y1="290" y2="296" stroke="#93a09e" stroke-width="2"/>
+<text x="364.0" y="318.0" text-anchor="middle" fill="#93a09e">200</text>
+<line x1="524.0" x2="524.0" y1="290" y2="296" stroke="#93a09e" stroke-width="2"/>
+<text x="524.0" y="318.0" text-anchor="middle" fill="#93a09e">300</text>
+<line x1="684.0" x2="684.0" y1="290" y2="296" stroke="#93a09e" stroke-width="2"/>
+<text x="684.0" y="318.0" text-anchor="middle" fill="#93a09e">400</text>
+<line x1="44" x2="684" y1="290" y2="290" stroke="#93a09e" stroke-width="2"/>
+<text x="0" y="31.0" text-anchor="start" fill="#eaf0ee">window (kB)</text>
+<text x="684" y="345.0" text-anchor="end" fill="#eaf0ee">time (µs)</text>
+<line x1="44" x2="684" y1="216.74" y2="216.74" stroke="#93a09e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="684" y="209.74" text-anchor="end" fill="#93a09e">half of the path</text>
+<path d="M44.0 69.3H52.0V69.6H267.1V69.8H271.2V69.6H275.2V92.1H279.1V91.5H283.2V125.9H287.0V125.4H291.1V162.7H295.2V162.1H299.8V195.5H303.9V194.9H312.0V189.6H319.8V186.5H328.0V183.5H336.7V181.8H344.7V179.9H352.6V177.9H360.8V176.0H368.7V174.4H376.6V173.1H384.8V172.1H392.0V170.9H400.7V170.1H407.9V169.1H416.0V168.0H424.8V166.7H433.5V165.8H441.6V165.1H449.6V164.4H458.3V163.6H466.2V163.0H474.4V162.4H483.1V161.6H490.3V160.9H499.0V160.1H507.2V159.5H515.2V158.6H523.1V158.0H531.2V157.4H538.4V156.8H547.1V156.2H555.2V155.7H563.0V155.1H571.9V154.5H579.9V153.9H587.9V151.8H595.8V151.2H605.5V149.2H614.2V148.6H621.3V148.0H629.6V147.4H634.2V149.3H636.7V148.7H642.4V152.7H644.8V152.1H649.5V157.4H652.6V156.8H657.6V162.9H660.8V162.3H665.4V168.3H669.5V167.8H678.2V167.0H683.8" fill="none" stroke="#86bdf5" stroke-width="8" stroke-linejoin="round"/>
+<path d="M204.0 69.3H267.1V70.9H269.6V70.3H275.2V93.7H277.5V93.1H284.0V127.9H285.4V127.3H291.9V164.6H294.1V164.0H299.8V197.1H302.3V196.5H310.4V191.5H318.3V188.6H326.4V185.6H335.2V183.0H343.1V181.1H351.0V179.7H359.2V178.1H367.1V176.4H375.1V174.8H383.1V173.7H390.4V172.8H399.2V171.6H406.3V170.6H414.4V169.4H422.2V168.7H430.4V167.4H438.4V166.7H446.3V165.9H454.4V165.2H463.2V164.5H471.1V163.7H479.0V162.9H487.2V162.2H495.9V161.5H503.1V160.8H511.8V160.2H520.0V159.5H528.7V158.8H537.4V158.2H544.6V157.6H552.8V157.0H560.7V153.4H568.6V152.8H576.8V152.2H584.7V148.8H592.7V145.4H600.7V144.8H608.0V144.2H616.8V143.6H625.5V143.1H632.6V145.0H640.8V148.7H649.5V154.2H656.7V160.5H665.4V161.9H672.6V159.7H680.8V159.1H683.8" fill="none" stroke="#e39ad0" stroke-width="3" stroke-linejoin="round"/>
+<text x="76.0" y="99.95" text-anchor="start" fill="#86bdf5">a alone</text>
+<text x="214.4" y="64.58" text-anchor="start" fill="#e39ad0">b starts</text>
+</svg>

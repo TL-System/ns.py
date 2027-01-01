@@ -3,9 +3,15 @@ title: TCP with SACK
 description: Repair several losses of one window at once with selective acknowledgments.
 ---
 
-A plain TCP acknowledgment (ACK) names only the first byte that is missing. If a window loses several segments, the sender learns of one hole per round trip. With SACK (selective acknowledgment) the receiver also reports which data has arrived beyond the hole. The sender then fills all holes in about one round trip, and does not repeat data that has arrived.
+A plain ACK names only the first missing byte. If seven segments of one window are lost, the sender learns of the second one only when the first is repaired, a round trip later. With SACK (selective acknowledgment), the receiver also reports what has arrived beyond the gap, and the sender fills all gaps at once:
 
-[`SackTCP`](../../../../ns/packet/tcp_sack.py) and `SackSink` take the places of `TCPPacketGenerator` and `TCPSink`. Here seven segments of the first window are lost at a short queue, and three more later. The program prints when all data has arrived:
+<Figure
+  src="/nspy-figures/sack.svg"
+  height={380}
+  alt="The number of each segment over the time at which it is sent, without and with SACK. Without, the segments that are sent again come one by one, 2 ms apart, and the last at 22 ms. With SACK, seven of them go out together at 4 ms, and the last at 6 ms."
+/>
+
+[`SackTCP`](../../../../ns/packet/tcp_sack.py) and `SackSink` take the places of `TCPPacketGenerator` and `TCPSink`. This is the program of the figure. Ten segments are lost in both runs, and it prints when all data has arrived:
 
 ```python title="sack.py"
 import simpy
@@ -40,6 +46,8 @@ TCPPacketGenerator: 23.12 ms, 10 dropped
 SackTCP: 15.09 ms, 10 dropped
 ```
 
+Without SACK, each of the ten repairs takes a round trip of 2 ms, while new data goes on. [`sack.py`](../../../../examples/sack.py) also counts what is sent again.
+
 The congestion control is a `TCPReno`, `TCPCubic` or `DCTCP` as for [plain TCP](tcp.mdx), with the same `mss` and `cwnd`, or [`BBR`](bbr.mdx). Another controller raises a `TypeError`. The flow needs a `size`, and all its data is ready at the start: `arrival_dist`, `size_dist` and `finish_time` raise a `ValueError`. In a [collective](../collectives/run.mdx), return `SackTCP` and `SackSink` from the function that you pass as `tcp`.
 
 ## What the receiver reports
@@ -66,7 +74,4 @@ The RFCs leave some choices open. ns.py makes these:
 
 There is no negotiation of SACK at the start, no report of data that arrived twice (D-SACK), no proportional rate reduction (RFC 6937) and no RACK. The other limits are those of [TCP in ns.py](tcp-timing.mdx#what-the-models-leave-out).
 
-## More
-
-- [`sack.py`](../../../../examples/sack.py) is the program above with a count of the segments that were sent again.
-- The tests contain [cases worked out by hand](../../../../tests/flow/test_sack.py) from both RFCs, and [whole runs](../../../../tests/packet/test_tcp_sack.py) with lost segments, lost ACKs and full queues.
+The tests have [cases worked out by hand](../../../../tests/flow/test_sack.py) from both RFCs, and [whole runs](../../../../tests/packet/test_tcp_sack.py) with lost segments, lost ACKs and full queues.

@@ -3,9 +3,15 @@ title: Swift
 description: Control the window by delay, with a second window for the buffer of the receiving card.
 ---
 
-Swift is congestion control that reads congestion from delay, so it needs no help from switches. It adjusts two windows, counted in packets. One follows the round-trip delay through the network (the fabric delay), the other the fill of the receiver's buffer. The smaller window governs the [sender](../../../../ns/packet/swift.py), which runs over RoCE (remote direct memory access over Ethernet).
+A packet that waits in a queue comes late. Swift needs no more than that, so the switches need not help at all. It compares the delay of each round trip with a target. Below the target the window grows, and above it shrinks:
 
-A host sends at 8 Gbit/s into a 4 Gbit/s switch output. The delay target is 8,000 ns plus 1,000 ns for each of the two forward links. The smoothed delay reaches 31,777 ns at 80 µs and falls to 10,018 ns at 200 µs:
+<Figure
+  src="/nspy-figures/swift.svg"
+  height={440}
+  alt="Above, the smoothed delay of a flow over 400 microseconds: it rises to 32 microseconds at 80, falls below the target of 10, and then stays at 10 to 12. Below, its window: 16 packets at the start, cut three times to 3, and then between 5 and 7."
+/>
+
+A host sends at 8 Gbit/s into an output of 4 Gbit/s, with a window of 16 packets, which is far too large. The delay rises to three times the target. After three cuts the window is right, and the delay stays just above the target:
 
 ```python title="swift_delay.py"
 import simpy
@@ -49,7 +55,30 @@ assert sender.snd_una == sink.bytes_delivered == 256_000
 400 us, 10000 ns of fabric delay, 3 waiting
 ```
 
-Give each flow its own [controller](../../../../ns/flow/swift.py), `Swift`, and its own [sink](../../../../ns/packet/roce_sink.py), `SwiftSink`.
+The target is `base_target_ns`, 8,000 ns, and 1,000 ns for each of the two links to the receiver.
+
+Give each flow its own [controller](../../../../ns/flow/swift.py), `Swift`, and its own [sink](../../../../ns/packet/roce_sink.py), `SwiftSink`. [`swift.py`](../../../../examples/swift.py) shows the window while other traffic comes and goes.
+
+## The delay sample
+
+Both cards stamp the start of transmission. On each reply the sender subtracts the time that the reply waited at the receiver from the raw round-trip time (RTT). The time to send the frames in both directions counts. So does the time in **every** stage of a [shared buffer chain](../building/shared-buffers.mdx). Keep the usual `zero_downstream_buffer` and `zero_buffer` connections, and the last stage releases the space. Swift needs no switch telemetry and ignores ECN.
+
+## The receiver's buffer
+
+Swift has two windows, counted in packets, and the smaller one counts. The first follows the delay in the network, as above. The second follows the buffer of the receiving card, which can also be too slow.
+
+The receiving card keeps each frame until the application has read it, at `rx_service_rate`. It reserves a slot and the frame's bytes even for duplicates and for frames beyond a gap. If either limit would be exceeded, it refuses the frame and sends a resource NACK (a reply that says there was no room).
+
+Each admission and each release updates two moving averages, of frames and of bytes. The fuller of the two determines `sink.rx_level`, from 0 to 31. Both averages, the RTT and the fabric delay share `ema_alpha`. `sink.used_packets` and `sink.used_bytes` give the current occupancy. If an arrival and a read finish in the same nanosecond, the arrival goes first. The card catches up on arrivals and reads without scheduling events for the reads.
+
+## Sending and recovery
+
+- The sender rounds `cc.cwnd` down to a whole number of packets. Below one, it sends one packet at a time and spaces the starts by `cc.gap` ns. A scheduled tick waits for the full gap, then checks it again.
+- Swift uses Go-back-N: after a loss it sends everything from the first missing byte again.
+- The single timer runs only while frames are in flight. When it expires, the next timeout is twice the smoothed RTT, with `rto` as the floor.
+- The first timeout in a row can cut the fabric window, and the fifth puts it at its minimum.
+- With `plb=PLB()`, a flow whose path stays congested [moves to another one](plb.mdx).
+- Days requires an ACK for every Swift frame (`ack_every_packets = 1`). In ns.py you can delay ACKs. With `rto=0`, a lost frame or an ACK cadence larger than the window can stall a flow.
 
 ## Sender
 
@@ -84,24 +113,3 @@ The target counts the links on the way to the receiver. After `net.route` on a `
 | `rx_bytes` | Most payload bytes in the buffer, at least one full frame (or the whole flow, if that is smaller). | `rx_packets` times the MTU |
 
 The other arguments are those of [`RoCESink`](roce.mdx).
-
-## The delay sample
-
-Both cards stamp the start of transmission. On each reply the sender subtracts the time that the reply waited at the receiver from the raw round-trip time (RTT). The time to send the frames in both directions counts. So does the time in **every** stage of a [shared buffer chain](../building/shared-buffers.mdx). Keep the usual `zero_downstream_buffer` and `zero_buffer` connections, and the last stage releases the space. Swift needs no switch telemetry and ignores ECN.
-
-## The receiver's buffer
-
-The receiving card keeps each frame until the application has read it, at `rx_service_rate`. It reserves a slot and the frame's bytes even for duplicates and for frames beyond a gap. If either limit would be exceeded, it refuses the frame and sends a resource NACK (a reply that says there was no room).
-
-Each admission and each release updates two moving averages, of frames and of bytes. The fuller of the two determines `sink.rx_level`, from 0 to 31. Both averages, the RTT and the fabric delay share `ema_alpha`. `sink.used_packets` and `sink.used_bytes` give the current occupancy. If an arrival and a read finish in the same nanosecond, the arrival goes first. The card catches up on arrivals and reads without scheduling events for the reads.
-
-## Sending and recovery
-
-- The sender rounds `cc.cwnd` down to a whole number of packets. Below one, it sends one packet at a time and spaces the starts by `cc.gap` ns. A scheduled tick waits for the full gap, then checks it again.
-- Like Days (a network simulator written in Rust), Swift uses Go-back-N: after a loss it sends everything from the first missing byte again.
-- The single timer runs only while frames are in flight. When it expires, the next timeout is twice the smoothed RTT, with `rto` as the floor.
-- The first timeout in a row can cut the fabric window, and the fifth puts it at its minimum.
-- With `plb=PLB()`, a flow whose path stays congested [moves to another one](plb.mdx).
-- Days requires an ACK for every Swift frame (`ack_every_packets = 1`). In ns.py you can delay ACKs. With `rto=0`, a lost frame or an ACK cadence larger than the window can stall a flow.
-
-[`examples/swift.py`](../../../../examples/swift.py) shows the window while other traffic comes and goes.

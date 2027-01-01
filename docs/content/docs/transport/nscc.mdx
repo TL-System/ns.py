@@ -3,9 +3,17 @@ title: NSCC
 description: Control the window by ECN marks and queueing delay together, the congestion control of Ultra Ethernet.
 ---
 
-NSCC (network-signal congestion control) keeps a window of bytes. Each ACK brings an ECN mark or none, and a round trip, from which the sender takes the delay in queues. Together they decide what happens to the window. The [controller](../../../../ns/flow/nscc.py) follows section 3.6.13 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). It works with [`SelectiveRoCE`](selective-recovery.mdx).
+A mark says early that a queue grows, and a delay says how long it is. NSCC (network-signal congestion control) uses both: each ACK brings a mark or none, and a round trip, from which the sender takes the time in queues. Here one host sends alone, and after 100 µs a second one joins it on the same link:
 
-Two hosts send to a third one over links of 100 Gbit/s. The bandwidth-delay product is 58,000 bytes. The second one starts 100 µs later, and the two windows become about equal:
+<Figure
+  src="/nspy-figures/nscc.svg"
+  height={360}
+  alt="The windows of two senders over 400 microseconds. Sender a has 87 kB. Sender b starts at 100 microseconds with the same window. At 145 both begin to fall in steps to 37 kB, and then rise together to about 55 kB."
+/>
+
+Both windows fall together and then grow together. They stay above 29 kB, which is half of what the path holds. The rest waits at the switch, 8 to 10 packets from 200 µs on.
+
+NSCC works with [`SelectiveRoCE`](selective-recovery.mdx). The program of the figure:
 
 ```python title="nscc.py"
 import networkx as nx
@@ -49,6 +57,8 @@ for us in (50, 110, 150, 200, 300, 400):
 300 us: [52247, 51646] 9 waiting
 400 us: [48682, 51828] 10 waiting
 ```
+
+[`nscc.py`](../../../../examples/nscc.py) compares NSCC with a fixed rate in an incast of eight hosts.
 
 ## The four cases
 
@@ -94,4 +104,6 @@ The largest window, with which every flow starts, is 1.5 times the product of `b
 - If an ACK arrives for a packet that a timeout took for lost, and that is not yet sent again, its bytes are added back to `inflight`. The pseudocode would subtract them twice.
 - Values are integers, and divisions round down. The specification leaves this open.
 
-[`examples/nscc.py`](../../../../examples/nscc.py) compares NSCC with a fixed rate in an incast of eight hosts.
+## Source
+
+The [controller](../../../../ns/flow/nscc.py) follows section 3.6.13 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf).
