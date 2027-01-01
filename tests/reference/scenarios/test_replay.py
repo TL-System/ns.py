@@ -53,6 +53,23 @@ def test_adaptive_pfc_sends_only_the_first_pause_and_last_resume(
     assert resumes == [5166, 5167, 8166, 8167, 8672, 8673, 11166, 11167]
 
 
+def test_selective_roce_uses_its_dcqcn_pacing_rate(tmp_path: Path) -> None:
+    config = load("adaptive_pfc")
+    config["flow"] = config["flow"][:1]
+    traffic = config["flow"][0]["traffic"]
+    traffic["roce"]["congestion_control"] = "dcqcn"
+    traffic["dcqcn"] = {"max_rate_gbps": 4}
+    trace = simulate(config, tmp_path)
+    # The 8 Gb/s card takes 1 µs to send each packet, but starts one only every 2 µs.
+    assert [t for _, t, link, _, _ in trace.rec.departures if link == 0] == [
+        1000,
+        3000,
+        5000,
+        7000,
+        9000,
+    ]
+
+
 # One flow of two hosts at a switch. A packet of 1,000 bytes takes 1,000 ns, and the run ends sooner.
 SHORT = """
 seed = 7

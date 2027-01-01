@@ -383,7 +383,7 @@ def route_flow(
 def selective_pair(
     stream: Flow, src: Host, dst: Host, key: FlowKey, nscc: Table | None
 ) -> tuple[SelectiveRoCE, SelectiveRoCESink]:
-    """Connect a RoCE pair with selective recovery, with NSCC if it has the table."""
+    """Connect a selective RoCE pair with the configured congestion controller."""
     pair = key.roce
     assert pair is not None and pair.reorder_packets and stream.size is not None
     sink = SelectiveRoCESink(
@@ -393,6 +393,7 @@ def selective_pair(
         mtu=key.packet_size,
         reorder_packets=pair.reorder_packets,
     )
+    dcqcn = key.dcqcn.cc if key.dcqcn else None
     sender = SelectiveRoCE(
         src.env,
         stream,
@@ -401,7 +402,7 @@ def selective_pair(
         rto=seconds(pair.retransmit_timeout_ns),
         priority=key.priority,
         retry_limit=pair.retry_limit,
-        cc=None if nscc is None else NSCC(**nscc),
+        cc=dcqcn if nscc is None else NSCC(**nscc),
     )
     return sender, sink
 
