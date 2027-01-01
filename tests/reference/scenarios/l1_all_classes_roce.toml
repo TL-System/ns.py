@@ -1,0 +1,2049 @@
+seed = 121
+duration = 0.05
+[topology]
+category = "FatTree"
+[topology.fat_tree]
+k = 4
+hosts_per_edge = 2
+[routing]
+policy = "Adaptive"
+[switch]
+port_rate = 25000000000
+discipline = "DRR"
+drop = "TailDrop"
+capacity = 0
+weights = [1000, 1000, 2000]
+[link]
+mode = "Pfc"
+propagation_ns = 400
+[link.pfc]
+host_links = true
+xoff = [1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500]
+xon = [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+buffer_capacity = [6065, 6065, 6065, 6065, 6065, 6065, 6065, 6065]
+
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[0, 1]]
+[flow.traffic]
+initial_delay = 0.000000001
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[0, 2]]
+[flow.traffic]
+initial_delay = 0.000000002
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[0, 3]]
+[flow.traffic]
+initial_delay = 0.000000003
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[0, 4]]
+[flow.traffic]
+initial_delay = 0.000000004
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[0, 5]]
+[flow.traffic]
+initial_delay = 0.000000005
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[0, 6]]
+[flow.traffic]
+initial_delay = 0.000000006
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[0, 7]]
+[flow.traffic]
+initial_delay = 0.000000007
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[0, 8]]
+[flow.traffic]
+initial_delay = 0.000000008
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[0, 9]]
+[flow.traffic]
+initial_delay = 0.000000009
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[0, 10]]
+[flow.traffic]
+initial_delay = 0.000000010
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[0, 11]]
+[flow.traffic]
+initial_delay = 0.000000011
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[0, 12]]
+[flow.traffic]
+initial_delay = 0.000000012
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[0, 13]]
+[flow.traffic]
+initial_delay = 0.000000013
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[0, 14]]
+[flow.traffic]
+initial_delay = 0.000000014
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[0, 15]]
+[flow.traffic]
+initial_delay = 0.000000015
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[1, 2]]
+[flow.traffic]
+initial_delay = 0.000000005
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[1, 5]]
+[flow.traffic]
+initial_delay = 0.000000008
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[1, 8]]
+[flow.traffic]
+initial_delay = 0.000000011
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[1, 11]]
+[flow.traffic]
+initial_delay = 0.000000014
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[1, 14]]
+[flow.traffic]
+initial_delay = 0.000000017
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[2, 5]]
+[flow.traffic]
+initial_delay = 0.000000011
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[2, 8]]
+[flow.traffic]
+initial_delay = 0.000000014
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[2, 11]]
+[flow.traffic]
+initial_delay = 0.000000017
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[2, 14]]
+[flow.traffic]
+initial_delay = 0.000000020
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[3, 0]]
+[flow.traffic]
+initial_delay = 0.000000009
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[3, 1]]
+[flow.traffic]
+initial_delay = 0.000000010
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[3, 2]]
+[flow.traffic]
+initial_delay = 0.000000011
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[3, 4]]
+[flow.traffic]
+initial_delay = 0.000000013
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[3, 5]]
+[flow.traffic]
+initial_delay = 0.000000014
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[3, 6]]
+[flow.traffic]
+initial_delay = 0.000000015
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[3, 7]]
+[flow.traffic]
+initial_delay = 0.000000016
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[3, 8]]
+[flow.traffic]
+initial_delay = 0.000000017
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[3, 9]]
+[flow.traffic]
+initial_delay = 0.000000018
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[3, 10]]
+[flow.traffic]
+initial_delay = 0.000000019
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[3, 11]]
+[flow.traffic]
+initial_delay = 0.000000020
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[3, 12]]
+[flow.traffic]
+initial_delay = 0.000000021
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[3, 13]]
+[flow.traffic]
+initial_delay = 0.000000022
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[3, 14]]
+[flow.traffic]
+initial_delay = 0.000000023
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[3, 15]]
+[flow.traffic]
+initial_delay = 0.000000024
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[4, 2]]
+[flow.traffic]
+initial_delay = 0.000000014
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[4, 5]]
+[flow.traffic]
+initial_delay = 0.000000017
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[4, 8]]
+[flow.traffic]
+initial_delay = 0.000000020
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[4, 11]]
+[flow.traffic]
+initial_delay = 0.000000023
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[4, 14]]
+[flow.traffic]
+initial_delay = 0.000000026
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[5, 2]]
+[flow.traffic]
+initial_delay = 0.000000017
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[5, 8]]
+[flow.traffic]
+initial_delay = 0.000000023
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[5, 11]]
+[flow.traffic]
+initial_delay = 0.000000026
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[5, 14]]
+[flow.traffic]
+initial_delay = 0.000000029
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[6, 0]]
+[flow.traffic]
+initial_delay = 0.000000018
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[6, 1]]
+[flow.traffic]
+initial_delay = 0.000000019
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[6, 2]]
+[flow.traffic]
+initial_delay = 0.000000020
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[6, 3]]
+[flow.traffic]
+initial_delay = 0.000000021
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[6, 4]]
+[flow.traffic]
+initial_delay = 0.000000022
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[6, 5]]
+[flow.traffic]
+initial_delay = 0.000000023
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[6, 7]]
+[flow.traffic]
+initial_delay = 0.000000025
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[6, 8]]
+[flow.traffic]
+initial_delay = 0.000000026
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[6, 9]]
+[flow.traffic]
+initial_delay = 0.000000027
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[6, 10]]
+[flow.traffic]
+initial_delay = 0.000000028
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[6, 11]]
+[flow.traffic]
+initial_delay = 0.000000029
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[6, 12]]
+[flow.traffic]
+initial_delay = 0.000000030
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[6, 13]]
+[flow.traffic]
+initial_delay = 0.000000031
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[6, 14]]
+[flow.traffic]
+initial_delay = 0.000000032
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[6, 15]]
+[flow.traffic]
+initial_delay = 0.000000033
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[7, 2]]
+[flow.traffic]
+initial_delay = 0.000000023
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[7, 5]]
+[flow.traffic]
+initial_delay = 0.000000026
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[7, 8]]
+[flow.traffic]
+initial_delay = 0.000000029
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[7, 11]]
+[flow.traffic]
+initial_delay = 0.000000032
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[7, 14]]
+[flow.traffic]
+initial_delay = 0.000000035
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[8, 2]]
+[flow.traffic]
+initial_delay = 0.000000026
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[8, 5]]
+[flow.traffic]
+initial_delay = 0.000000029
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[8, 11]]
+[flow.traffic]
+initial_delay = 0.000000035
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[8, 14]]
+[flow.traffic]
+initial_delay = 0.000000038
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[9, 0]]
+[flow.traffic]
+initial_delay = 0.000000027
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[9, 1]]
+[flow.traffic]
+initial_delay = 0.000000028
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[9, 2]]
+[flow.traffic]
+initial_delay = 0.000000029
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[9, 3]]
+[flow.traffic]
+initial_delay = 0.000000030
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[9, 4]]
+[flow.traffic]
+initial_delay = 0.000000031
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[9, 5]]
+[flow.traffic]
+initial_delay = 0.000000032
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[9, 6]]
+[flow.traffic]
+initial_delay = 0.000000033
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[9, 7]]
+[flow.traffic]
+initial_delay = 0.000000034
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[9, 8]]
+[flow.traffic]
+initial_delay = 0.000000035
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[9, 10]]
+[flow.traffic]
+initial_delay = 0.000000037
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[9, 11]]
+[flow.traffic]
+initial_delay = 0.000000038
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[9, 12]]
+[flow.traffic]
+initial_delay = 0.000000039
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[9, 13]]
+[flow.traffic]
+initial_delay = 0.000000040
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[9, 14]]
+[flow.traffic]
+initial_delay = 0.000000041
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[9, 15]]
+[flow.traffic]
+initial_delay = 0.000000042
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[10, 2]]
+[flow.traffic]
+initial_delay = 0.000000032
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[10, 5]]
+[flow.traffic]
+initial_delay = 0.000000035
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[10, 8]]
+[flow.traffic]
+initial_delay = 0.000000038
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[10, 11]]
+[flow.traffic]
+initial_delay = 0.000000041
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[10, 14]]
+[flow.traffic]
+initial_delay = 0.000000044
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[11, 2]]
+[flow.traffic]
+initial_delay = 0.000000035
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[11, 5]]
+[flow.traffic]
+initial_delay = 0.000000038
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[11, 8]]
+[flow.traffic]
+initial_delay = 0.000000041
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[11, 14]]
+[flow.traffic]
+initial_delay = 0.000000047
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[12, 0]]
+[flow.traffic]
+initial_delay = 0.000000036
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[12, 1]]
+[flow.traffic]
+initial_delay = 0.000000037
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[12, 2]]
+[flow.traffic]
+initial_delay = 0.000000038
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[12, 3]]
+[flow.traffic]
+initial_delay = 0.000000039
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[12, 4]]
+[flow.traffic]
+initial_delay = 0.000000040
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[12, 5]]
+[flow.traffic]
+initial_delay = 0.000000041
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[12, 6]]
+[flow.traffic]
+initial_delay = 0.000000042
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[12, 7]]
+[flow.traffic]
+initial_delay = 0.000000043
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[12, 8]]
+[flow.traffic]
+initial_delay = 0.000000044
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[12, 9]]
+[flow.traffic]
+initial_delay = 0.000000045
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[12, 10]]
+[flow.traffic]
+initial_delay = 0.000000046
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[12, 11]]
+[flow.traffic]
+initial_delay = 0.000000047
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[12, 13]]
+[flow.traffic]
+initial_delay = 0.000000049
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[12, 14]]
+[flow.traffic]
+initial_delay = 0.000000000
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[12, 15]]
+[flow.traffic]
+initial_delay = 0.000000001
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[13, 2]]
+[flow.traffic]
+initial_delay = 0.000000041
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[13, 5]]
+[flow.traffic]
+initial_delay = 0.000000044
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[13, 8]]
+[flow.traffic]
+initial_delay = 0.000000047
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[13, 11]]
+[flow.traffic]
+initial_delay = 0.000000000
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[13, 14]]
+[flow.traffic]
+initial_delay = 0.000000003
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[14, 2]]
+[flow.traffic]
+initial_delay = 0.000000044
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[14, 5]]
+[flow.traffic]
+initial_delay = 0.000000047
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[14, 8]]
+[flow.traffic]
+initial_delay = 0.000000000
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[14, 11]]
+[flow.traffic]
+initial_delay = 0.000000003
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[15, 0]]
+[flow.traffic]
+initial_delay = 0.000000045
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[15, 1]]
+[flow.traffic]
+initial_delay = 0.000000046
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[15, 2]]
+[flow.traffic]
+initial_delay = 0.000000047
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[15, 3]]
+[flow.traffic]
+initial_delay = 0.000000048
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[15, 4]]
+[flow.traffic]
+initial_delay = 0.000000049
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[15, 5]]
+[flow.traffic]
+initial_delay = 0.000000000
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[15, 6]]
+[flow.traffic]
+initial_delay = 0.000000001
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 6
+graph = [[15, 7]]
+[flow.traffic]
+initial_delay = 0.000000002
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 7
+graph = [[15, 8]]
+[flow.traffic]
+initial_delay = 0.000000003
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 0
+graph = [[15, 9]]
+[flow.traffic]
+initial_delay = 0.000000004
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 1
+graph = [[15, 10]]
+[flow.traffic]
+initial_delay = 0.000000005
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 2
+graph = [[15, 11]]
+[flow.traffic]
+initial_delay = 0.000000006
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 3
+graph = [[15, 12]]
+[flow.traffic]
+initial_delay = 0.000000007
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 4
+graph = [[15, 13]]
+[flow.traffic]
+initial_delay = 0.000000008
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000
+[[flow]]
+flow_type = "RoCE"
+priority = 5
+graph = [[15, 14]]
+[flow.traffic]
+initial_delay = 0.000000009
+size = 9000
+arr_dist = { type = "Uniform", low = 1, high = 1 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+[flow.traffic.roce]
+congestion_control = "none"
+recovery = "selective"
+reorder_packets = 64
+retry_limit = 1000
+retransmit_timeout_ns = 2000000

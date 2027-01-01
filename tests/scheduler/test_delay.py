@@ -355,3 +355,27 @@ def test_adaptive_resume_wakes_before_simultaneous_completion(fixed: bool) -> No
     call_at(env, 100, held.resume, 0, key=Origin(2).draw())
     env.run()
     assert arrivals == [1, 3, 2]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_only_shared_pfc_reserves_the_arrival_when_service_starts(shared: bool) -> None:
+    env = simpy.Environment()
+    switch = Origin(1)
+    policy = PFC(1000, 0, 4000)
+    if shared:
+        policy = policy.for_adaptive_switch()
+
+    arrivals: list[int] = []
+    for slot in (0, 1):
+        port = FIFOServer(env, 8e9, origin=switch.output(slot), pfc=policy)
+        wire = Wire(env, seconds(10), origin=port.origin)
+        port.out = Tap(wire.put)
+        wire.out = Tap(lambda packet: arrivals.append(packet.packet_id))
+        port.put(Packet(0, 100, slot))
+
+    # Both packets leave at 100 ns. A sibling sends a control frame during
+    # service that reaches the same neighbour with the packets at 110 ns.
+    env.run(until=seconds(40))
+    call_at(env, 110, arrivals.append, 2, key=switch.output(2).draw())
+    env.run()
+    assert arrivals == ([0, 1, 2] if shared else [2, 0, 1])
