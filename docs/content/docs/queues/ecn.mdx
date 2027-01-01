@@ -96,12 +96,12 @@ The depth `d` is the number of waiting bytes of all classes. It includes the arr
 | `kmax` and above | 1 |
 | Above `capacity` | The packet is dropped. An exact fit is accepted. |
 
-A single run shows little of a probability. [`examples/ecn.py`](../../../../examples/ecn.py) sends the same ten packets with 2000 seeds and counts the marks at each depth, for `kmin=2000`, `kmax=8000` and `pmax=0.5`:
+A single run shows little of a probability. [`examples/ecn.py`](../../../../examples/ecn.py) sends eight packets at once through the same ramp, with 2000 seeds, and counts the marks at each depth:
 
 <Figure
   src="/nspy-figures/ecn-ramp.svg"
   height={380}
-  alt="The share of marked packets for each depth from 1000 to 10000 bytes, as dots on the line of the formula: 0 up to 2000 bytes, then rising to 0.42 at 7000 bytes, then 1 from 8000 bytes."
+  alt="The share of marked packets for each depth from 1000 to 8000 bytes, as dots on the line of the formula: 0 up to 2000 bytes, then rising to 0.38 at 5000 bytes, then 1 from 6000 bytes."
 />
 
 With equal thresholds and `pmax=1`, the ramp becomes a step: every packet from that depth on is marked. DCTCP is usually run with a step.

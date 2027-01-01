@@ -3,7 +3,7 @@ title: Emulation mode
 description: Put a simulated network between a real client and a real server, over TCP or UDP on your own machine.
 ---
 
-In emulation mode, ns.py is a proxy between a real client, such as a web browser, and a real server, such as a web server, similar to the emulation mode of the ns-3 simulator. The bytes that the client sends are carried as packets through a simulated network, so they see its delays and link rates. Use it to try a real program over a slow or long path.
+How does your browser behave behind a link of 100 ms? In emulation mode, ns.py stands between a real client and a real server, as a proxy. It takes the bytes of the client, sends them as packets through a simulated network, and hands them to the server when they arrive there. The replies come back the same way. So both programs feel the delays and the rates of the simulated links. The emulation mode of ns-3 serves the same purpose.
 
 <Figure
   src="/nspy-figures/emulation.svg"

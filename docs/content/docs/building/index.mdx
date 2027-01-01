@@ -1,6 +1,20 @@
 ---
 title: "2. Build a simulation"
-description: "2. Build a simulation"
+description: Put sources, links, queues and sinks together, and read what happened.
 ---
 
-To be written.
+Two flows share a link that is too slow for both. How many packets are lost, how long do the others wait, and what changes with a larger buffer? After this chapter you can build this network and any other, let traffic run through it, and get the answers out.
+
+There are two ways to build. You can connect the components one by one, which is best for a single queue or a chain, or give ns.py a graph and let `Network` make the hosts, switches and links. Both use the same components, so what you learn for one holds for the other.
+
+| Page | What it answers |
+| --- | --- |
+| [Connect components](components.mdx) | How do I put a network together by hand? |
+| [Units, limits and results](units.mdx) | In which units are sizes, rates and times, and what does a limit of a queue count? |
+| [Network](network.mdx) | How does a graph become a running network? |
+| [Sources](sources.mdx) | When do packets come? |
+| [Links](links.mdx) | How long is a packet on its way, and how is it lost? |
+| [Monitors and traces](monitors.mdx) | How full was a queue, and where was each packet? |
+| [One buffer for several stages](shared-buffers.mdx) | How does one limit hold for a port and a scheduler together? |
+| [Write a component](own-components.mdx) | How do I add what ns.py does not have? |
+| [Emulation mode](../emulation.mdx) | How does a real program send through the simulated network? |

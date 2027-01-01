@@ -1,13 +1,13 @@
 ---
-title: Writing a component
-description: Add a filter, a delay, a source or a scheduling rule of your own, and follow the contract of put and out.
+title: Write a component
+description: Add a filter, a computer, a transport or a scheduler of your own.
 ---
 
-A component is any object with a `put(packet)` method that takes a packet, and an `out` attribute to which it passes packets on. There is no base class to inherit from and nothing to register. Write one when you need a behavior that ns.py does not have, such as a particular loss pattern, a processing delay or a traffic source.
+You want a link that fails for three milliseconds, and ns.py has none. Write it: a component is any object with a method `put(packet)` and an attribute `out`. There is no class to inherit from and nothing to register.
 
 ## A component that only has put
 
-Filters, demultiplexers, splitters, markers and sinks act inside `put`. They take no simulated time and need no process. This one loses every tenth packet:
+A filter, a marker or a demultiplexer acts inside `put`. It takes no simulated time and needs no process. This one loses every tenth packet:
 
 ```python title="drop.py"
 import simpy
@@ -49,7 +49,7 @@ Delivered 23
 
 ## A component that takes time
 
-A component that waits or takes time can use a SimPy process: a generator function that the constructor registers with `env.process`. It yields events, such as `queue.get()` or `env.timeout(delay)`, and resumes when they complete. Other parts of the simulation run in the meantime. Here each packet takes 2 ms of processing, one at a time:
+A component that works on a packet for a while can be a SimPy process: a generator function that the constructor gives to `env.process`. It yields an event, such as `queue.get()` or `env.timeout(delay)`, and goes on when the event happens. Here each packet needs 2 ms, one after the other:
 
 ```python title="processor.py"
 import simpy
@@ -96,13 +96,38 @@ Arrivals in ms: [2, 4, 6]
 
 A source is the same without `put`: a process that waits, creates a [`Packet`](../../../../ns/packet/packet.py) and calls `self.out.put(packet)`.
 
-Every path through the loop of a process must yield. An idle component waits for work, for example on a store: a loop that keeps yielding events of zero time never lets the clock advance.
+Every way through the loop must yield. A process without work waits for some, for example at a store. A loop that yields only events without any delay stops the clock for ever. Processes and stores are easy to write and cost several events for each packet. `Port`, `Wire`, `Host` and the schedulers [plan their own calls](../architecture/events.mdx) instead.
 
-Processes and stores are the easiest to write, and cost several events per packet. `Port`, `Wire`, `Host` and the schedulers [schedule their own calls](../architecture/events.mdx) instead.
+[`own_component.py`](../../../../examples/own_component.py) has both kinds in one chain, the link that fails and a slow computer.
 
-## A scheduling rule of your own
+## Repeat what is lost
 
-Often you need no new scheduler. A `flow_classes` function, which maps a packet to its class, combined with an existing [discipline](../queues/schedulers.mdx) gives many rules. This one sends small packets first:
+A transport needs a timer: when no ACK comes, the packet goes out again. [`Timer`](../../../../ns/utils/timer.py) calls your function after `rto` seconds, unless you restart or stop it. If an ACK arrives in the nanosecond of the timeout, [the ACK comes first](../architecture/time.mdx). [`stop_and_wait.py`](../../../../examples/stop_and_wait.py) builds the oldest protocol with it, in about 30 lines: send a packet, wait for its ACK, repeat it after 10 ms.
+
+```text
+   5 ms  packet 0 acknowledged
+  15 ms  timeout, send packet 1 again
+  20 ms  packet 1 acknowledged
+  25 ms  packet 2 acknowledged
+```
+
+| Call | What it does |
+| --- | --- |
+| `Timer(env, timer_id, timeout_callback, rto, origin=None)` | Starts at once, and calls `timeout_callback(timer_id)` once when the time is over. |
+| `restart(rto, start_time=None)` | Sets a new deadline from now, or from `start_time`. |
+| `stop()` | No call. The event stays in SimPy's queue, so a run may last until its time. |
+| `cancel()` | No call, and the event is removed. |
+| `timer_expiry` | The deadline in seconds. |
+
+## A queue in an order of your own
+
+A `simpy.Store` gives back what came first. A [`TaggedStore`](../../../../ns/utils/taggedstore.py) takes pairs `(tag, item)` and gives back the item with the smallest tag, and the older one of two with the same tag. With the deadline of a packet as its tag, the most urgent packet goes first. In [`earliest_deadline.py`](../../../../examples/earliest_deadline.py) this saves a packet that is too late in a plain store.
+
+`get(item)` takes out this very object instead. `TaggedStore(env, capacity)` limits the number of items, and a `put` into a full store waits for room.
+
+## A rule for an existing scheduler
+
+Often a new order needs no new scheduler. A function `flow_classes` gives each packet a class, and the scheduler chooses among the classes. This one sends small packets first:
 
 ```python title="small_first.py"
 import simpy
@@ -137,98 +162,60 @@ Flow 1 arrived at [0.1, 0.2] s
 
 ## A scheduler of your own
 
-A new discipline is a subclass of [`Scheduler`](../../../../ns/scheduler/base.py). The base class admits packets, keeps the counts and limits, sends, and handles marking, flow control and shared buffers. The subclass keeps the queues and says which packet goes next. Start from [`FIFOServer`](../../../../ns/scheduler/fifo.py), the shortest one, which has a default for every option. This scheduler always sends the longest waiting packet:
+A new discipline is a subclass of [`Scheduler`](../../../../ns/scheduler/base.py). The base class accepts packets, counts, sends, and deals with limits, marks, flow control and shared buffers. Your class keeps the queue and says who is next. Start from [`FIFOServer`](../../../../ns/scheduler/fifo.py), the shortest one. In [`own_scheduler.py`](../../../../examples/own_scheduler.py), ten lines make it send the shortest packet first. Four packets arrive at once:
 
-```python title="longest_first.py"
-from heapq import heappush
-from itertools import count
+<Figure
+  src="/nspy-figures/own-scheduler.svg"
+  height={230}
+  alt="Two rows of packets on a time axis from 0 to 3.1 ms. In the order of arrival: 1500, 500, 1000 and 100 bytes. Shortest first: 100, 500, 1000 and 1500 bytes. Both end at 3.1 ms, and the average completion is 2.40 ms in the first row and 1.35 ms in the second."
+/>
 
-import simpy
+The link is busy for the same time, and the average packet is done much sooner. The whole class:
 
-from ns.packet.packet import Packet
-from ns.packet.sink import PacketSink
-from ns.scheduler.fifo import FIFOServer
-
-
-class LongestFirst(FIFOServer):
-    """Send the longest waiting packet, and the oldest one among equals."""
+```python
+class ShortestFirst(FIFOServer):
+    """Send the shortest waiting packet, and the oldest one among equals."""
 
     def __init__(self, env, rate, **options):
         super().__init__(env, rate, **options)
-        self._queue = []  # A heap in place of the FIFO queue.
+        self._heap = []
         self._arrivals = count()
 
     def _enqueue(self, packet, class_id, now):
-        # The heap puts the smallest tag first, so the tag is the negative size.
-        heappush(self._queue, (-packet.size, next(self._arrivals), (class_id, packet)))
+        heappush(self._heap, (packet.size, next(self._arrivals), (class_id, packet)))
 
     def _dequeue(self, peek=False):
-        return self._from_heap(self._queue, peek)
-
-
-env = simpy.Environment()
-server = LongestFirst(env, 8000, waiting_limit=3)
-server.out = sink = PacketSink(env)
-
-# Four packets at time 0, but only three may wait.
-for packet_id, size in enumerate([500, 1000, 1500, 2000]):
-    server.put(Packet(env.now, size, packet_id))
-env.run()
-
-print("Sizes in the order of arrival:", sink.packet_sizes[0])
-print("Dropped:", server.packets_dropped)
+        return self._from_heap(self._heap, peek)
 ```
-
-```text title="Output"
-Sizes in the order of arrival: [1500, 1000, 500]
-Dropped: 1
-```
-
-A subclass overrides two methods:
 
 | Method | What it must do |
 | --- | --- |
-| `_enqueue(packet, class_id, now)` | Add an admitted packet to your queues. `now` is in nanoseconds. Raise for an unknown class before you change anything. |
+| `_enqueue(packet, class_id, now)` | Put an accepted packet into your queue. `now` is in nanoseconds. For an unknown class raise an error before you change anything. |
 | `_dequeue(peek=False)` | Return the next packet as `(class_id, packet)` and remove it. With `peek`, change nothing. Return `None` if every waiting packet is paused. |
 
-A direct subclass of `Scheduler` passes all options to its constructor, as `FIFOServer` does: `env`, `rate`, `flow_classes`, `zero_buffer`, `zero_downstream_buffer`, `debug`, `origin` and `waiting_limit` are required there, and `ecn`, `pfc`, `credit` and `telemetry` are optional.
-
-Two helpers of the base class take the next packet and skip those that a pause holds back. Call them only with a queue that is not empty.
+Two helpers of the base class take the next packet and leave out those that a pause holds back. Call them only if the queue is not empty.
 
 | Helper | The queue |
 | --- | --- |
 | `_from_fifo(queue, peek)` | A `deque` of `(class_id, packet)`. |
-| `_from_heap(queue, peek)` | A `heapq` list of `(tag, arrival number, (class_id, packet))`. The smallest tag goes first. |
+| `_from_heap(queue, peek)` | A `heapq` list of `(tag, number of the arrival, (class_id, packet))`. The smallest tag goes first. |
 
-If you search a queue yourself, skip each packet for which `self._open(class_id, packet)` is false. Otherwise [priority flow control](../queues/pfc.mdx) has no effect.
+If you search the queue yourself, leave out each packet for which `self._open(class_id, packet)` is false. Otherwise [priority flow control](../queues/pfc.mdx) has no effect.
 
-To use a new scheduler in a `FairPacketSwitch` or a `Network`, let its constructor take `weights` as the third argument, and add the class to the dictionary `SERVERS` of [`ns/switch/fair.py`](../../../../ns/switch/fair.py) before you build the network: `SERVERS["LongestFirst"] = LongestFirst`. Then pass `server="LongestFirst"`.
+A direct subclass of `Scheduler` passes all options on, as `FIFOServer` does: `env`, `rate`, `flow_classes`, `zero_buffer`, `zero_downstream_buffer`, `debug`, `origin` and `waiting_limit` must be given there, and `ecn`, `pfc`, `credit` and `telemetry` may be.
 
-## The contract
+A `FairPacketSwitch` or a `Network` can use your scheduler too. Its constructor must take `weights` as the third argument. Add the class to the dictionary `SERVERS` of [`ns/switch/fair.py`](../../../../ns/switch/fair.py) before you build the network, as in `SERVERS["ShortestFirst"] = ShortestFirst`, and pass `server="ShortestFirst"`.
 
-### What put returns
+## What the other components rely on
 
-Return `None` if you drop the packet, and anything else if you accept it. A component that forwards inside `put` returns what `out.put` returns, so that the sender learns of a drop further on. [What put returns](components.mdx#what-put-returns) lists the built-in components.
+**What put returns.** `None` for a dropped packet, anything else for an accepted one. A component that passes the packet on inside `put` returns what `out.put` returns, so that the sender hears of a loss further on. The built-in components [do the same](components.mdx#what-put-returns). On a link with [credits](../queues/credits.mdx) nothing may be dropped, because the credits of a lost packet never come back.
 
-Do not drop packets on a link with [credits](../queues/credits.mdx): the credits of a lost packet never return to the sender.
+**Calling out.** The next component can call you back before its `put` returns, for example with an ACK over a path without delay. So change your counters and queues first, and call `out.put` last. Connect `out` before the first packet: a `Port` reads it when it accepts one.
 
-### Calling out
+**The fields of a packet.** `flow_id` decides about the route and the statistics. Do not change it to get another class: use `flow_classes`. A list of weights is indexed by classes from 0, and a dictionary takes any names. Flows of one class share its queue. `current_time` is the time at which the packet last entered a wire. Only wires set it, and no component of ns.py reads it.
 
-A downstream `put` may call back into your component before it returns, for example when an ACK comes back on a path without delay. Update your counters and queues first, and call `out.put` last. Connect `out` before the first `put`: a `Port` reads it when it admits a packet.
+**Time.** Sending takes `packet.size * 8 / rate` seconds. `env.timeout` adds floats, so use [whole nanoseconds](../architecture/time.mdx#time-is-whole-nanoseconds) if your result depends on exact ties.
 
-### Packet fields
+**Shared buffers.** Behind a stage that keeps the places, your `put` gets two arguments more and has to [free the place](shared-buffers.mdx#write-your-own-last-stage).
 
-- `flow_id` identifies the route and the statistics. Choose a scheduling class with `flow_classes`, without rewriting it. A list of values is indexed by integer class numbers, and a dictionary takes named or sparse classes. Flows of one class share its queue.
-- `current_time` is the time at which the packet last entered a wire. The wire sets it, and no component of ns.py reads it. A component of yours does not have to set it.
-
-### Time
-
-Times are in seconds, link rates in bits/s and sizes in bytes, so sending takes `packet.size * 8 / rate` seconds. The speed of a `StackDelayer` is the exception, in bytes/s. `env.timeout` adds floats. If your results depend on exact ties, use [whole nanoseconds](../architecture/time.mdx#time-is-whole-nanoseconds) as the ports do.
-
-### Shared buffers
-
-Behind a stage that keeps the buffer place of each packet, your `put` gets two more arguments and must release the place after sending: see [write your own consumer](shared-buffers.mdx#write-your-own-consumer).
-
-### Between a sender and its wire
-
-A port, host or scheduler [books an arrival in advance](links.mdx#booking-ahead) only when its `out` is the wire itself, so a component in between costs one more event per packet on that hop.
+**Between a sender and its wire.** A port [books arrivals ahead](links.mdx#booking-ahead) only if its `out` is the wire itself. A component between them costs one event more for each packet.

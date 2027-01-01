@@ -79,7 +79,7 @@ A [`Packet`](../../../ns/packet/packet.py) is the object that travels between co
 | `TracePacketGenerator` | [`packet/trace_generator.py`](../../../ns/packet/trace_generator.py) | Replays a trace file. | [Sources](building/sources.mdx) |
 | `BMAP_generator` | [`utils/generators/MAP_MSP_generator.py`](../../../ns/utils/generators/MAP_MSP_generator.py) | Yields intervals of bursty traffic from a Markovian arrival process. | [Sources](building/sources.mdx) |
 | `pareto_onoff_generator` | [`utils/generators/pareto_onoff_generator.py`](../../../ns/utils/generators/pareto_onoff_generator.py) | Yields intervals of Pareto on/off traffic. | [Sources](building/sources.mdx) |
-| `Flow`, `AppType` | [`flow/flow.py`](../../../ns/flow/flow.py) | Describe a flow for TCP and RoCE senders: end points, size, times and kind of application. | [Sources](building/sources.mdx#flows-that-produce-data-over-time) |
+| `Flow`, `AppType` | [`flow/flow.py`](../../../ns/flow/flow.py) | Describe a flow for TCP and RoCE senders: end points, size, times and kind of application. | [Sources](building/sources.mdx#applications-that-write-now-and-then) |
 
 ### Sinks, monitors and traces
 
@@ -200,5 +200,5 @@ These are the building blocks of the components above. [Writing components](buil
 | `TaggedStore` | [`utils/taggedstore.py`](../../../ns/utils/taggedstore.py) | A `simpy.Store` that hands out items in the order of their tags. |
 | `to_ns`, `seconds`, `serialization_ns` | [`utils/schedule.py`](../../../ns/utils/schedule.py) | Convert between seconds and whole nanoseconds, and give the time to send `size` bytes at `rate` bits/s. |
 | `Origin`, `call_at`, `processed` | [`utils/schedule.py`](../../../ns/utils/schedule.py) | Order events of one nanosecond, schedule a call, and return an accepted event from `put`. |
-| `remove_packet` | [`utils/retained_store.py`](../../../ns/utils/retained_store.py) | Releases a packet in [a shared buffer](building/shared-buffers.mdx#write-your-own-consumer). |
+| `remove_packet` | [`utils/retained_store.py`](../../../ns/utils/retained_store.py) | Releases a packet in [a shared buffer](building/shared-buffers.mdx#write-your-own-last-stage). |
 | `Config` | [`utils/config.py`](../../../ns/utils/config.py) | One shared object that reads the parameters of a script from a YAML file. |

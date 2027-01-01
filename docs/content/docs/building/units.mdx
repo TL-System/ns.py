@@ -1,11 +1,17 @@
 ---
-title: Time, sizes and results
-description: Learn the units of ns.py, how buffer limits count packets, and where to read what happened in a run.
+title: Units, limits and results
+description: In which units ns.py counts, what a limit of a queue means exactly, and where the results are.
 ---
 
-ns.py runs on SimPy, a library that keeps a simulated clock and runs events in the order of their times. Every script uses the units and counting rules on this page. They decide which packet is dropped when several things happen at the same instant.
+Two packets reach an idle port at the same instant, and the port lets one packet wait. Is the second one accepted? It depends on what "waiting" means in this instant, so ns.py defines it:
 
-A port is the sending side of a link with a queue. The port below takes 1 µs to send a packet of 1000 bytes. It lets one packet wait, so it takes only one of two packets that arrive together:
+<Figure
+  src="/nspy-figures/limits.svg"
+  height={262}
+  alt="A port with five places for waiting packets, four of them taken, and a sixth packet that is being sent. waiting_limit counts the four waiting packets. qlimit counts five packets: these four and the one being sent."
+/>
+
+`qlimit` counts the packets that have a place, from their arrival until they have been sent. `waiting_limit` leaves out the packet that is being sent. The program has a limit of one waiting packet, and sending takes 1 µs:
 
 ```python title="limits.py"
 import simpy
@@ -45,53 +51,47 @@ third, 1 ns later: accepted
 Delays in ns: [1000, 1999]
 ```
 
-## Units
-
-| Quantity | Unit or meaning |
-| --- | --- |
-| Simulation clocks, arrival distributions, RTT (round-trip time) and RTO (retransmission timeout) | Seconds at the API. TCP senders schedule on whole nanoseconds. |
-| `Packet.size`, buffer byte limits, token capacities | Bytes. Generic packets may have a fractional size, for analytical queue models. The payload is opaque: it does not determine the serialization size. |
-| Link rates of ports, schedulers and shapers | Bits/s. |
-| `StackDelayer.speed` | Bytes/s. |
-| TCP sequence numbers, window, flight (bytes sent and not yet acknowledged) and application volume | Whole bytes at the transport boundary. CUBIC retains fractional window credit. |
-| `PacketSink.waits` | Seconds, `env.now - packet.time`: the end-to-end delay including service and propagation, not just the wait in queues. TCP retries retain the time of the first transmission. |
-
-Serialization is the act of putting a packet onto a link bit by bit. It takes `8 * packet.size / rate` seconds. FIFO ports (first in, first out) and schedulers round each transmission up to a whole nanosecond. A port rate of zero means unlimited service. Schedulers raise a `ValueError` for a rate that is not positive.
+The second packet is dropped: in the nanosecond in which both arrive, the first one is still waiting too. One nanosecond later it is being sent, and its place in the queue is free.
 
 ## Buffer limits
 
-A `Port` or `REDPort` can have two limits on its queue. A scheduler has only the second one, `waiting_limit`. In a switch, `buffer_size` also limits the packets of an output with a scheduler.
-
-A packet is resident from its admission until it gives up its place in the buffer. It is waiting until its transmission starts.
-
-| Limit | Counts | Unlimited | Zero |
+| Limit | What it counts | Unlimited | Zero |
 | --- | --- | --- | --- |
-| `qlimit` | Resident packets, or bytes with `limit_bytes=True`. | `None` | Admits nothing. |
-| `waiting_limit` | Packets whose transmission starts at or after the arrival's nanosecond. | `None` or 0 | Means unlimited. |
-| `buffer_size` (switches) | Resident packets per output, including the one in service. | `None` | Admits nothing. |
+| `qlimit` of a `Port` or `REDPort` | Packets that have a place, or their bytes with `limit_bytes=True`. | `None` | Nothing is accepted. |
+| `waiting_limit` of a `Port`, `REDPort` or scheduler | Packets whose transmission starts in this nanosecond or later. | `None` or 0 | Unlimited. |
+| `buffer_size` of a switch | Packets that have a place at one output, with the one being sent. | `None` | Nothing is accepted. |
 
-Both limits of a port apply when you set both.
+- A port can have both limits, and then both hold.
+- A packet that fills `qlimit` or `buffer_size` exactly is accepted.
+- A packet that leaves in the nanosecond of an arrival still has its place for that arrival. This holds for all three limits, in whatever [order](../architecture/time.mdx) the events run.
+- If the port [keeps the places of a later stage](shared-buffers.mdx), `qlimit` counts those packets too.
+- `waiting_limit=0` means unlimited, as in [Days](../days/check.mdx).
 
-- An exact fit is accepted by `qlimit` and `buffer_size`.
-- `qlimit` includes the packet in service and packets that the port keeps for a later stage with no buffer of its own (see [sharing one buffer](shared-buffers.mdx)).
-- A departure, or a release by a later stage, at the arrival's nanosecond still counts for admission, even if its callback already ran. The same holds for `buffer_size`.
-- With `waiting_limit=1`, an idle port accepts only the first of two simultaneous arrivals. One nanosecond later that packet can still be in service while a second packet joins the queue.
-- A `waiting_limit` of zero means unlimited, as in [Days](../days/check.mdx).
+## Units
 
-Both packet switches return `None` from `put` when they drop a packet. [Connecting components](components.mdx#what-put-returns) says what every other `put` returns.
+| Quantity | Unit |
+| --- | --- |
+| `env.now`, delays, intervals between packets, round-trip times, timeouts | Seconds. |
+| `Packet.size`, limits in bytes, buckets of tokens | Bytes. A fraction is allowed, for models of queueing theory. |
+| Rates of ports, schedulers and shapers | Bits/s. |
+| `StackDelayer.speed` | Bytes/s. |
+| Sequence numbers, windows and sizes of a transport | Whole bytes. CUBIC keeps fractions of its window. |
+| `PacketSink.waits` | Seconds from `packet.time` to the arrival: waiting, sending and travelling together. A segment that TCP repeats keeps the time of its first transmission. |
+
+Sending a packet takes `8 * packet.size / rate` seconds, rounded up to a whole nanosecond. The size counts, and not the length of `packet.payload`. A `Port` with the rate 0 passes its packets on at once. A scheduler refuses a rate that is not positive with `ValueError`.
 
 ## Results
 
-Every component keeps its own counters, and you read them after or during a run.
+Components count while they run, and you read the counters during or after the run.
 
-| Where | What you read |
+| Where | What you find |
 | --- | --- |
-| `PacketSink` | `packets_received`, `bytes_received`, `arrivals`, `waits`: dictionaries indexed by flow ID. |
-| `Port`, `REDPort`, `switch.egress_ports[i]` | `packets_received`, `packets_dropped` (counts of packets), `packet_count` and `byte_size` (what is resident now). |
-| [Monitors and traces](monitors.mdx) | Samples of queues over time, and a record of each packet on each link. |
+| `PacketSink` | `packets_received`, `bytes_received`, `arrivals`, `waits`: dictionaries with the flow ID as the key. |
+| `Port`, `REDPort`, `switch.egress_ports[i]` | `packets_received` and `packets_dropped` since the start; `packet_count` and `byte_size` at this moment. |
+| [Monitors and traces](monitors.mdx) | The length of a queue over time, and every packet on every link. |
 
 ## When a run ends
 
-`env.run(until=t)` with a number stops before ordinary events at `t`, in seconds. A finite simulation can drain with `env.run()` if no monitor or source runs forever. Otherwise choose an explicit time or event to stop at, and inspect the work that is still outstanding.
+`env.run()` runs until no event is left. It never returns if a source or a monitor goes on forever. `env.run(until=t)` with a number stops just before the events at `t` seconds, and `env.run(until=event)` stops when this event happens, for example the end of a transfer. Packets can then still be on their way.
 
-A process of yours that samples at the very timestamp at which a transfer completes can run before the delivery.
+If a process of yours looks at a transfer at exactly the time at which it ends, it can run before the last packet is delivered.

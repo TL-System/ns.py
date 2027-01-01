@@ -1,19 +1,17 @@
 ---
-title: Sharing one buffer
-description: Chain ports, schedulers and shapers into one queueing system with a single buffer, also around the output of a switch.
+title: One buffer for several stages
+description: With zero_downstream_buffer, a port, its shapers and its schedulers share one buffer, and one limit holds for all of them.
 ---
 
-Several stages in a row, such as a port and two schedulers, can act as one queueing system with one buffer. A packet takes its place once, keeps it while it moves from stage to stage, and frees it when the last stage has sent it. Each stage stays simple, and together they express limits and disciplines that none has alone. Only ns.py has this feature.
+You put a port with four places in front of a fair scheduler, send far too much traffic through both, and not a single packet is dropped. The port gives each packet on at once. So the packets wait in the scheduler, which has no limit, and the port is always empty:
 
 <Figure
   src="/nspy-figures/shared-buffer.svg"
-  height={170}
-  alt="A port holds the places of four packets and passes each packet on to a scheduler. The scheduler sends the packet to the sink and then frees its place in the port."
+  height={277}
+  alt="Twice the same port and scheduler. On the left, as two stages: the four places of the port are empty, the scheduler holds ten packets, and the limit never acts. On the right, as one buffer: the four places of the port are taken, the scheduler sends one of these packets, and frees its place when it has been sent."
 />
 
-Two flags connect the stages. `zero_downstream_buffer=True` on the owner says "I keep holding the packet until a later stage releases it". `zero_buffer=True` on the consumer says "I take no buffer space: the stage before me holds the packet".
-
-Below, a port holds room for 4 packets and a weighted fair queueing (WFQ) scheduler does the sending. The port has rate 0 because it only holds the buffer:
+With `zero_downstream_buffer=True` the port keeps the place of a packet until a later stage has sent it. With `zero_buffer=True` the scheduler says that it has no places of its own. The packet is at the scheduler, and its place is in the port. The limit then holds for both stages together.
 
 ```python title="shared.py"
 import simpy
@@ -23,48 +21,59 @@ from ns.packet.sink import PacketSink
 from ns.port.port import Port
 from ns.scheduler.wfq import WFQServer
 
-env = simpy.Environment()
 
-buffer = Port(env, rate=0, qlimit=4, zero_downstream_buffer=True)
-server = WFQServer(env, 8e6, [1, 3], zero_buffer=True)
-sink = PacketSink(env)
-buffer.out, server.out = server, sink
+def source(env, out):
+    """Send a packet of each of two flows every 0.5 ms, 12 in all."""
+    for packet_id in range(6):
+        for flow_id in (0, 1):
+            out.put(Packet(env.now, 1000, packet_id, flow_id=flow_id))
+        yield env.timeout(0.5e-3)
 
-# Three packets of 1000 bytes per flow arrive at once. Each takes 1 ms to send.
-for packet_id in range(3):
-    for flow_id in (0, 1):
-        buffer.put(Packet(env.now, 1000, packet_id, flow_id=flow_id))
 
-print("In the buffer:", buffer.packet_count, "Dropped:", buffer.packets_dropped)
-env.run()
+def run(shared):
+    env = simpy.Environment()
 
-for flow_id in (0, 1):
-    print(f"Flow {flow_id} arrived at", [round(t * 1000) for t in sink.arrivals[flow_id]], "ms")
-print("In the buffer:", buffer.packet_count)
+    # The port only holds the buffer (rate 0). The scheduler sends.
+    port = Port(env, rate=0, qlimit=4, zero_downstream_buffer=shared)
+    server = WFQServer(env, 8e6, weights=[1, 3], zero_buffer=shared)
+    port.out, server.out = server, PacketSink(env)
+    env.process(source(env, port))
+    env.run()
+
+    received = server.out.packets_received
+    print(f"dropped {port.packets_dropped}, delivered {received[0]} + {received[1]}")
+
+
+run(shared=False)
+run(shared=True)
 ```
 
 ```text title="Output"
-In the buffer: 4 Dropped: 2
-Flow 0 arrived at [3, 4] ms
-Flow 1 arrived at [1, 2] ms
-In the buffer: 0
+dropped 0, delivered 6 + 6
+dropped 6, delivered 4 + 2
 ```
 
-The port admits 4 packets and no more, although the scheduler has no limit of its own. The place of each packet is freed when the scheduler has sent it.
+The link sends one packet per millisecond, and four arrive in that time. Without the flags the queue grows as long as the sources send. With them, a packet that finds the four places taken is dropped:
+
+<Figure
+  src="/nspy-figures/shared-places.svg"
+  height={530}
+  alt="Two plots of the packets in the chain over time. As two stages, the number rises to ten within 2.5 ms and then falls by one each millisecond until 12 ms. As one buffer, it never passes four, crosses mark six dropped packets, and it is zero at 6 ms."
+/>
+
+You can build a queueing system this way from simple parts: a limit or RED in front, a shaper, one or two levels of schedulers. Each part does one thing, and a packet takes one place on its way through all of them. Chapter 3 [puts such systems together](../queues/stages.mdx). Days does not have this feature.
 
 ## Rules of a chain
 
-- Set `zero_downstream_buffer=True` on the owner and `zero_buffer=True` on its consumer. Middle stages have both.
-- The owner keeps each packet until the final consumer releases that exact object, even after packets were reordered.
-- Every scheduler and [shaper](../queues/shapers.mdx) can stand anywhere in a chain. A `Port`, a `REDPort` or a switch output can only come first.
-- A consumer that lacks `zero_buffer` raises a `ValueError`. If the owner lacks `zero_downstream_buffer`, there is no error, but its limit covers just its own stage.
-- To limit the whole chain, use the `qlimit` of a `Port` or `REDPort`, or the `buffer_size` of a switch. A `waiting_limit` counts only the packets waiting for the link of its own stage.
+- The first stage gets `zero_downstream_buffer=True`, the last one `zero_buffer=True`, and those in between get both.
+- The place of a packet becomes free when the last stage has sent exactly this packet, also if a scheduler has changed the order.
+- Every scheduler and every [shaper](../queues/shapers.mdx) can stand anywhere in a chain. A `Port`, a `REDPort` or the output of a switch can only be the first stage.
+- If a stage before it keeps the places and a stage lacks `zero_buffer`, you get a `ValueError`. If the first stage lacks `zero_downstream_buffer`, you get no error, and its limit holds for this stage alone, as on the left of the figure.
+- To limit the chain, use the `qlimit` of a `Port` or `REDPort`, or the `buffer_size` of a switch. A `waiting_limit` counts only the packets that wait for the link of its own stage.
 
 ## Extend a switch output
 
-A [`FairPacketSwitch`](../../../../ns/switch/fair.py) has one scheduler per output, `ports[i]`, behind a buffer, `egress_ports[i]`, that holds the counts and limits. The buffer counts a packet from admission to the end of the last stage's transmission. So `buffer_size` covers all the stages you add.
-
-This script adds a slower scheduler behind the one in the switch:
+An output `i` of a [`FairPacketSwitch`](../../../../ns/switch/fair.py) is such a chain already: a buffer, `egress_ports[i]`, with the limit and the counters, and a scheduler, `ports[i]`. A stage that you add shares the buffer too, so `buffer_size` holds for the longer chain. This program adds a slower scheduler behind the one of the switch:
 
 ```python title="longer_output.py"
 import simpy
@@ -99,35 +108,33 @@ Dropped: 2 Delivered: 3
 Arrivals in ms: [3, 5, 7]
 ```
 
-Insert or remove a stage before the scheduler only while the buffer is empty and the scheduler is idle.
+Three packets have a place, and the other two are dropped. The new stage is the slow one, with 2 ms for each packet.
 
 | To add a stage | Do this |
 | --- | --- |
-| Before the switch's scheduler | Give the new scheduler both flags, set `egress_ports[i].out` to it and its `out` to `ports[i]`. This needs an output with a scheduler, as in a `FairPacketSwitch`. |
-| After the switch's scheduler | Set `ports[i].zero_downstream_buffer = True` before any packet arrives. Give the new stage `zero_buffer=True`, set `stage.out = ports[i].out`, then `ports[i].out = stage`. |
+| Before the scheduler of the switch | Give the new scheduler both flags. Set `egress_ports[i].out` to it, and its `out` to `ports[i]`. The output must have a scheduler, as in a `FairPacketSwitch`. |
+| After the scheduler of the switch | Set `ports[i].zero_downstream_buffer = True`. Give the new stage `zero_buffer=True`, set `stage.out = ports[i].out`, and then `ports[i].out = stage`. |
 
-The last stage frees the buffer when it finishes sending, before propagation begins.
+Do this before the first packet arrives. Before the scheduler of the switch, you can also add or remove a stage later, while the buffer is empty and the scheduler idle. The last stage frees the place when the last bit has left, before the packet travels.
 
-A tap that watches the admission to a scheduled output can also take the place of `egress_ports[i].out`. Its `put` must pass on the arguments `upstream_update` and `upstream_store` with the packet.
+A tap that notes which packets a scheduled output accepts can take the place of `egress_ports[i].out` too. Its `put` must pass the arguments `upstream_update` and `upstream_store` on with the packet.
 
 ## Watch a shared buffer
 
-- Connect `ports[i].out`, and use a [`ServerMonitor`](monitors.mdx) on `ports[i]` for the waiting packets of each class.
-- The `PortStats` object at `egress_ports[i]` gives the resident packets and drops, without a second copy of the queue.
-- A `PortMonitor` on these counters includes the packet in service, even with its default settings. With one packet waiting and one in service, the monitors report one waiting and two resident packets.
+- `egress_ports[i]` is a `PortStats` object. It has the packets that hold a place and the dropped ones.
+- A `PortMonitor` on it includes the packet that is being sent, also with its default settings.
+- A [`ServerMonitor`](monitors.mdx) on `ports[i]` gives the waiting packets of each class. With one packet waiting and one being sent, the two monitors say one and two.
 
 ## Marking and flow control in a chain
 
-[ECN](../queues/ecn.mdx), [PFC](../queues/pfc.mdx) and [credits](../queues/credits.mdx) look only at the packets waiting in their own stage. In a chain, most packets wait at the slowest stage.
+[ECN](../queues/ecn.mdx), [PFC](../queues/pfc.mdx) and [credits](../queues/credits.mdx) look only at the packets that wait in their own stage. In a chain most packets wait at the slowest one.
 
-- Give `ecn` to the slowest stage. A faster stage marks too few packets, or none.
-- Give the same `pfc` to the slowest stage and to every scheduler before it, so that a pause travels back from stage to stage. If one lacks it, the pause never reaches the sender, and the shared buffer overflows.
+- Give `ecn` to the slowest stage. A faster one marks too few packets or none.
+- Give the same `pfc` to the slowest stage and to every scheduler before it, so that a pause goes back from stage to stage. If one of them lacks it, the pause never reaches the sender and the shared buffer overflows.
 - Give `credit` to every scheduler before the slowest stage, which returns the credits.
 
-Shapers take none of these options. In such a chain, let a scheduler be the slowest stage.
+Shapers take none of these. In a chain with marks or flow control, let a scheduler be the slowest stage.
 
-## Write your own consumer
+## Write your own last stage
 
-A consumer of your own gets `upstream_update` and `upstream_store` as arguments of its `put`. When it has sent a packet, it calls [`remove_packet`](../../../../ns/utils/retained_store.py) with `upstream_store` and `packet`, then calls `upstream_update(packet)`. Behind a port, a switch or a scheduler, `remove_packet` returns the packet immediately. Behind a shaper it returns a SimPy get event, which you can ignore.
-
-The [composition tests](../../../../tests/scheduler/test_composition.py) show how to connect pairs of disciplines. [`examples/red_wfq.py`](../../../../examples/red_wfq.py) puts RED and tail-drop buffers in front of WFQ schedulers.
+The `put` of a last stage gets two arguments more, `upstream_update` and `upstream_store`. When it has sent a packet, it calls [`remove_packet`](../../../../ns/utils/retained_store.py) with `upstream_store` and `packet`, and then `upstream_update(packet)`. Behind a port, a switch or a scheduler, `remove_packet` returns the packet at once. Behind a shaper it returns a SimPy event, which you can ignore. The [tests of compositions](../../../../tests/scheduler/test_composition.py) connect every pair of disciplines.

@@ -176,14 +176,14 @@ Changes since 0.5.0. The oldest supported Python is still 3.14 (not 3.14.1).
 - [WRR](docs/content/docs/queues/schedulers.mdx) scheduling.
 - [ECN marking](docs/content/docs/queues/ecn.mdx), [PFC](docs/content/docs/queues/pfc.mdx)
   and [link credits](docs/content/docs/queues/credits.mdx).
-- [Collectives](docs/content/docs/collectives/index.mdx) and
+- [Collectives](docs/content/docs/collectives/run.mdx) and
   [NVLink](docs/content/docs/collectives/nvlink.mdx).
 - [Leaf-spine, rail, torus and Dragonfly](docs/content/docs/routing/topologies.mdx) topologies.
 - [ECMP](docs/content/docs/routing/rail-ecmp.mdx) and
   [per-packet spraying](docs/content/docs/routing/spraying.mdx) in several
   modes.
 - [`Recorder`](docs/content/docs/building/monitors.mdx#record-a-link-without-days) and
-  [byte-for-byte comparison with Days](docs/content/docs/days/index.mdx).
+  [byte-for-byte comparison with Days](docs/content/docs/days/check.mdx).
 
 ### Faster
 

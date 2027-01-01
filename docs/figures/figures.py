@@ -71,24 +71,112 @@ def components(E):
     text(E, (x + w + end) / 2, h / 2 + 26, "2 ms")
 
 
+def limits(E):
+    """One port, and which of its packets each limit counts."""
+    tile(E, 150, 0, 380, 120, "switch")
+    text(E, 340, 24, "port")
+    arrow(E, 88, 74, 146, 74)
+    packet(E, 54, 74, "flow1")
+    w, h, x0 = 46, 44, 176
+    for k in range(5):
+        tile(E, x0 + k * w, 52, w, h, "empty", radius=0)
+        if k > 0:
+            packet(E, x0 + (k + 0.5) * w, 74, "flow1", 30, 22)
+    tile(E, 430, 52, 76, h, "empty", radius=0)
+    packet(E, 468, 74, "flow1", 56, 22)
+    link(E, 534, 74, WIDTH, 74, w=8)
+    for y, x1, x2, name in (
+        (146, x0 + w, 406, "waiting_limit: 4 are waiting"),
+        (206, x0 + w, 506, "qlimit: 5 have a place"),
+    ):
+        rule(E, x1, y, x2, y, CURVE["queue"], w=3)
+        for x in (x1, x2):
+            rule(E, x, y - 9, x, y + 9, CURVE["queue"], w=3)
+        text(E, (x0 + w + 506) / 2, y + 24, name)
+    text(E, 590, 44, "being sent", MUTED)
+
+
+def network(E):
+    """The graph above, and the objects that Network makes of it below."""
+    y = 30
+    for x, name, role in ((120, "a", "host"), (340, "s", "switch"), (560, "b", "host")):
+        e = mark(E, x, y, role, 52, 52, round_=True)
+        e["strokeWidth"] = 2
+        text(E, x, y, name)
+    rule(E, 148, y, 312, y, w=3)
+    rule(E, 368, y, 532, y, w=3)
+    text(E, 230, y - 18, "8 Gbit/s", MUTED)
+    text(E, 450, y - 18, "1 Gbit/s", MUTED)
+    arrow(E, 340, 64, 340, 96)
+    text(E, 356, 80, "Network(env, graph, ...)", align="left")
+    top, h = 104, 84
+    middle = top + h / 2
+    tile(E, 0, top, 118, h, "host", "Host")
+    tile(E, 252, top, 176, h, "switch")
+    tile(E, 342, middle - 22, 74, 44, "empty", "Port")
+    text(E, 297, middle, "demux")
+    tile(E, WIDTH - 118, top, 118, h, "host", "Host")
+    link(E, 122, middle, 248, middle, w=9)
+    link(E, 432, middle, WIDTH - 122, middle, w=4)
+    text(E, 185, middle - 24, "Wire")
+    text(E, 495, middle - 24, "Wire")
+    low = top + h + 26
+    for x, name, align in (
+        (0, 'hosts["a"]', "left"),
+        (340, 'switches["s"]', "center"),
+        (WIDTH, 'hosts["b"]', "right"),
+    ):
+        text(E, x, low, name, MUTED, align)
+    text(E, 185, low + 30, 'wires["a", "s"]', MUTED)
+    text(E, 440, low + 30, 'ports["s", "b"]', MUTED)
+
+
+def link_time(E):
+    """Three packets on one link: sent one after the other, on the wire together."""
+    left, scale = 120, 62
+    rows = ((34, "switch", "port"), (164, "plain", "sink"))
+    for y, role, name in rows:
+        tile(E, 0, y - 22, 96, 44, role, name)
+        rule(E, left, y, WIDTH, y, CURVE["link"])
+
+    def at(us):
+        return left + 20 + us * scale
+
+    for k, role in enumerate(("flow1", "flow2", "flow1")):
+        corners = [(k, 34), (k + 1, 34), (k + 6, 164), (k + 5, 164)]
+        band = xl.line(E, 0, 0, [[at(t), y] for t, y in [*corners, corners[0]]], ROLE[role][0])
+        band.update(strokeWidth=1, backgroundColor=ROLE[role][2])
+    text(E, at(3) + 12, 12, "each is sent for 1 µs", align="left")
+    text(E, at(5.9), 84, "and travels for 5 µs", align="left")
+    for us, name in ((0, "0"), (1, "1"), (2, "2"), (3, "3"), (6, "6"), (7, "7"), (8, "8 µs")):
+        rule(E, at(us), 194, at(us), 202, MUTED)
+        text(E, at(us), 218, name, MUTED)
+    rule(E, left, 194, WIDTH, 194, MUTED)
+
+
 def shared_buffer(E):
-    h = 150
-    tile(E, 0, 0, 200, h, "switch")
-    text(E, 100, 24, "port")
-    queue(E, 100, h / 2, ["flow1", "flow2", "flow1", "flow2"])
-    text(E, 100, h - 26, "holds the places")
-    x, w = 324, 160
-    tile(E, x, 0, w, h, "switch")
-    text(E, x + w / 2, 24, "scheduler")
-    mark(E, x + w / 2, h / 2, "flow2", w=14, h=22)
-    text(E, x + w / 2, h - 26, "sends")
-    tile(E, WIDTH - 90, 0, 90, h, "plain", "sink")
-    arrow(E, 204, 52, x - 4, 52)
-    text(E, (200 + x) / 2, 34, "packet")
-    arrow(E, x - 4, 88, 204, 88)
-    text(E, (200 + x) / 2, 118, "frees\nthe place")
-    arrow(E, x + w + 4, h / 2, WIDTH - 94, h / 2)
-    text(E, (x + w + WIDTH - 90) / 2, h / 2 - 18, "packet")
+    """The same packets in two chains: on the left the places are never taken."""
+    w, h = 326, 232
+    for k, (title, shared) in enumerate((("two stages", False), ("one buffer", True))):
+        x = k * (WIDTH - w)
+        text(E, x + w / 2, 12, title)
+        tile(E, x, 36, 150, h - 70, "switch")
+        text(E, x + 75, 58, "port")
+        queue(E, x + 75, 112, ["flow1", "flow2", "flow1", "flow2"] if shared else [], places=4)
+        text(E, x + 75, 168, "4 of 4 taken" if shared else "0 of 4 taken")
+        tile(E, x + 186, 36, 140, h - 70, "switch")
+        text(E, x + 256, 58, "scheduler")
+        arrow(E, x + 153, 112, x + 183, 112)
+        if shared:
+            packet(E, x + 256, 112, "flow2")
+            text(E, x + 256, 168, "sends")
+            bend(E, [(x + 256, 201), (x + 256, 226), (x + 75, 226), (x + 75, 201)], CURVE["queue"])
+            text(E, x + 166, 246, "frees the place when sent")
+        else:
+            for i in range(10):
+                packet(E, x + 208 + (i % 4) * 32, 88 + (i // 4) * 26, f"flow{i % 2 + 1}")
+            text(E, x + 256, 168, "holds them all")
+            text(E, x + 166, 246, "the limit never acts")
 
 
 def emulation(E):
@@ -261,6 +349,9 @@ FIGURES = {
     "one-packet": one_packet,
     "components": components,
     "shared-buffer": shared_buffer,
+    "limits": limits,
+    "network": network,
+    "link-time": link_time,
     "emulation": emulation,
     "quickstart": quickstart,
     "packet-time": packet_time,

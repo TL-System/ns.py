@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="530" viewBox="0 0 700 530" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="40" x2="690" y1="240.0" y2="240.0" stroke="#232c2e"/>
+<text x="30" y="247.0" text-anchor="end" fill="#93a09e">0</text>
+<line x1="40" x2="690" y1="205.45" y2="205.45" stroke="#232c2e"/>
+<text x="30" y="212.45" text-anchor="end" fill="#93a09e">2</text>
+<line x1="40" x2="690" y1="170.91" y2="170.91" stroke="#232c2e"/>
+<text x="30" y="177.91" text-anchor="end" fill="#93a09e">4</text>
+<line x1="40" x2="690" y1="136.36" y2="136.36" stroke="#232c2e"/>
+<text x="30" y="143.36" text-anchor="end" fill="#93a09e">6</text>
+<line x1="40" x2="690" y1="101.82" y2="101.82" stroke="#232c2e"/>
+<text x="30" y="108.82" text-anchor="end" fill="#93a09e">8</text>
+<line x1="40" x2="690" y1="67.27" y2="67.27" stroke="#232c2e"/>
+<text x="30" y="74.27" text-anchor="end" fill="#93a09e">10</text>
+<line x1="40" x2="690" y1="240" y2="240" stroke="#93a09e" stroke-width="2"/>
+<text x="0" y="31.0" text-anchor="start" fill="#eaf0ee">packets in the chain, two stages</text>
+<line x1="40" x2="690" y1="170.91" y2="170.91" stroke="#93a09e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="690" y="163.91" text-anchor="end" fill="#93a09e">4 places</text>
+<path d="M40.0 205.5H66.2V170.9H92.4V153.6H118.6V119.1H144.8V101.8H171.0V67.3H197.3V84.5H249.7V101.8H302.1V119.1H354.5V136.4H406.9V153.6H459.4V170.9H511.8V188.2H564.2V205.5H616.6V222.7H669.0V240.0H669.0V240.0H40.0Z" fill="#483d7d"/>
+<path d="M40.0 205.5H66.2V170.9H92.4V153.6H118.6V119.1H144.8V101.8H171.0V67.3H197.3V84.5H249.7V101.8H302.1V119.1H354.5V136.4H406.9V153.6H459.4V170.9H511.8V188.2H564.2V205.5H616.6V222.7H669.0V240.0H669.0" fill="none" stroke="#8f80f5" stroke-width="3" stroke-linejoin="round"/>
+<text x="317.82" y="93.27" text-anchor="start" fill="#eaf0ee">nothing dropped, no limit</text>
+<line x1="40" x2="690" y1="464.0" y2="464.0" stroke="#232c2e"/>
+<text x="30" y="471.0" text-anchor="end" fill="#93a09e">0</text>
+<line x1="40" x2="690" y1="393.14" y2="393.14" stroke="#232c2e"/>
+<text x="30" y="400.14" text-anchor="end" fill="#93a09e">4</text>
+<line x1="40.0" x2="40.0" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="40.0" y="492.0" text-anchor="middle" fill="#93a09e">0</text>
+<line x1="144.84" x2="144.84" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="144.84" y="492.0" text-anchor="middle" fill="#93a09e">2</text>
+<line x1="249.68" x2="249.68" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="249.68" y="492.0" text-anchor="middle" fill="#93a09e">4</text>
+<line x1="354.52" x2="354.52" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="354.52" y="492.0" text-anchor="middle" fill="#93a09e">6</text>
+<line x1="459.35" x2="459.35" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="459.35" y="492.0" text-anchor="middle" fill="#93a09e">8</text>
+<line x1="564.19" x2="564.19" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="564.19" y="492.0" text-anchor="middle" fill="#93a09e">10</text>
+<line x1="669.03" x2="669.03" y1="464" y2="470" stroke="#93a09e" stroke-width="2"/>
+<text x="669.03" y="492.0" text-anchor="middle" fill="#93a09e">12</text>
+<line x1="40" x2="690" y1="464" y2="464" stroke="#93a09e" stroke-width="2"/>
+<text x="0" y="321.0" text-anchor="start" fill="#eaf0ee">packets in the chain, one buffer</text>
+<text x="690" y="519.0" text-anchor="end" fill="#eaf0ee">time (ms)</text>
+<line x1="40" x2="690" y1="393.14" y2="393.14" stroke="#93a09e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="690" y="386.14" text-anchor="end" fill="#93a09e">4 places</text>
+<path d="M40.0 428.6H66.2V393.1H92.4V410.9H118.6V393.1H144.8V410.9H171.0V393.1H197.3V410.9H249.7V428.6H302.1V446.3H354.5V464.0H354.5V464.0H40.0Z" fill="#483d7d"/>
+<path d="M40.0 428.6H66.2V393.1H92.4V410.9H118.6V393.1H144.8V410.9H171.0V393.1H197.3V410.9H249.7V428.6H302.1V446.3H354.5V464.0H354.5" fill="none" stroke="#8f80f5" stroke-width="3" stroke-linejoin="round"/>
+<path d="M85.4 368.4L99.4 382.4M85.4 382.4L99.4 368.4" stroke="#f43d34" stroke-width="3"/>
+<path d="M85.4 350.7L99.4 364.7M85.4 364.7L99.4 350.7" stroke="#f43d34" stroke-width="3"/>
+<path d="M111.6 368.4L125.6 382.4M111.6 382.4L125.6 368.4" stroke="#f43d34" stroke-width="3"/>
+<path d="M137.8 368.4L151.8 382.4M137.8 382.4L151.8 368.4" stroke="#f43d34" stroke-width="3"/>
+<path d="M137.8 350.7L151.8 364.7M137.8 364.7L151.8 350.7" stroke="#f43d34" stroke-width="3"/>
+<path d="M164.0 368.4L178.0 382.4M164.0 382.4L178.0 368.4" stroke="#f43d34" stroke-width="3"/>
+<text x="192.02" y="373.57" text-anchor="start" fill="#f43d34">6 packets dropped</text>
+</svg>
