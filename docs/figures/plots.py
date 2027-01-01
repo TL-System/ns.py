@@ -9,9 +9,9 @@ draws what the program recorded. So the numbers of a figure are those of its pag
 
 import contextlib
 import io
+import itertools
 import math
 import re
-import runpy
 import sys
 import tempfile
 from pathlib import Path
@@ -41,23 +41,30 @@ def program(page, title, changes=()):
         rf'^```python title="{re.escape(title)}"[^\n]*\n(.*?)^```', text, re.MULTILINE | re.DOTALL
     )
     assert found, f"{page} has no program {title}"
-    code = found[1]
-    for old, new in changes:
-        assert old in code, f"{title} on {page} has no {old!r}"
-        code = code.replace(old, new)
+    code = changed(found[1], changes, f"{title} on {page}")
     names = {"__name__": "__main__", "watch": watch}
     with (
         contextlib.redirect_stdout(io.StringIO()),
         tempfile.TemporaryDirectory() as folder,
         contextlib.chdir(folder),
     ):
-        exec(compile(code, title, "exec"), names)  # noqa: S102, a program of our own page
+        exec(code, names)  # noqa: S102, a program of our own page
     return names
 
 
-def example(name):
+def changed(code, changes, title):
+    """The code with each (old text, new text) replaced."""
+    for old, new in changes:
+        assert old in code, f"{title} has no {old!r}"
+        code = code.replace(old, new)
+    return compile(code, title, "exec")
+
+
+def example(name, changes=()):
     """The names of a program in examples/, without running its main function."""
-    return runpy.run_path(str(ROOT / f"examples/{name}.py"), run_name="example")
+    names = {"__name__": "example", "__file__": str(ROOT / f"examples/{name}.py")}
+    exec(changed(Path(names["__file__"]).read_text(), changes, name), names)  # noqa: S102
+    return names
 
 
 def ecn_run(c):
@@ -293,6 +300,267 @@ def incast(c):
     a.label(0.027, 24, "dropping: done at 6 ms", "dropped")
 
 
+def network(c, places, edges, paths=(), size=20, link="link", names=True):
+    """Draw a graph. `places` has for each node x, y and a role, and `paths` pairs of a
+    list of nodes and a colour. Paths on the same link lie beside each other."""
+    for u, v in edges:
+        (x1, y1, _), (x2, y2, _) = places[u], places[v]
+        c.add("line", x1=x1, y1=y1, x2=x2, y2=y2, stroke=f"[{link}]", stroke_width=2)
+    used = {}
+    for path, _ in paths:
+        for hop in itertools.pairwise(path):
+            used[frozenset(hop)] = used.get(frozenset(hop), 0) + 1
+    drawn = {}
+    for path, colour in paths:
+        for u, v in itertools.pairwise(path):
+            key = frozenset((u, v))
+            k = drawn[key] = drawn.get(key, -1) + 1
+            shift = (k - (used[key] - 1) / 2) * 7
+            (x1, y1, _), (x2, y2, _) = places[u], places[v]
+            if (x1, y1) > (x2, y2):
+                x1, y1, x2, y2 = x2, y2, x1, y1
+            length = math.hypot(x2 - x1, y2 - y1)
+            dx, dy = -(y2 - y1) / length * shift, (x2 - x1) / length * shift
+            c.add(
+                "line", x1=x1 + dx, y1=y1 + dy, x2=x2 + dx, y2=y2 + dy,
+                stroke=f"[{colour}]", stroke_width=5, stroke_linecap="round",
+            )  # fmt: skip
+    for node, (x, y, role) in places.items():
+        w = size * (1.5 if names else 1)
+        if role == "host":
+            c.add(
+                "circle", cx=x, cy=y, r=size / 2 + (5 if names else 0), fill="[host.fill]",
+                stroke="[host.line]", stroke_width=1.5,
+            )  # fmt: skip
+        else:
+            c.add(
+                "rect", x=x - w / 2, y=y - w / 2, width=w, height=w, rx=4,
+                fill=f"[{role}.fill]", stroke=f"[{role}.line]", stroke_width=1.5,
+            )  # fmt: skip
+        if names:
+            c.text(x, y, str(node))
+
+
+def spread(nodes, x1, x2, y, role="switch"):
+    """Places for nodes in a row."""
+    step = (x2 - x1) / max(len(nodes) - 1, 1)
+    return {node: (x1 + i * step, y, role) for i, node in enumerate(nodes)}
+
+
+def topologies(c):
+    """The graphs of five builders."""
+    from ns.topos import dragonfly, fattree, leaf_spine, rail, torus
+
+    def layer(graph, *names):
+        return [node for node, found in graph.nodes(data="layer") if found in names]
+
+    def hosts(graph):
+        return [node for node, found in graph.nodes(data="type") if found == "host"]
+
+    graph = fattree.build(4)
+    c.text(0, 10, "fat tree", align="start")
+    places = spread(layer(graph, "core"), 130, 560, 44)
+    places |= spread(layer(graph, "aggregation"), 30, 660, 104)
+    places |= spread(layer(graph, "edge"), 30, 660, 164)
+    places |= spread(hosts(graph), 12, 678, 214, "host")
+    network(c, places, graph.edges, size=16, names=False)
+
+    graph = leaf_spine.build(leaves=4, spines=2, hosts_per_leaf=2)
+    c.text(0, 256, "leaf-spine", align="start")
+    places = spread(layer(graph, "spine"), 100, 210, 290)
+    places |= spread(layer(graph, "leaf"), 25, 285, 350)
+    places |= spread(hosts(graph), 10, 300, 400, "host")
+    network(c, places, graph.edges, size=16, names=False)
+
+    graph = rail.build(gpus=8, gpus_per_server=4, nics_per_asw=2, psws=2)
+    c.text(370, 256, "rails", align="start")
+    places = spread(layer(graph, "spine"), 470, 590, 290)
+    places |= spread(layer(graph, "rail"), 395, 665, 350)
+    places |= spread(hosts(graph), 384, 676, 400, "host")
+    for x in (372, 539):
+        c.add(
+            "rect", x=x, y=386, width=149, height=28, rx=8, fill="none", stroke="[quiet]",
+            stroke_dasharray="5 4",
+        )  # fmt: skip
+    network(c, places, graph.edges, size=16, names=False)
+
+    graph = torus.build(dim=2, n=4)
+    c.text(0, 448, "torus", align="start")
+    places = {}
+    for node in layer(graph, "router"):
+        places[node] = (50 + (node // 4) * 66, 488 + (node % 4) * 52, "switch")
+    near = []
+    for u, v in graph.edges:
+        if u in places and v in places:
+            (x1, y1, _), (x2, y2, _) = places[u], places[v]
+            if abs(x1 - x2) + abs(y1 - y2) < 70:
+                near.append((u, v))
+            else:  # A link around the edge: one stub at each end.
+                for x, y, dx, dy in (
+                    (x1, y1, (x1 > x2) - (x1 < x2), (y1 > y2) - (y1 < y2)),
+                    (x2, y2, (x2 > x1) - (x2 < x1), (y2 > y1) - (y2 < y1)),
+                ):
+                    c.add(
+                        "line", x1=x, y1=y, x2=x + 26 * dx, y2=y + 22 * dy, stroke="[link]",
+                        stroke_width=2, stroke_dasharray="4 3",
+                    )  # fmt: skip
+    network(c, places, near, size=16, names=False)
+
+    graph = dragonfly.build(routers_per_group=4, global_ports_per_router=1, hosts_per_router=1)
+    c.text(370, 448, "Dragonfly", align="start")
+    places = {}
+    for node, group in graph.nodes(data="group"):
+        if node in hosts(graph):
+            continue
+        angle = 2 * math.pi * (group / 5 - 0.25)
+        x, y = 530 + 86 * math.cos(angle), 572 + 74 * math.sin(angle)
+        turn = angle + math.pi / 4 + (node % 4) * math.pi / 2
+        places[node] = (x + 18 * math.cos(turn), y + 18 * math.sin(turn), f"flow{group % 4 + 1}")
+        if group == 4:
+            places[node] = (*places[node][:2], "switch")
+    edges = [(u, v) for u, v in graph.edges if u in places and v in places]
+    network(c, places, edges, size=12, names=False)
+
+
+def choices(c):
+    """Who chooses the path: a hash for each flow, the sender for each packet, or each switch."""
+    for k, (title, picks) in enumerate(
+        (("once for a flow", (1, 1, 1, 1)), ("for each packet", (0, 1, 2, 3)),
+         ("at each switch", (0, 2, 3, 2)))
+    ):  # fmt: skip
+        x = k * 240
+        c.text(x + 105, 12, title)
+        places = {"a": (x + 12, 140, "host"), "b": (x + 198, 140, "host")}
+        places |= {"u": (x + 44, 140, "switch"), "v": (x + 166, 140, "switch")}
+        for s in range(4):
+            places[s] = (x + 105, 53 + s * 58, "switch")
+        edges = [("a", "u"), ("v", "b")] + [(s, w) for s in range(4) for w in "uv"]
+        paths = [(["u", s, "v"], "flow1") for s in dict.fromkeys(picks)]
+        network(c, places, edges, paths, size=22, names=False)
+        for s in range(4):
+            y = places[s][1]
+            c.rect(x + 61, y - 15, 88, 30, "switch")
+            packets = ["flow2"] * (2 if s == 1 else 0) + ["flow1"] * picks.count(s)
+            for i, role in enumerate(packets):
+                c.rect(x + 132 - i * 14, y - 9, 12, 18, role)
+
+
+def ecmp_paths(c):
+    """Four flows over four spines, as the hash of seed 0 deals them."""
+    from ns.topos import leaf_spine
+    from ns.topos.routing import all_shortest_paths, ecmp
+
+    graph = leaf_spine.build(leaves=2, spines=4, hosts_per_leaf=4)
+    places = spread(range(4), 120, 570, 20) | spread([4, 5], 180, 510, 130)
+    places |= spread(range(6, 10), 45, 315, 220, "host")
+    places |= spread(range(10, 14), 375, 645, 220, "host")
+    paths = [(ecmp(all_shortest_paths(graph, 6 + k, 10 + k), k), f"flow{k + 1}") for k in range(4)]
+    network(c, places, graph.edges, paths)
+
+
+def rail_paths(c):
+    """Two messages from GPU 1 to GPU 2, and the way of their ACKs."""
+    run = program("routing/rail-ecmp", "rail_replies.py")
+    router = run["rail"].ECMP(run["graph"])
+    (first, reply), (second, _) = router.routes(1, 2), router.routes(1, 2)
+    places = spread([8, 9], 220, 470, 20) | spread([6, 7], 220, 470, 130)
+    places |= {0: (150, 220, "host"), 2: (290, 220, "host"), 1: (400, 220, "host")}
+    places |= {3: (540, 220, "host")}
+    paths = [(first, "flow1"), (second, "flow2"), (reply, "ack")]
+    network(c, places, run["graph"].edges, paths)
+    c.text(0, 40, "message 1", "flow1", align="start")
+    c.text(0, 70, "message 2", "flow2", align="start")
+    c.text(0, 100, "all ACKs", "ack", align="start")
+    c.text(520, 20, "spines", "quiet", align="start")
+    c.text(520, 130, "rail switches", "quiet", align="start")
+    c.text(580, 220, "GPUs", "quiet", align="start")
+
+
+def spraying(c):
+    """Eight packets over four core switches, in each mode."""
+    run = program(
+        "routing/spraying",
+        "spray.py",
+        [
+            ("feedback = {", "found = {}\nfeedback = {"),
+            ("    print(policy, data, replies)", "    found[policy] = data"),
+        ],
+    )
+    for k in range(4):
+        c.text(190 + k * 134, 14, f"core {k}", align="middle")
+    c.text(190 + 134, 40, "marks", "marked")
+    for row, (mode, counts) in enumerate(run["found"].items()):
+        y = 76 + row * 46
+        c.text(0, y, mode, align="start")
+        for k, count in enumerate(counts):
+            c.add(
+                "line", x1=134 + k * 134, x2=246 + k * 134, y1=y + 14, y2=y + 14, stroke="[grid]",
+                stroke_width=2,
+            )  # fmt: skip
+            for i in range(count):
+                x = 136 + k * 134 + i * 14
+                c.rect(x, y - 12, 11, 24, "flow1")
+                if k == 1:
+                    c.rect(x + 6, y - 12, 5, 24, "marked")
+
+
+def backbone(c):
+    """The map of Abilene, with two flows of the example."""
+    names = example("internet_topology")
+    graph = names["backbone"]()
+    places = {}
+    for city, found in graph.nodes(data=True):
+        if found["type"] == "switch":
+            x = 60 + (found["Longitude"] + 122.4) / (122.4 - 74) * 520
+            places[city] = (x, 24 + (47.7 - found["Latitude"]) / 18 * 270, "switch")
+    ways = (
+        ["Seattle", "Denver", "Kansas City", "Indianapolis", "Atlanta"],
+        ["Los Angeles", "Houston", "Atlanta", "Washington DC", "New York"],
+    )
+    edges = [(u, v) for u, v in graph.edges if u in places and v in places]
+    network(
+        c, places, edges, [(way, f"flow{k + 1}") for k, way in enumerate(ways)], 12, names=False
+    )
+    beside = {
+        "Seattle": (14, -2, "start"), "Sunnyvale": (14, 18, "start"), "Denver": (4, 22, "start"),
+        "Los Angeles": (-2, 22, "middle"), "Kansas City": (0, -27, "middle"),
+        "Houston": (0, 22, "middle"), "Indianapolis": (-4, 24, "end"),
+        "Chicago": (0, -18, "middle"), "Atlanta": (14, 12, "start"),
+        "Washington DC": (12, 14, "start"), "New York": (0, -18, "middle"),
+    }  # fmt: skip
+    for city, (dx, dy, align) in beside.items():
+        x, y, _ = places[city]
+        c.text(x + dx, y + dy, city.replace(" DC", ""), "quiet", align=align, halo=True)
+
+
+def routings(c):
+    """The longest of the four queues toward the spines, under three routings."""
+    names = example(
+        "adaptive_routing",
+        [
+            ("env.run(until=env.all_of([sender.action for sender in senders]))",
+             ("return env, [output for i, output in enumerate(net.switches[leaf].egress_ports) "
+             "if i in uplinks], senders")),
+        ],
+    )  # fmt: skip
+    a = c.axes(
+        44, 50, 626, 260, (0, 170), (0, 80), range(0, 161, 40), range(0, 81, 20), "time (µs)",
+        "longest queue toward a spine (kB)",
+    )  # fmt: skip
+    for mode, colour in (("ECMP", "flow2"), ("random", "flow1"), ("adaptive", "queue")):
+        env, outputs, _ = names["run"](mode)
+        held = watch(env, lambda o=outputs: max(x.byte_size for x in o), until=170e-6)[0]
+        # The highest value of each half microsecond: the line has thousands of steps.
+        points = {}
+        for time, size in held:
+            k = round(time * 2)
+            points[k] = max(points.get(k, 0), size / 1e3)
+        a.line([(k / 2, value) for k, value in sorted(points.items())], colour, width=2)
+    a.label(92, 67, "ECMP", "flow2")
+    a.label(93, 20, "random spraying", "flow1")
+    a.label(93, 7, "adaptive", "queue")
+
+
 # The function that draws, and the height.
 PLOTS = {
     "sources": (sources, 300),
@@ -303,6 +571,13 @@ PLOTS = {
     "red": (red, 420),
     "group-shares": (group_shares, 340),
     "incast": (incast, 410),
+    "topologies": (topologies, 680),
+    "choices": (choices, 250),
+    "ecmp": (ecmp_paths, 250),
+    "rail": (rail_paths, 250),
+    "spraying": (spraying, 290),
+    "backbone": (backbone, 330),
+    "routings": (routings, 380),
     "ecn-run": (ecn_run, 420),
     "ecn-ramp": (ecn_ramp, 380),
 }

@@ -157,8 +157,8 @@ Each `build` function returns a NetworkX graph.
 | `rail.build` | [`topos/rail.py`](../../../ns/topos/rail.py) | A rail-optimized GPU fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
 | `dragonfly.build` | [`topos/dragonfly.py`](../../../ns/topos/dragonfly.py) | Fully meshed groups of routers. | [Topologies and paths](routing/topologies.mdx#builders) |
 | `torus.build` | [`topos/torus.py`](../../../ns/topos/torus.py) | A ring, grid or cube that wraps around. | [Topologies and paths](routing/topologies.mdx#builders) |
-| `shortest_path`, `all_shortest_paths`, `ecmp` | [`topos/routing.py`](../../../ns/topos/routing.py) | Find paths, and pick one per flow by a hash. | [Topologies and paths](routing/topologies.mdx#paths) |
-| `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Topologies and paths](routing/topologies.mdx#paths) |
+| `shortest_path`, `all_shortest_paths`, `ecmp` | [`topos/routing.py`](../../../ns/topos/routing.py) | Find paths, and pick one per flow by a hash. | [Topologies and paths](routing/ecmp.mdx#find-paths-and-use-one) |
+| `fat_tree_ecmp`, `fat_tree_flow_hash` | [`topos/routing.py`](../../../ns/topos/routing.py) | ECMP on a fat tree as Days (a network simulator written in Rust) does it. | [Topologies and paths](routing/ecmp.mdx#find-paths-and-use-one) |
 | `rail.ECMP` | [`topos/rail.py`](../../../ns/topos/rail.py) | Data and reply paths on a rail fabric. | [ECMP on rail fabrics](routing/rail-ecmp.mdx) |
 | `Network.spray` | [`topos/network.py`](../../../ns/topos/network.py) | Spreads the packets of one flow over several paths. | [Spraying](routing/spraying.mdx) |
 | `Network.route_by_label` | [`topos/network.py`](../../../ns/topos/network.py), [`demux/flow_label.py`](../../../ns/demux/flow_label.py) | Lets every switch choose by a hash of the flow label. | [PLB](transport/plb.mdx#routing-by-label) |

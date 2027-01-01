@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="250" viewBox="0 0 700 250" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="220.0" y1="130" x2="220.0" y2="20" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="220.0" y1="130" x2="470.0" y2="20" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="220.0" y1="130" x2="150" y2="220" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="220.0" y1="130" x2="290" y2="220" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="470.0" y1="130" x2="220.0" y2="20" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="470.0" y1="130" x2="470.0" y2="20" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="470.0" y1="130" x2="400" y2="220" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="470.0" y1="130" x2="540" y2="220" stroke="#9aa6a4" stroke-width="2"/>
+<line x1="394.47" y1="215.7" x2="464.47" y2="125.7" stroke="#4f8fd0" stroke-width="5" stroke-linecap="round"/>
+<line x1="470.0" y1="20.0" x2="470.0" y2="130.0" stroke="#4f8fd0" stroke-width="5" stroke-linecap="round"/>
+<line x1="220.0" y1="130.0" x2="470.0" y2="20.0" stroke="#4f8fd0" stroke-width="5" stroke-linecap="round"/>
+<line x1="225.53" y1="125.7" x2="295.53" y2="215.7" stroke="#4f8fd0" stroke-width="5" stroke-linecap="round"/>
+<line x1="400.0" y1="220.0" x2="470.0" y2="130.0" stroke="#a5528f" stroke-width="5" stroke-linecap="round"/>
+<line x1="221.41" y1="16.8" x2="471.41" y2="126.8" stroke="#a5528f" stroke-width="5" stroke-linecap="round"/>
+<line x1="223.5" y1="20.0" x2="223.5" y2="130.0" stroke="#a5528f" stroke-width="5" stroke-linecap="round"/>
+<line x1="220.0" y1="130.0" x2="290.0" y2="220.0" stroke="#a5528f" stroke-width="5" stroke-linecap="round"/>
+<line x1="214.47" y1="134.3" x2="284.47" y2="224.3" stroke="#414b4e" stroke-width="5" stroke-linecap="round"/>
+<line x1="216.5" y1="20.0" x2="216.5" y2="130.0" stroke="#414b4e" stroke-width="5" stroke-linecap="round"/>
+<line x1="218.59" y1="23.2" x2="468.59" y2="133.2" stroke="#414b4e" stroke-width="5" stroke-linecap="round"/>
+<line x1="405.53" y1="224.3" x2="475.53" y2="134.3" stroke="#414b4e" stroke-width="5" stroke-linecap="round"/>
+<rect x="205.0" y="5.0" width="30.0" height="30.0" rx="4" fill="#9fbb55" stroke="#586a38" stroke-width="1.5"/>
+<text x="220.0" y="27.0" text-anchor="middle" fill="#12181a">8</text>
+<rect x="455.0" y="5.0" width="30.0" height="30.0" rx="4" fill="#9fbb55" stroke="#586a38" stroke-width="1.5"/>
+<text x="470.0" y="27.0" text-anchor="middle" fill="#12181a">9</text>
+<rect x="205.0" y="115.0" width="30.0" height="30.0" rx="4" fill="#9fbb55" stroke="#586a38" stroke-width="1.5"/>
+<text x="220.0" y="137.0" text-anchor="middle" fill="#12181a">6</text>
+<rect x="455.0" y="115.0" width="30.0" height="30.0" rx="4" fill="#9fbb55" stroke="#586a38" stroke-width="1.5"/>
+<text x="470.0" y="137.0" text-anchor="middle" fill="#12181a">7</text>
+<circle cx="150" cy="220" r="15.0" fill="#ffb4b0" stroke="#886665" stroke-width="1.5"/>
+<text x="150" y="227.0" text-anchor="middle" fill="#12181a">0</text>
+<circle cx="290" cy="220" r="15.0" fill="#ffb4b0" stroke="#886665" stroke-width="1.5"/>
+<text x="290" y="227.0" text-anchor="middle" fill="#12181a">2</text>
+<circle cx="400" cy="220" r="15.0" fill="#ffb4b0" stroke="#886665" stroke-width="1.5"/>
+<text x="400" y="227.0" text-anchor="middle" fill="#12181a">1</text>
+<circle cx="540" cy="220" r="15.0" fill="#ffb4b0" stroke="#886665" stroke-width="1.5"/>
+<text x="540" y="227.0" text-anchor="middle" fill="#12181a">3</text>
+<text x="0" y="47.0" text-anchor="start" fill="#4f8fd0">message 1</text>
+<text x="0" y="77.0" text-anchor="start" fill="#a5528f">message 2</text>
+<text x="0" y="107.0" text-anchor="start" fill="#414b4e">all ACKs</text>
+<text x="520" y="27.0" text-anchor="start" fill="#5b676a">spines</text>
+<text x="520" y="137.0" text-anchor="start" fill="#5b676a">rail switches</text>
+<text x="580" y="227.0" text-anchor="start" fill="#5b676a">GPUs</text>
+</svg>

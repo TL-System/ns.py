@@ -365,6 +365,23 @@ def two_levels(E):
     text(E, 340, 312, "the place in the port is free when the packet has been sent")
 
 
+def adaptive(E):
+    """Four outputs of a switch: two drawn, one remembered, and the shortest wins."""
+    tile(E, 120, 0, 420, 250, "switch")
+    packet(E, 26, 125, "flow1", 34, 24)
+    arrow(E, 52, 125, 116, 125)
+    rows = ((3, "drawn"), (1, ""), (2, "drawn"), (5, "chosen before"))
+    for k, (count, note) in enumerate(rows):
+        y = 34 + k * 60
+        queue(E, 440, y, ["flow2"] * count, places=6, w=26, h=36)
+        if note:
+            text(E, 342, y, note, align="right")
+        link(E, 544, y, WIDTH, y, w=6)
+        if k == 2:
+            packet(E, 600, y, "flow1", 34, 24)
+            arrow(E, 130, 127, 280, 151, CURVE["flow1"])
+
+
 def emulation(E):
     left, zone, inner = 136, 252, 276
     w = WIDTH - zone - 2 * (inner - zone)
@@ -547,6 +564,7 @@ FIGURES = {
     "pfc": pfc,
     "credits": credits_,
     "two-levels": two_levels,
+    "adaptive": adaptive,
     "quickstart": quickstart,
     "packet-time": packet_time,
     "phases": phases,

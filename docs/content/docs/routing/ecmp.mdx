@@ -1,6 +1,93 @@
 ---
-title: "Paths and ECMP"
-description: "Paths and ECMP"
+title: Paths and ECMP
+description: Find the shortest paths between two hosts, and give each flow one of them by a hash.
 ---
 
-To be written.
+Four hosts on one leaf send to four hosts on another, and there are four spines between them. So each flow could have a spine of its own. But nobody tells the flows about each other. Each one takes the path that a hash of its flow ID picks, and two of them pick the same:
+
+<Figure
+  src="/nspy-figures/ecmp.svg"
+  height={250}
+  alt="Four spines, two leaves and eight hosts. The blue flow goes through spine 0 and the yellow one through spine 3. The pink and the cyan flow both go through spine 1. Spine 2 carries nothing."
+/>
+
+This is equal-cost multipath (ECMP). All packets of a flow take the same path, so none overtakes another. In [`flow_ecmp.py`](../../../../examples/flow_ecmp.py) each of these flows sends 100 packets in 100 µs:
+
+```text title="Output"
+Seed 0
+  flow 0: spine 0, finished at 103 µs
+  flow 1: spine 1, finished at 202 µs
+  flow 2: spine 3, finished at 103 µs
+  flow 3: spine 1, finished at 203 µs
+Seed 4
+  flow 0: spine 3, finished at 103 µs
+  flow 1: spine 2, finished at 103 µs
+  flow 2: spine 1, finished at 103 µs
+  flow 3: spine 0, finished at 103 µs
+```
+
+The two flows on spine 1 need twice as long, and spine 2 stands idle. With another seed the hash deals the flows again, and here it happens to give each one its own spine.
+
+## Find paths and use one
+
+A path is a list of node names from one host to another, and `net.route` gives a flow its path:
+
+```python title="paths.py"
+import simpy
+
+from ns.packet.constant import ConstantSource
+from ns.packet.sink import PacketSink
+from ns.topos import leaf_spine
+from ns.topos.network import Network
+from ns.topos.routing import all_shortest_paths, ecmp
+
+env = simpy.Environment()
+graph = leaf_spine.build(leaves=2, spines=2, hosts_per_leaf=2)
+
+# The links between switches are twice as fast as the host links.
+for _, _, edge in graph.edges(data=True):
+    if edge["type"] == "leaf_spine":
+        edge["rate"] = 16e9
+net = Network(env, graph, rate=8e9, delay=100e-9)
+
+# Hosts 4 and 6 are on different leaves. Flow 0 takes the path that its hash picks.
+paths = all_shortest_paths(graph, 4, 6)
+net.route(0, ecmp(paths, 0))
+net.hosts[6].receivers[0] = sink = PacketSink(env)
+ConstantSource(net.hosts[4], packet_size=1000, interval=1e-6, size=3000)
+
+env.run()
+print(paths, sink.packets_received[0])
+```
+
+```text title="Output"
+[[4, 2, 0, 3, 6], [4, 2, 1, 3, 6]] 3
+```
+
+These functions are in [`ns.topos.routing`](../../../../ns/topos/routing.py):
+
+| Function | Returns |
+| --- | --- |
+| `shortest_path(graph, src, dst)` | One shortest path, the same one as Days. It raises `nx.NetworkXNoPath` if there is none. |
+| `all_shortest_paths(graph, src, dst)` | All shortest paths, sorted. The names of the nodes must be sortable, such as all integers or all strings. |
+| `ecmp(paths, flow_id, seed=0)` | One of the paths, by a hash of the seed, the two hosts and the flow ID. |
+| `fat_tree_ecmp(paths, flow_hash)` | One path on a fat tree, chosen as in Days. |
+| `fat_tree_flow_hash(src, dst, packet_size=..., ...)` | The hash for it. |
+
+[`shortest_path.py`](../../../../examples/shortest_path.py) finds the paths of several pairs of hosts.
+
+## Choose as Days does
+
+The hash of `ecmp` is not the one of Days. To get [the same results](../days/check.mdx) on a fat tree, use the last two functions, and on a rail fabric [`rail.ECMP`](rail-ecmp.mdx). In a fat tree the edge switch and the aggregation switch each choose, from two halves of one hash. [`fat_tree_ecmp.py`](../../../../examples/fat_tree_ecmp.py) shows both choices and what a collision costs.
+
+`fat_tree_flow_hash` calculates the hash from the traffic of a flow, not from its flow ID:
+
+| Argument | Meaning |
+| --- | --- |
+| `src`, `dst` | The numbers of the hosts in the network, `net.hosts[node].origin.number`. |
+| `packet_size` | Bytes of a packet. |
+| `size` or `duration` | Bytes, or seconds, of the flow. Give one of them. |
+| `transport` | `"constant"` (the default), `"reno"`, `"cubic"` or `"dctcp"`. The last three need `size`. |
+| `interval` | Seconds between two packets, for `"constant"`. |
+| `initial_delay`, `priority`, `seed` | Seconds before the flow starts, its priority, and the seed of the scenario, if they are not 0. |
+| `duplicate` | 0, 1 and so on, for flows that agree in everything else. |
