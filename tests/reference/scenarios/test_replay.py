@@ -1,6 +1,7 @@
 """The recorded packets of each scenario must come out again, byte for byte."""
 
 import json
+import tomllib
 from decimal import Decimal
 from pathlib import Path
 
@@ -25,6 +26,51 @@ from tests.reference.scenarios.replay import (
 def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     simulate(load(name), tmp_path, flow_seeds(name))
     assert first_difference(FOLDER / name, tmp_path) is None
+
+
+# One flow of two hosts at a switch. A packet of 1,000 bytes takes 1,000 ns, and the run ends sooner.
+SHORT = """
+seed = 7
+duration = 0.0000005
+edges = [[0, 2], [1, 2]]
+hosts = [0, 1]
+[link]
+propagation_ns = 100
+[switch]
+port_rate = 8_000_000_000
+discipline = "FIFO"
+drop = "TailDrop"
+capacity = 20
+[[flow]]
+graph = [[0, 1]]
+[flow.traffic]
+initial_delay = 0.0
+size = 4000
+arr_dist = { type = "Uniform", low = 0.000001, high = 0.000001 }
+pkt_size_dist = { type = "DiscreteUniform", low = 1000, high = 1000 }
+"""
+TCP = '[flow.traffic.tcp]\ncc_algorithm = "TCPReno"'
+ROCE = '[flow.traffic.roce]\nretransmit_timeout_ns = 100000\ncongestion_control = "none"'
+
+
+@pytest.mark.parametrize(
+    ("kind", "table", "packets"),
+    [
+        # The host is sending packet 0, and packet 8 waits behind it.
+        ("TCP", TCP, ["0,0,tcp_data,1000,0;3;7;4,0,0", "8,0,tcp_data,1000,0;3;7;4,0,0"]),
+        # The card builds a RoCE frame only when it starts to send it.
+        ("RoCE", ROCE, ["8,0,roce_data,1000,0;3;7;4,0,0"]),
+    ],
+    ids=["TCP", "RoCE"],
+)
+def test_a_packet_that_never_leaves_its_host_is_listed(
+    kind: str, table: str, packets: list[str], tmp_path: Path
+) -> None:
+    """The rows of `packets.csv` are those that Days writes for this scenario."""
+    text = SHORT.replace("[[flow]]", f'[[flow]]\nflow_type = "{kind}"') + table
+    simulate(tomllib.loads(text, parse_float=Decimal), tmp_path)
+    assert (tmp_path / "departures.csv").read_text().splitlines()[1:] == []
+    assert (tmp_path / "packets.csv").read_text().splitlines()[1:] == packets
 
 
 def test_a_dropped_sprayed_reply_keeps_its_whole_route(tmp_path: Path) -> None:

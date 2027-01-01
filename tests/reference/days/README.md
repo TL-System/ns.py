@@ -14,7 +14,7 @@ nanoseconds, as Days reports them in `collective.csv`. The
 
 ## Fresh comparisons
 
-For new scenarios use Days `c2ea0aa7f1beda4cb680cbfe5e5908ee79dc3d32`.
+For new scenarios use Days `f5a4c4fc338ee9bd8b736dbccce07c0814401610`.
 With `DAYS_ROOT` pointing to a clean checkout of that revision, run
 
 ```sh

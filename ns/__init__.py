@@ -51,4 +51,4 @@ The packages, in an order in which a newcomer can read them:
 
 # The same number as in pyproject.toml. scripts/check_wheel.py checks that the
 # built package and this agree.
-__version__ = "0.6.1"
+__version__ = "0.7.0"

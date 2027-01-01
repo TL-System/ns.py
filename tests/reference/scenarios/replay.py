@@ -83,6 +83,9 @@ class Trace:
         self.starts: dict[tuple[int, int], int] = {}
         self.first: dict[tuple[int, int], int] = {}
 
+        # What the hosts hand to their links, for the packets that never leave them.
+        self.handed: list[tuple[Packet, int, Hashable]] = []
+
         # The devices behind each link, for walking the forwarding tables.
         self.links = {edge: link for link, edge in enumerate(net.ports)}
         self.senders = list(net.ports.values())
@@ -90,6 +93,8 @@ class Trace:
             link = self.links[u, v]
             wire = net.wires[u, v]
             device.out = self._departure(wire, link, v)
+            if u in net.hosts:
+                self._watch(net.hosts[u], link, v)
             wire.out = self._arrival(wire.out, link, v)
         for u, switch in net.switches.items():
             links = [self.links[u, v] for v in self._neighbors(u)]
@@ -125,6 +130,34 @@ class Trace:
             node = following
         return route
 
+    def _watch(self, host: Host, link: int, far_end: Hashable) -> None:
+        """Note what the queue of a host takes, and the frames that its RoCE senders build."""
+        put, register = host.tx.put, host.tx.register
+
+        def queue(packet: Packet) -> Any:
+            taken = put(packet)
+            self.handed.append((packet, link, far_end))
+            return taken
+
+        def place(sender: Any) -> int:
+            sender.on_frame = lambda frame: self.handed.append((frame, link, far_end))
+            return register(sender)
+
+        host.tx.put, host.tx.register = queue, place
+
+    def _record(self, packet: Packet, link: int, far_end: Hashable) -> _Record:
+        """The row of `packets.csv` for a packet on its first link."""
+        # RoCE and Swift packets name their kind, and TCP packets do not. An ACK that
+        # reports blocks has an option, so it is longer than the 40 bytes of the headers.
+        kind = packet.kind
+        if kind == "data" and packet.ack is None:
+            kind = "tcp_data"
+        elif kind == "data":
+            kind = "tcp_sack_ack" if packet.sack_blocks else "tcp_ack"
+        record = _Record(packet.flow_id, int(packet.size), kind)
+        record.route = self._route(packet, link, far_end)
+        return record
+
     def _departure(self, wire: Any, link: int, far_end: Hashable) -> Tap:
         source_is_host = link < len(self.net.hosts)
         sender = self.senders[link]
@@ -132,17 +165,8 @@ class Trace:
         def put(packet: Packet) -> Any:
             assert packet.uid is not None
             if source_is_host:
-                # RoCE and Swift packets name their kind, and TCP packets do not. An ACK that
-                # reports blocks has an option, so it is longer than the 40 bytes of the headers.
-                kind = packet.kind
-                if kind == "data" and packet.ack is None:
-                    kind = "tcp_data"
-                elif kind == "data":
-                    kind = "tcp_sack_ack" if packet.sack_blocks else "tcp_ack"
-                record = _Record(packet.flow_id, int(packet.size), kind)
-                record.route = self._route(packet, link, far_end)
                 assert packet.uid not in self.rec.packets
-                self.rec.packets[packet.uid] = record
+                self.rec.packets[packet.uid] = self._record(packet, link, far_end)
             now = to_ns(self.env.now)
             self.departures[packet.uid, link] = [packet.uid, now, link, sender.origin.number, -1]
             if self.net.adaptive and not source_is_host:
@@ -221,6 +245,12 @@ class Trace:
     def write(self, output: Path) -> None:
         # Every packet must have arrived, or its next output would be missing.
         assert all(row[4] >= 0 for row in self.departures.values())
+
+        # Days also lists the packets that still wait at their host, or are being sent.
+        for packet, link, far_end in self.handed:
+            assert packet.uid is not None
+            if packet.uid not in self.rec.packets:
+                self.rec.packets[packet.uid] = self._record(packet, link, far_end)
 
         # Go by time, by sender, and by the starts at one adaptive switch.
         if self.net.adaptive:

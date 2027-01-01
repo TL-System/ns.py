@@ -5,11 +5,9 @@ description: Find each protocol that ns.py shares with the Days simulator, the c
 
 This page lists the protocols that ns.py shares with Days, a network simulator written in Rust by the same author, and where to find each in Python. Large parts of ns.py are ported from Days. With the same scenario, both write the same packet records byte for byte. [The same results as Days](days/index.mdx) says how to check that yourself. A packet record says when each packet left and reached each link, and whether it was marked or dropped.
 
-The newer protocols are listed under [Not yet in published Days](#not-yet-in-published-days).
-
 ## Queues and schedulers
 
-A scheduler chooses which waiting packet an output sends next. ECN (explicit congestion notification) marks a packet instead of dropping it, to tell the sender to slow down.
+A scheduler chooses which waiting packet an output sends next. ECN (explicit congestion notification) marks a packet instead of dropping it, to tell the sender to slow down. Trimming cuts a packet down to its header instead of dropping it, so that the receiver can ask for it again.
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
@@ -18,7 +16,8 @@ A scheduler chooses which waiting packet an output sends next. ECN (explicit con
 | Deficit round robin | `DRRServer` | [`drr.py`](../../../examples/drr.py) | [Scheduling](queues/schedulers.mdx) |
 | Weighted round robin | `WRRServer` | [`wrr.py`](../../../examples/wrr.py) | [Scheduling](queues/schedulers.mdx) |
 | Weighted fair queueing | `WFQServer` | [`wfq.py`](../../../examples/wfq.py) | [Scheduling](queues/schedulers.mdx) |
-| ECN marking, step or ramp | `ECNRamp` | [`ecn.py`](../../../examples/ecn.py) | [ECN](queues/ecn.mdx) |
+| ECN marking, step or ramp, on arrival or at departure | `ECNRamp` | [`ecn.py`](../../../examples/ecn.py) | [ECN](queues/ecn.mdx) |
+| Packet trimming (Ultra Ethernet) | `Network` with `Trim`, `SelectiveRoCE` | [`trimming.py`](../../../examples/trimming.py) | [Packet trimming](queues/trimming.mdx) |
 
 ## Link control
 
@@ -39,15 +38,19 @@ RoCE (RDMA over Converged Ethernet) is a transport that runs on the network card
 | TCP Reno and NewReno | `TCPPacketGenerator` with `TCPReno` | [`tcp.py`](../../../examples/tcp.py) | [TCP timing](transport/tcp-timing.mdx) |
 | TCP CUBIC | `TCPPacketGenerator` with `TCPCubic` | [`cubic.py`](../../../examples/cubic.py) | [TCP](transport/tcp.mdx) |
 | DCTCP | `TCPPacketGenerator` with `DCTCP` | [`dctcp.py`](../../../examples/dctcp.py) | [TCP](transport/tcp.mdx) |
+| TCP with selective acknowledgments (SACK) | `SackTCP`, `SackSink` | [`sack.py`](../../../examples/sack.py) | [TCP with SACK](transport/sack.mdx) |
+| BBR version 3 | `SackTCP` with `BBR` | [`bbr.py`](../../../examples/bbr.py) | [BBR](transport/bbr.mdx) |
 | RoCE, Go-back-N | `RoCEPacketGenerator` | [`roce.py`](../../../examples/roce.py) | [RoCE](transport/roce.mdx) |
 | RoCE, selective recovery | `SelectiveRoCE` | [`selective_roce.py`](../../../examples/selective_roce.py) | [Selective recovery](transport/selective-recovery.mdx) |
 | DCQCN | `DCQCN` with a RoCE queue pair | [`dcqcn.py`](../../../examples/dcqcn.py) | [DCQCN](transport/dcqcn.mdx) |
 | HPCC | `RoCEPacketGenerator` with `HPCC` | [`hpcc.py`](../../../examples/hpcc.py) | [HPCC](transport/hpcc.mdx) |
 | Swift | `SwiftRoCE` with `Swift` | [`swift.py`](../../../examples/swift.py) | [Swift](transport/swift.mdx) |
+| NSCC (Ultra Ethernet) | `SelectiveRoCE` with `NSCC` | [`nscc.py`](../../../examples/nscc.py) | [NSCC](transport/nscc.mdx) |
+| Falcon | `FalconRoCE` with `Falcon` and `FalconSink` | [`falcon.py`](../../../examples/falcon.py) | [Falcon](transport/falcon.mdx) |
 
 ## Routing
 
-ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet.
+ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying chooses a path for each packet. With adaptive routing, each switch sends a packet to a short queue. PLB moves a flow to another path when its packets report congestion.
 
 | Protocol | In ns.py | Example | Read more |
 | --- | --- | --- | --- |
@@ -55,6 +58,8 @@ ECMP (equal-cost multipath) spreads flows over several shortest paths. Spraying 
 | ECMP on fat trees | `routing.fat_tree_ecmp` | [`fat_tree_ecmp.py`](../../../examples/fat_tree_ecmp.py) | [Topologies and routes](routing/topologies.mdx) |
 | ECMP on rail fabrics | `rail.ECMP` | [`rail_ecmp.py`](../../../examples/rail_ecmp.py) | [Rail ECMP](routing/rail-ecmp.mdx) |
 | Per-packet spraying | `Network.spray` with `random`, `permute`, `ecmp` or `feedback` | [`spraying.py`](../../../examples/spraying.py) | [Spraying](routing/spraying.mdx) |
+| Adaptive routing (DRILL) | `Network.route_adaptive` | [`adaptive_routing.py`](../../../examples/adaptive_routing.py) | [Adaptive routing](routing/adaptive.mdx) |
+| Protective load balancing (PLB) | `SwiftRoCE` with `PLB`, `Network.route_by_label` | [`plb.py`](../../../examples/plb.py) | [PLB](transport/plb.mdx) |
 
 ## Collectives
 
@@ -74,22 +79,7 @@ A collective is a data exchange that a whole group of processes takes part in. E
 | Hierarchical AllReduce | `hierarchical_all_reduce` | [`hierarchical.py`](../../../examples/collectives/hierarchical.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLS AllReduce | `nvls_all_reduce` | [`nvls.py`](../../../examples/collectives/nvls.py) | [NVLink](collectives/nvlink.mdx) |
 | NVLink delay | `NVLink` | [`nvlink.py`](../../../examples/collectives/nvlink.py) | [NVLink](collectives/nvlink.mdx) |
-
-## Not yet in published Days
-
-A development version of Days has these protocols too, and [its records are equal](days/index.mdx#not-yet-in-published-days) byte for byte.
-
-| Protocol | In ns.py | Example | Read more |
-| --- | --- | --- | --- |
-| Protective load balancing (PLB) | `SwiftRoCE` with `PLB`, `Network.route_by_label` | [`plb.py`](../../../examples/plb.py) | [PLB](transport/plb.mdx) |
-| Adaptive routing (DRILL) | `Network.route_adaptive` | [`adaptive_routing.py`](../../../examples/adaptive_routing.py) | [Adaptive routing](routing/adaptive.mdx) |
-| Packet trimming (Ultra Ethernet) | `Network` with `Trim`, `SelectiveRoCE` | [`trimming.py`](../../../examples/trimming.py) | [Packet trimming](queues/trimming.mdx) |
-| ECN marks at departure | `ECNRamp` with `mark_at="departure"` | | [ECN](queues/ecn.mdx#mark-at-departure) |
-| NSCC (Ultra Ethernet) | `SelectiveRoCE` with `NSCC` | [`nscc.py`](../../../examples/nscc.py) | [NSCC](transport/nscc.mdx) |
-| Falcon | `FalconRoCE` with `Falcon` and `FalconSink` | [`falcon.py`](../../../examples/falcon.py) | [Falcon](transport/falcon.mdx) |
-| Clear-to-send of a collective receiver (NCCL) | `RendezvousCollective`, `Rendezvous` | [`clear_to_send.py`](../../../examples/clear_to_send.py) | [Clear-to-send](collectives/clear-to-send.mdx) |
-| TCP with selective acknowledgments (SACK) | `SackTCP`, `SackSink` | [`sack.py`](../../../examples/sack.py) | [TCP with SACK](transport/sack.mdx) |
-| BBR version 3 | `SackTCP` with `BBR` | [`bbr.py`](../../../examples/bbr.py) | [BBR](transport/bbr.mdx) |
+| Clear-to-send of the receiver (NCCL) | `RendezvousCollective`, `Rendezvous` | [`clear_to_send.py`](../../../examples/clear_to_send.py) | [Clear-to-send](collectives/clear-to-send.mdx) |
 
 ## Only in ns.py
 
