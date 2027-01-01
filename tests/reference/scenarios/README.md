@@ -3,9 +3,10 @@
 Each `<name>.toml` describes a small scenario of Days. The folder `<name>/` holds its packet records
 in the same format as the [Days recordings](../days/). ns.py wrote these files, and **Days writes the
 same three files** (`departures.csv`, `arrivals.csv` and `packets.csv`) from the same TOML, byte for
-byte, for all 30 scenarios.
+byte, for all 31 scenarios.
 
-All 30 run on Days `f5a4c4fc3`. `selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
+All 31 run on Days `dc31b5bd6`. The 30 without `adaptive_pfc` also run on `f5a4c4fc3`.
+`selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
 runs a scenario of Days without a new protocol through the same code, and compares that with the
@@ -65,6 +66,7 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `adaptive_rail` | `[routing] policy = "Adaptive"` | Three flows choose among four slow uplinks with short queues. The chosen queue drops packets while others have room. |
 | `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
 | `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |
+| `adaptive_pfc` | `policy = "Adaptive"` and `[link.pfc]` | Two outputs of the last leaf ask the same spine to pause. A RESUME wakes link 39 at 8,166 ns. |
 | `selective_backoff` | `recovery = "selective"` in `[flow.traffic.roce]` | The first ACK takes 240,978 ns. The sender repeats its one frame at 30, 90 and 210 µs. |
 | `trim_incast` | `[switch.trim]` | Four senders, one queue of three packets at the last switch, and little room for headers, so timeouts repair the rest. One tail of 40 bytes keeps its size. |
 | `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |
