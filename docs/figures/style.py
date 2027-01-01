@@ -1,6 +1,6 @@
 """The look of all diagrams in the documentation of Days and of ns.py.
 
-This file is the same in both repositories. A figure is a function that returns
+This file is the same in both repositories, as is colours.py. A figure is a function that returns
 Excalidraw elements in the light colours. `build` writes them to NAME.excalidraw,
 and draws that file twice: NAME.svg, and NAME-dark.svg with the dark colours.
 
@@ -24,6 +24,7 @@ if not SKILL:
     sys.exit("Set EXCALIDRAW_SKILL to a checkout of github.com/baochunli/excalidraw.")
 sys.path.insert(0, str(Path(SKILL) / "scripts"))
 import excalidraw_lib as xl  # ty: ignore[import-not-found]
+from colours import CURVES, palette
 
 xl.FONT_FAMILY = 2  # Helvetica
 xl.ROUGHNESS = 0
@@ -34,72 +35,13 @@ SIZE = 20  # of all text
 LINE = 2  # width of outlines and arrows
 RADIUS = 10  # of the corners
 
-# The colours of days.sh, by the names in its globals.css: light, dark.
-TOKENS = {
-    "bg": ("#ffffff", "#0e1314"),
-    "soft": ("#f1f4f3", "#171e20"),
-    "ink": ("#12181a", "#eaf0ee"),
-    "ink3": ("#5b676a", "#93a09e"),
-    "s": ("#2766e3", "#1d8ae3"),
-    "multi": ("#5b11ab", "#bc9cff"),
-    "serial": ("#1d2c4a", "#d7eaff"),
-    "metal": ("#d42280", "#d34eaf"),
-    "py": ("#ad7b02", "#f8cf5e"),
-    "p": ("#005a2d", "#07ac78"),
-    "g": ("#04798c", "#2ad8dd"),
-    "no": ("#a40000", "#f43d34"),
-    "so": ("#7b8587", "#a3afa9"),
-    "c1": ("#ffb4b0", "#a5334d"),
-    "c3": ("#9fbb55", "#365800"),
-    "c5": ("#8fe8ea", "#04707a"),
-    "c6": ("#df7cb8", "#6f1868"),
-    "c7": ("#b4d3ff", "#0c4a9c"),
-}
-# What each of them means in the figures.
-ROLES = {
-    "days": "s",  # programs of Days as a whole; on an engine, CUDA
-    "cuda": "s",
-    "metal": "metal",
-    "multicore": "multi",
-    "serial": "serial",
-    "nspy": "py",  # inside a simulation of ns.py
-    "guard": "g",  # LeanGuard, and ACCEPT
-    "refused": "no",  # REJECT
-    "host": "c1",  # hosts and real programs
-    "switch": "c3",  # switches, their ports and schedulers
-    "wire": "c5",
-    "flow0": "c7",  # packets of flow 0
-    "flow1": "c6",  # packets of flow 1
-}
-
-
-def palette(theme):
-    """For each role: the line, the pale fill, and the fill of a small mark."""
-
-    def mix(a, share, b):
-        pairs = zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True)
-        return "#" + "".join(f"{round(x * share + y * (1 - share)):02x}" for x, y in pairs)
-
-    t = {name: colours[theme] for name, colours in TOKENS.items()}
-    found = {
-        "ink": (t["ink"],) * 3,
-        "plain": (t["ink3"], t["soft"], t["so"]),
-        "empty": (t["ink3"], t["bg"], t["bg"]),
-    }
-    for role, name in ROLES.items():
-        c = t[name]
-        if name.startswith("c"):  # a part of a figure: a pale fill and a darker line
-            found[role] = (mix(c, 0.5, t["ink"]), mix(c, 0.62, t["bg"]), c)
-        else:
-            found[role] = (c, mix(c, (0.14, 0.2)[theme], t["bg"]), c)
-    return found, t
-
-
 (ROLE, T), (DARK_ROLE, DARK_T) = palette(0), palette(1)
 TO_DARK = dict(zip(T.values(), DARK_T.values(), strict=True))
 for _role in ROLE:
     TO_DARK.update(zip(ROLE[_role], DARK_ROLE[_role], strict=True))
+TO_DARK.update(CURVES.values())
 INK, MUTED = T["ink"], T["ink3"]
+CURVE = {name: light for name, (light, _) in CURVES.items()}
 
 
 def width(s):
@@ -162,6 +104,79 @@ def mark(E, cx, cy, role, w=11, h=11, round_=False):
     e = f(E, cx - w / 2, cy - h / 2, w, h, None, SIZE, solid, stroke=line)
     e.update(strokeWidth=1, roundness=None)
     return e
+
+
+def packet(E, cx, cy, role, w=26, h=18, marked=False, again=False, header=False):
+    """A packet, seen from the side: its head is on the right.
+
+    A marked packet has an orange band at its head, one that is sent again a second
+    outline, and one that a switch has trimmed is only a header.
+    """
+    if header:
+        w = 9
+    if again:
+        outer = mark(E, cx, cy, "empty", w + 8, h + 8)
+        outer.update(strokeColor=ROLE[role][0], strokeWidth=LINE)
+    body = mark(E, cx, cy, role, w, h)
+    if marked:
+        mark(E, cx + w / 2 - 4, cy, "marked", 8, h)
+    return body
+
+
+def lost(E, cx, cy, w=26, h=18):
+    """A dropped packet: an empty dashed box with a cross."""
+    e = xl.box(
+        E, cx - w / 2, cy - h / 2, w, h, None, SIZE, "transparent", "dashed", CURVE["dropped"]
+    )
+    e.update(strokeWidth=LINE, roundness=None)
+    for k in (1, -1):
+        rule(E, cx - 7, cy - 7 * k, cx + 7, cy + 7 * k, CURVE["dropped"], w=3)
+
+
+def token(E, cx, cy, size=15):
+    """A token of a shaper, or a credit of a link: round, unlike a packet."""
+    return mark(E, cx, cy, "flow3", size, size, round_=True)
+
+
+def link(E, x1, y1, x2, y2, w=6):
+    """A wire in the direction of its packets, thicker for a higher rate."""
+    length, head, wide = abs(x2 - x1) + abs(y2 - y1), 20, max(w + 10, 12) / 2
+    dx, dy = (x2 - x1) / length, (y2 - y1) / length
+    outline = (
+        (0, w / 2),
+        (length - head, w / 2),
+        (length - head, wide),
+        (length, 0),
+        (length - head, -wide),
+        (length - head, -w / 2),
+        (0, -w / 2),
+        (0, w / 2),
+    )
+    points = [[x1 + u * dx - v * dy, y1 + u * dy + v * dx] for u, v in outline]
+    shape = xl.line(E, 0, 0, points, CURVE["link"])
+    shape.update(strokeWidth=1, backgroundColor=CURVE["link"])
+
+
+def queue(E, cx, cy, packets, places=None, marked=(), w=24, h=34):
+    """The places of a buffer, with a packet in the first ones.
+
+    The packet that leaves first is on the right and has number 0. `marked` has the
+    numbers of the marked ones.
+    """
+    places = places or len(packets)
+    x = cx - places * w / 2
+    for i in range(places):
+        tile(E, x + i * w, cy - h / 2, w, h, "empty", radius=0)
+        k = places - 1 - i
+        if k < len(packets):
+            packet(E, x + (i + 0.5) * w, cy, packets[k], w - 8, h - 12, marked=k in marked)
+
+
+def step(E, cx, cy, number):
+    """The number of a step, in a circle."""
+    e = xl.ellipse(E, cx - 14, cy - 14, 28, 28, str(number), SIZE, T["ink"], "solid", T["ink"])
+    e["strokeWidth"] = 1
+    E[-1]["strokeColor"] = T["bg"]
 
 
 def arrow(E, x1, y1, x2, y2, colour=INK, dashed=False, both=False):

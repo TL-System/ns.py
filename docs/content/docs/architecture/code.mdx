@@ -1,6 +1,35 @@
 ---
-title: "The code"
-description: "The code"
+title: The code
+description: Which package of ns.py does what, and where to start reading.
 ---
 
-To be written.
+The packages of ns.py follow the parts of a network. This is where each of them acts:
+
+<Figure
+  src="/nspy-figures/packages.svg"
+  height={326}
+  alt="Two hosts with a switch between them. In the first host: the packages flow, packet and shaper. In the switch: demux, then port or scheduler. In the second host: packet. Above all of them: topos builds the network, and collectives send over it."
+/>
+
+| Package in [`ns/`](../../../../ns) | What is in it |
+| --- | --- |
+| `packet` | The packet, the sources and the sinks, with the senders and receivers of TCP and RoCE. |
+| `flow` | What a flow is, and the congestion controls. |
+| `host` | The network card that the flows of one host share. |
+| `shaper` | Token buckets, which hold packets back to a rate. |
+| `port` | The FIFO port, the wire, the RED port and the monitor of a port. |
+| `demux` | Choosing one of several outputs for each packet. |
+| `scheduler` | Ports that choose which waiting packet goes next; marking, trimming, flow control and the monitor of a scheduler. |
+| `switch` | A demultiplexer with a port or a scheduler at each output. |
+| `topos` | Topologies, routes, and `Network`, which makes hosts, switches and links from a graph. |
+| `collectives` | The messages of AllReduce and its relatives, sent over a `Network`. |
+| `utils` | Time, timers, recording, and other helpers. |
+
+## Where to start reading
+
+1. [`utils/schedule.py`](../../../../ns/utils/schedule.py): nanoseconds, phases, origins and `call_at`. Everything else uses them.
+2. [`port/port.py`](../../../../ns/port/port.py) and [`port/wire.py`](../../../../ns/port/wire.py): the shortest way of a packet, and booking ahead.
+3. [`host/host.py`](../../../../ns/host/host.py): a choice that is an event of its own.
+4. [`scheduler/base.py`](../../../../ns/scheduler/base.py), then [`scheduler/fifo.py`](../../../../ns/scheduler/fifo.py): what all schedulers share, and the shortest of them.
+
+Each file begins with an explanation of what it models and how, often with a small drawing in text.

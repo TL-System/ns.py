@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="420" viewBox="0 0 700 420" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<line x1="56" x2="690" y1="350.0" y2="350.0" stroke="#e3e8e7"/>
+<text x="46" y="357.0" text-anchor="end" fill="#5b676a">0</text>
+<line x1="56" x2="690" y1="290.0" y2="290.0" stroke="#e3e8e7"/>
+<text x="46" y="297.0" text-anchor="end" fill="#5b676a">2</text>
+<line x1="56" x2="690" y1="230.0" y2="230.0" stroke="#e3e8e7"/>
+<text x="46" y="237.0" text-anchor="end" fill="#5b676a">4</text>
+<line x1="56" x2="690" y1="170.0" y2="170.0" stroke="#e3e8e7"/>
+<text x="46" y="177.0" text-anchor="end" fill="#5b676a">6</text>
+<line x1="56" x2="690" y1="110.0" y2="110.0" stroke="#e3e8e7"/>
+<text x="46" y="117.0" text-anchor="end" fill="#5b676a">8</text>
+<line x1="56" x2="690" y1="50.0" y2="50.0" stroke="#e3e8e7"/>
+<text x="46" y="57.0" text-anchor="end" fill="#5b676a">10</text>
+<line x1="56.0" x2="56.0" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="56.0" y="378.0" text-anchor="middle" fill="#5b676a">0</text>
+<line x1="122.74" x2="122.74" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="122.74" y="378.0" text-anchor="middle" fill="#5b676a">2</text>
+<line x1="189.47" x2="189.47" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="189.47" y="378.0" text-anchor="middle" fill="#5b676a">4</text>
+<line x1="256.21" x2="256.21" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="256.21" y="378.0" text-anchor="middle" fill="#5b676a">6</text>
+<line x1="322.95" x2="322.95" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="322.95" y="378.0" text-anchor="middle" fill="#5b676a">8</text>
+<line x1="389.68" x2="389.68" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="389.68" y="378.0" text-anchor="middle" fill="#5b676a">10</text>
+<line x1="456.42" x2="456.42" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="456.42" y="378.0" text-anchor="middle" fill="#5b676a">12</text>
+<line x1="523.16" x2="523.16" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="523.16" y="378.0" text-anchor="middle" fill="#5b676a">14</text>
+<line x1="589.89" x2="589.89" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="589.89" y="378.0" text-anchor="middle" fill="#5b676a">16</text>
+<line x1="656.63" x2="656.63" y1="350" y2="356" stroke="#5b676a" stroke-width="2"/>
+<text x="656.63" y="378.0" text-anchor="middle" fill="#5b676a">18</text>
+<line x1="56" x2="690" y1="350" y2="350" stroke="#5b676a" stroke-width="2"/>
+<text x="0" y="31.0" text-anchor="start" fill="#12181a">bytes waiting (kB)</text>
+<text x="690" y="405.0" text-anchor="end" fill="#12181a">time (µs)</text>
+<line x1="56" x2="690" y1="110.0" y2="110.0" stroke="#a40000" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="690" y="103.0" text-anchor="end" fill="#a40000">capacity</text>
+<line x1="56" x2="690" y1="170.0" y2="170.0" stroke="#dd6a10" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="690" y="163.0" text-anchor="end" fill="#dd6a10">kmax</text>
+<line x1="56" x2="690" y1="290.0" y2="290.0" stroke="#5b676a" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="690" y="283.0" text-anchor="end" fill="#5b676a">kmin</text>
+<path d="M56.0 350.0H72.7V320.0H72.7V350.0H89.4V320.0H106.1V290.0H106.1V320.0H122.7V290.0H139.4V260.0H139.4V290.0H156.1V260.0H172.8V230.0H172.8V260.0H189.5V230.0H206.2V200.0H206.2V230.0H222.8V200.0H239.5V170.0H239.5V200.0H256.2V170.0H272.9V140.0H272.9V170.0H289.6V140.0H306.3V110.0H306.3V140.0H322.9V110.0H339.6V140.0H356.3V110.0H373.0V140.0H389.7V110.0H406.4V140.0H439.7V170.0H473.1V200.0H506.5V230.0H539.8V260.0H573.2V290.0H606.6V320.0H639.9V350.0H673.3" fill="none" stroke="#7d6fd6" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="72.68" cy="320.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="89.37" cy="320.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="106.05" cy="290.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="122.74" cy="290.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="139.42" cy="260.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="156.11" cy="260.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="189.47" cy="230.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="222.84" cy="200.0" r="6" fill="#b4d3ff" stroke="#63768c" stroke-width="1.5"/>
+<circle cx="172.79" cy="230.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="206.16" cy="200.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="239.53" cy="170.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="256.21" cy="170.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="272.89" cy="140.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="289.58" cy="140.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="306.26" cy="110.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="322.95" cy="110.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="356.32" cy="110.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<circle cx="389.68" cy="110.0" r="6" fill="#ffb066" stroke="#886440" stroke-width="1.5"/>
+<path d="M332.6 73.0L346.6 87.0M332.6 87.0L346.6 73.0" stroke="#a40000" stroke-width="3"/>
+<path d="M366.0 73.0L380.0 87.0M366.0 87.0L380.0 73.0" stroke="#a40000" stroke-width="3"/>
+</svg>
