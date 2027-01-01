@@ -198,7 +198,7 @@ def topologies(c):
         turn = angle + math.pi / 4 + (node % 4) * math.pi / 2
         places[node] = (x + 18 * math.cos(turn), y + 18 * math.sin(turn), f"flow{group % 4 + 1}")
         if group == 4:
-            places[node] = (*places[node][:2], "switch")
+            places[node] = (*places[node][:2], "queue")
     edges = [(u, v) for u, v in graph.edges if u in places and v in places]
     network(c, places, edges, size=12, names=False)
 

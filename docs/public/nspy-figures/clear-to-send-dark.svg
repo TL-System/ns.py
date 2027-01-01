@@ -34,7 +34,7 @@
   </clipPath>
 </defs>
 <g clip-path='url(#cpNzguMTB8Njg0LjA2fDUuOTh8MzE5LjMw)'>
-<rect x='78.10' y='5.98' width='605.96' height='313.33' style='stroke-width: 1.07; stroke: none; fill: #12191B;' />
+<rect x='78.10' y='5.98' width='605.96' height='313.33' style='stroke-width: 1.07; stroke: none; fill: #0E1314;' />
 <polyline points='78.10,319.30 78.10,5.98 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='194.63,319.30 194.63,5.98 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='311.16,319.30 311.16,5.98 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
@@ -45,11 +45,11 @@
 <line x1='369.43' y1='227.26' x2='382.20' y2='98.02' style='stroke-width: 1.92; stroke: #EAF0EE; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
 <line x1='504.88' y1='129.35' x2='517.28' y2='98.02' style='stroke-width: 1.92; stroke: #EAF0EE; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
 <line x1='528.19' y1='227.26' x2='540.59' y2='98.02' style='stroke-width: 1.92; stroke: #EAF0EE; stroke-dasharray: 5.12,5.12; stroke-linecap: butt;' />
-<rect x='78.10' y='31.44' width='291.33' height='66.58' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #12191B;' />
-<rect x='381.83' y='129.35' width='123.06' height='66.58' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
-<rect x='382.20' y='227.26' width='145.99' height='66.58' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
-<rect x='517.51' y='129.35' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
-<rect x='540.82' y='227.26' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
+<rect x='78.10' y='31.44' width='291.33' height='66.58' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #0E1314;' />
+<rect x='381.83' y='129.35' width='123.06' height='66.58' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
+<rect x='382.20' y='227.26' width='145.99' height='66.58' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
+<rect x='517.51' y='129.35' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
+<rect x='540.82' y='227.26' width='122.82' height='66.58' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
 <text x='223.77' y='71.90' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='135.62px' lengthAdjust='spacingAndGlyphs'>waits for rank 1</text>
 <text x='443.36' y='169.81' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 1</text>
 <text x='455.19' y='267.73' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='70.06px' lengthAdjust='spacingAndGlyphs'>chunk 2</text>

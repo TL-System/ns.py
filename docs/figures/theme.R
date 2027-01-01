@@ -15,26 +15,26 @@ LINE <- 1.5     # mm: a curve
 POINT <- 4.2    # mm: a mark on it
 GRID <- 0.2     # mm
 
-# Each colour: light, dark. A `_fill` is pale and for areas, the other is strong and for lines and letters.
+# The colours of colours.py: light, dark. A `_FILL` is pale and for areas, the other is for lines and letters.
+BLUE <- c("#3f73a8", "#8fb8e6"); BLUE_FILL <- c("#aed6f1", "#2f5675")
+PURPLE <- c("#80508a", "#d0a6d6"); PURPLE_FILL <- c("#d8bfd8", "#5f4464")
+YELLOW <- c("#85660f", "#dcc37c"); YELLOW_FILL <- c("#f8e3a8", "#62521f")
+GREEN <- c("#357766", "#86c9b3"); GREEN_FILL <- c("#c9ebd8", "#2c5f4b")
+RED <- c("#b23a2e", "#f08a7e"); RED_FILL <- c("#f6d6d2", "#693c42")
+ORANGE <- c("#a85a20", "#e8ad7e"); ORANGE_FILL <- c("#ffdab9", "#76502f")
+VIOLET <- c("#6462a8", "#b4b4ea"); VIOLET_FILL <- c("#dcdcf5", "#45456e")
 COLOURS <- list(
-  ink = c("#12181a", "#eaf0ee"), quiet = c("#5b676a", "#93a09e"), panel = c("#ffffff", "#12191b"),
-  grid = c("#12181a", "#435155"), border = c("#12181a", "#93a09e"), edge = c("#333333", "#b9c4c2"),
-  pattern = c("#999999", "#8a9696"),
+  ink = c("#12181a", "#eaf0ee"), quiet = c("#5b676a", "#93a09e"), panel = c("#ffffff", "#0e1314"),
+  grid = c("#12181a", "#435155"), border = c("#5b676a", "#93a09e"), edge = c("#5b676a", "#93a09e"),
+  pattern = c("#9aa6a4", "#616e71"), quiet_fill = c("#e9eeec", "#1e2729"),
   # Measured times: other simulators, Days on a CPU, Days on a GPU, and two for anything else.
-  other = c("#6c8ebf", "#8fb0e0"), other_fill = c("#aed6f1", "#2f5675"),
-  cpu = c("#528b8b", "#7cc0b4"), cpu_fill = c("#d5f5e3", "#2c5f4b"),
-  gpu = c("#642d2b", "#d79a98"), gpu_fill = c("#d8bfd8", "#6a4a6c"),
-  rest = c("#b0763c", "#e0b184"), rest_fill = c("#ffdab9", "#7d5a38"),
-  more = c("#6f6fb0", "#b4b4e6"), more_fill = c("#e6e6fa", "#47476b"),
-  # Runs: the meanings that these colours have in the drawings. The values are those of colours.py.
-  flow1 = c("#4f8fd0", "#86bdf5"), flow1_fill = c("#b4d3ff", "#0c4a9c"),
-  flow2 = c("#a5528f", "#e39ad0"), flow2_fill = c("#df7cb8", "#6f1868"),
-  flow3 = c("#8a8a12", "#dedb6a"), flow3_fill = c("#ffe88d", "#896500"),
-  flow4 = c("#38a3ab", "#93e6e8"), flow4_fill = c("#8fe8ea", "#04707a"),
-  queue = c("#7d6fd6", "#8f80f5"), queue_fill = c("#c9bff9", "#42377a"),
-  marked = c("#dd6a10", "#f79a4b"), marked_fill = c("#ffb066", "#a85208"),
-  dropped = c("#a40000", "#f43d34"), paused = c("#7a5230", "#cfa27c"), paused_fill = c("#dcc3a8", "#5b4026"),
-  host = c("#a5625f", "#e08a98"), host_fill = c("#ffb4b0", "#a5334d")
+  other = BLUE, other_fill = BLUE_FILL, cpu = GREEN, cpu_fill = GREEN_FILL, gpu = PURPLE, gpu_fill = PURPLE_FILL,
+  rest = ORANGE, rest_fill = ORANGE_FILL, more = VIOLET, more_fill = VIOLET_FILL,
+  # Runs: the meanings that these colours have in the drawings.
+  flow1 = BLUE, flow1_fill = BLUE_FILL, flow2 = PURPLE, flow2_fill = PURPLE_FILL,
+  flow3 = YELLOW, flow3_fill = YELLOW_FILL, flow4 = GREEN, flow4_fill = GREEN_FILL,
+  queue = VIOLET, queue_fill = VIOLET_FILL, marked = ORANGE, marked_fill = ORANGE_FILL,
+  paused = ORANGE, paused_fill = ORANGE_FILL, dropped = RED, host = RED, host_fill = RED_FILL
 )
 C <- lapply(COLOURS, `[`, 1)  # those of the theme that is being drawn
 

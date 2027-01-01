@@ -61,7 +61,7 @@
   </clipPath>
 </defs>
 <g clip-path='url(#cpMTAyLjU0fDY4NC4wNnwzMi43NnwyMTQuMTc=)'>
-<rect x='102.54' y='32.76' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #12191B;' />
+<rect x='102.54' y='32.76' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #0E1314;' />
 <polyline points='102.54,214.17 102.54,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='199.46,214.17 199.46,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='296.38,214.17 296.38,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
@@ -69,14 +69,14 @@
 <polyline points='490.22,214.17 490.22,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='587.14,214.17 587.14,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='684.06,214.17 684.06,32.76 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
-<rect x='102.54' y='47.60' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
-<rect x='393.30' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #6F1868;' />
-<rect x='490.22' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #896500;' />
-<rect x='587.14' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #04707A;' />
-<rect x='102.54' y='130.06' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #0C4A9C;' />
-<rect x='393.30' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #6F1868;' />
-<rect x='490.22' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #896500;' />
-<rect x='587.14' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #04707A;' />
+<rect x='102.54' y='47.60' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
+<rect x='393.30' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #5F4464;' />
+<rect x='490.22' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #62521F;' />
+<rect x='587.14' y='47.60' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2C5F4B;' />
+<rect x='102.54' y='130.06' width='290.76' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2F5675;' />
+<rect x='393.30' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #5F4464;' />
+<rect x='490.22' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #62521F;' />
+<rect x='587.14' y='130.06' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2C5F4B;' />
 <text x='247.92' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video a</text>
 <text x='247.92' y='100.21' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>6</text>
 <text x='441.76' y='78.61' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
@@ -115,7 +115,7 @@
   </clipPath>
 </defs>
 <g clip-path='url(#cpMTAyLjU0fDY4NC4wNnwyNTcuODl8NDM5LjMw)'>
-<rect x='102.54' y='257.89' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #12191B;' />
+<rect x='102.54' y='257.89' width='581.52' height='181.41' style='stroke-width: 1.07; stroke: none; fill: #0E1314;' />
 <polyline points='102.54,439.30 102.54,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='199.46,439.30 199.46,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='296.38,439.30 296.38,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
@@ -123,12 +123,12 @@
 <polyline points='490.22,439.30 490.22,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='587.14,439.30 587.14,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
 <polyline points='684.06,439.30 684.06,257.89 ' style='stroke-width: 0.43; stroke: #435155; stroke-linecap: butt;' />
-<rect x='102.54' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #6F1868;' />
-<rect x='296.38' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #896500;' />
-<rect x='490.22' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #04707A;' />
-<rect x='102.54' y='355.19' width='387.68' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #6F1868;' />
-<rect x='490.22' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #896500;' />
-<rect x='587.14' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #B9C4C2; stroke-linecap: butt; stroke-linejoin: miter; fill: #04707A;' />
+<rect x='102.54' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #5F4464;' />
+<rect x='296.38' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #62521F;' />
+<rect x='490.22' y='272.73' width='193.84' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2C5F4B;' />
+<rect x='102.54' y='355.19' width='387.68' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #5F4464;' />
+<rect x='490.22' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #62521F;' />
+<rect x='587.14' y='355.19' width='96.92' height='69.27' style='stroke-width: 0.75; stroke: #93A09E; stroke-linecap: butt; stroke-linejoin: miter; fill: #2C5F4B;' />
 <text x='199.46' y='303.74' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='64.50px' lengthAdjust='spacingAndGlyphs'>video b</text>
 <text x='199.46' y='325.34' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='11.12px' lengthAdjust='spacingAndGlyphs'>4</text>
 <text x='393.30' y='303.74' text-anchor='middle' style='font-size: 20.00px;fill: #EAF0EE; font-family: Helvetica, Arial, "Liberation Sans", sans-serif;' textLength='53.34px' lengthAdjust='spacingAndGlyphs'>mail a</text>

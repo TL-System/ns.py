@@ -8,7 +8,7 @@ Four hosts on one leaf send to four hosts on another, and there are four spines 
 <Figure
   src="/nspy-figures/ecmp.svg"
   height={250}
-  alt="Four spines, two leaves and eight hosts. The blue flow goes through spine 0 and the yellow one through spine 3. The pink and the cyan flow both go through spine 1. Spine 2 carries nothing."
+  alt="Four spines, two leaves and eight hosts. The blue flow goes through spine 0 and the yellow one through spine 3. The purple and the green flow both go through spine 1. Spine 2 carries nothing."
 />
 
 This is equal-cost multipath (ECMP). All packets of a flow take the same path, so none overtakes another. In [`flow_ecmp.py`](../../../../examples/flow_ecmp.py) each of these flows sends 100 packets in 100 µs:
