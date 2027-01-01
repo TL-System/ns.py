@@ -13,6 +13,7 @@ from ns.port.wire import Wire
 from ns.scheduler.credit import Credit
 from ns.scheduler.fifo import FIFOServer
 from ns.scheduler.monitor import ServerMonitor
+from ns.scheduler.pfc import PFC
 from ns.scheduler.sp import SPServer
 from ns.scheduler.wrr import WRRServer
 from ns.switch.fair import FairPacketSwitch
@@ -332,3 +333,25 @@ def test_credits_are_counted_when_the_link_becomes_free(change: str, function: b
 
     env.run()
     assert sum(len(times) for times in sink.arrivals.values()) == 3
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_adaptive_resume_wakes_before_simultaneous_completion(fixed: bool) -> None:
+    env = simpy.Environment()
+    switch = Origin(1)
+    policy = PFC(1000, 0, 4000).for_adaptive_switch()
+    busy, held = [FIFOServer(env, 8e9, origin=switch.output(i), pfc=policy) for i in range(2)]
+    arrivals: list[int] = []
+    for port in (busy, held):
+        delay = seconds(10) if fixed else lambda: seconds(10)
+        port.out = wire = Wire(env, delay, origin=port.origin)
+        wire.out = Tap(lambda p: arrivals.append(p.packet_id))
+
+    busy.put(Packet(0, 100, 1))
+    busy.put(Packet(0, 100, 2))
+    held.pause(0)
+    held.put(Packet(0, 100, 3))
+    # The RESUME has a later origin but an earlier phase than the completion.
+    call_at(env, 100, held.resume, 0, key=Origin(2).draw())
+    env.run()
+    assert arrivals == [1, 3, 2]

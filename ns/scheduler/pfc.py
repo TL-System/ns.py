@@ -91,6 +91,11 @@ class PFC:
         policy._requests = Counter()
         return policy
 
+    @property
+    def shared(self) -> bool:
+        """Whether the outputs of one adaptive switch hold a pause together."""
+        return self._requests is not None
+
     def monitor(self, upstream: Any, priority: Hashable) -> PFCMonitor | None:
         """Start a separate counter for a link that can be paused.
 
