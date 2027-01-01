@@ -17,6 +17,7 @@ from ns.packet.roce_sink import RoCESink
 from ns.packet.sink import PacketSink
 from ns.packet.tcp_generator import TCPPacketGenerator
 from ns.packet.tcp_sink import TCPSink
+from ns.scheduler.base import Scheduler
 from ns.scheduler.credit import Credit
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.pfc import PFC
@@ -165,3 +166,40 @@ def test_wfq_clock_does_not_restart_in_a_busy_link(change: str, order: str, func
         port.weights[0] *= 4
     env.run()
     assert received.order == order
+
+
+@pytest.mark.parametrize("server", SERVERS)
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_two_outputs_hold_the_same_host(server: str, adaptive: bool) -> None:
+    """The host sees one hold per controller, even if both outputs ask."""
+    env = simpy.Environment()
+    net = Network(
+        env,
+        leaf_spine.build(2, 2),
+        8e9,
+        delay=seconds(10),
+        server=server,
+        weights=[1, 1],
+        pfc=PFC(100, 0, 500, priority=lambda _: 0, host_links=True),
+        adaptive=adaptive,
+    )
+    host = net.hosts[4]
+    received = Recorder()
+    for i in range(2):
+        net.route(i, [4, 2, i, 3, 5])
+        net.hosts[5].receivers[i] = received
+        port = net.ports[2, i]
+        assert isinstance(port, Scheduler)
+        port.pause(0)
+        ConstantSource(host, 100, seconds(100), size=100, flow_id=i, dst=5)
+
+    # Both requests have reached the host. Start the two outputs one at a time.
+    env.run(until=seconds(300))
+    assert host._paused[0] == (1 if adaptive else 2)
+    for i in range(2):
+        port = net.ports[2, i]
+        assert isinstance(port, Scheduler)
+        port.resume(0)
+        env.run()
+        assert host._paused[0] == 1 - i
+    assert received.order == "01"
