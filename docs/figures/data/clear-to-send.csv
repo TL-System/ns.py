@@ -1,0 +1,9 @@
+panel,mark,series,x,xend,y,label
+,box,clear-to-send,50.0,52.128,buffer 1,1
+,box,clear-to-send,50.0,52.192,buffer 2,2
+,box,clear-to-send,73.248,75.376,buffer 1,3
+,box,clear-to-send,77.248,79.376,buffer 2,4
+,box,chunk,52.128,73.248,buffer 1,1
+,box,chunk,52.192,77.248,buffer 2,2
+,box,chunk,75.416,96.496,buffer 1,3
+,box,chunk,79.416,100.496,buffer 2,4

@@ -84,7 +84,11 @@ def ecn_run(c):
     a.level(2, "kmin", "quiet")
     a.line(run["curve"], "queue", steps=True)
     for fate, role in (("-", "flow1"), ("mark", "marked")):
-        a.dots([(t * 1e6, d / 1000) for t, d, f in run["log"].arrivals if f == fate], role)
+        a.dots(
+            [(t * 1e6, d / 1000) for t, d, f in run["log"].arrivals if f == fate],
+            role,
+            name=f"mark {fate}".replace("mark -", "no mark").replace("mark mark", "mark"),
+        )
     a.crosses([(t * 1e6, d / 1000) for t, d, f in run["log"].arrivals if f == "drop"])
 
 
@@ -125,6 +129,7 @@ def sources(c):
         c.add("line", x1=110, x2=676, y1=y + 18, y2=y + 18, stroke="[grid]", stroke_width=2)
         for time, size in zip(sink.arrivals[0], sink.packet_sizes[0], strict=True):
             h = 34 * size / 1000
+            c.note("", "bar", name, time * 1e3, size)
             c.rect(a.x(time * 1e3) - 2, y + 18 - h, 5, h, role)
 
 
@@ -146,8 +151,8 @@ def monitors(c):
     curve = [(time / 1e6, value) for time, value in run["curve"]]
     a.line([(0, 4), *curve[1:]], "queue", steps=True)
     times = [0.5 * (k + 1) for k in range(len(run["resident"].sizes))]
-    a.dots(zip(times, run["resident"].sizes, strict=True), "flow1", 8)
-    a.dots(zip(times, run["waiting"].sizes[0], strict=True), "flow2", 8)
+    a.dots(zip(times, run["resident"].sizes, strict=True), "flow1", 8, "PortMonitor")
+    a.dots(zip(times, run["waiting"].sizes[0], strict=True), "flow2", 8, "ServerMonitor")
     a.label(1.2, 3, "PortMonitor: all that have a place", "flow1", dy=-20, dx=70)
     a.label(0.1, 0.5, "ServerMonitor: those that wait", "flow2")
 
@@ -209,6 +214,7 @@ def own_scheduler(c):
         c.text(0, y - 32, f"{title}: {average:.2f} ms on average", align="start")
         for end, size in zip(ends, sink.packet_sizes[0], strict=True):
             row(c, a, y, [(end - size * 8e-3 / 8, end)], role[size], 34)
+            c.note(title, "box", role[size], end - size / 1000, k, end, size)
             if size > 100:
                 c.text(a.x(end - size / 2000), y, str(size))
 
@@ -232,6 +238,7 @@ def schedulers(c):
         for i, number in enumerate(classes):
             c.rect(a.x(i) + 1, y - 16, a.x(1) - a.x(0) - 2, 32, f"flow{int(number) + 1}")
             c.text(a.x(i + 0.5), y, number)
+            c.note("", "box", f"class {number}", i, name, i + 1, number)
 
 
 def red(c):
@@ -250,7 +257,7 @@ def red(c):
     a.level(15, "max_threshold", "quiet")
     a.level(5, "min_threshold", "quiet")
     a.line([(time / 1e6, value) for time, value in held], "queue", steps=True, width=2)
-    a.line([(time / 1e6, value) for time, value in average], "flow1", steps=True)
+    a.line([(time / 1e6, value) for time, value in average], "flow1", steps=True, name="average")
     drops = 0
     for time, value in lost:
         if value > drops:
@@ -274,6 +281,7 @@ def group_shares(c):
             c.text(0, y + 26, name, align="start")
             for i, (flow, rate) in enumerate(rates.items()):
                 w = rate[half] * scale
+                c.note(title, "bar", flow, rate[half], name)
                 if w >= 1:
                     c.rect(x, y, w, 52, f"flow{i + 1}")
                     c.text(x + w / 2, y + 26, f"{flow}\n{rate[half]:.0f}")
@@ -294,7 +302,7 @@ def incast(c):
         for time, size in held:
             if time <= 0.2e-3:
                 points[round(time * 1e3, 4)] = size / 1e3
-        a.line(list(points.items()), colour, steps=True, width=2)
+        a.line(list(points.items()), colour, steps=True, width=2, name=name)
     a.label(0.062, 400, "PFC", "paused")
     a.label(0.006, 145, "credits", "flow3")
     a.label(0.141, 66, "trimming", "flow1")
@@ -497,6 +505,7 @@ def spraying(c):
         y = 76 + row * 46
         c.text(0, y, mode, align="start")
         for k, count in enumerate(counts):
+            c.note(f"core {k}", "count", "marked" if k == 1 else "packets", count, mode)
             c.add(
                 "line", x1=134 + k * 134, x2=246 + k * 134, y1=y + 14, y2=y + 14, stroke="[grid]",
                 stroke_width=2,
@@ -559,7 +568,7 @@ def routings(c):
         for time, size in held:
             k = round(time * 2)
             points[k] = max(points.get(k, 0), size / 1e3)
-        a.line([(k / 2, value) for k, value in sorted(points.items())], colour, width=2)
+        a.line([(k / 2, value) for k, value in sorted(points.items())], colour, width=2, name=mode)
     a.label(92, 67, "ECMP", "flow2")
     a.label(93, 20, "random spraying", "flow1")
     a.label(93, 7, "adaptive", "queue")
@@ -584,7 +593,9 @@ def tcp_windows(c):
         path = names["Path"](names["CONTROLS"][name]())
         cwnd = watch(path.env, lambda p=path: p.control.cwnd / 1000, until=3)[0]
         a.level(124, "path and queue are full", "quiet")
-        a.line(thin([(time / 1e6, value) for time, value in cwnd], 0.004), colour, width=2)
+        a.line(
+            thin([(time / 1e6, value) for time, value in cwnd], 0.004), colour, width=2, name=name
+        )
 
 
 def tcp_queues(c):
@@ -638,6 +649,7 @@ def sack(c):
             seen.add(number)
         for points, role, size in ((first, "flow1.line", 4), (again, "marked.line", 7)):
             for time, number in points:
+                c.note(name, "dot", "first" if points is first else "again", time, number)
                 c.add(
                     "circle", cx=a.x(time), cy=a.y(number), r=size / 2, fill=f"[{role}]",
                 )  # fmt: skip
@@ -665,7 +677,7 @@ def bbr(c):
     shown |= {"up": "flow2", "down": "flow3"}
     for name, x1, x2 in bands:
         if name in shown and x2 - x1 > 5:
-            a.band(x1, x2, shown[name])
+            a.band(x1, x2, shown[name], name)
             if x2 - x1 > 30:
                 a.label((x1 + x2) / 2, 31, name, align="middle")
     a.level(11, "", "quiet")
@@ -688,7 +700,9 @@ def dcqcn(c):
     a.level(4, "half of the link", "quiet")
     for k, rate in enumerate(rates):
         points = [(time / 1e3, value) for time, value in rate if value is not None]
-        a.line(thin(points, 0.005), f"flow{k + 1}", steps=True, width=3 if k else 8)
+        a.line(
+            thin(points, 0.005), f"flow{k + 1}", steps=True, width=3 if k else 8, name=f"flow {k}"
+        )
     a.label(3.5, 7.0, "flow 0", "flow1")
     a.label(2.6, 2.6, "flow 1, done at 2.5 ms", "flow2")
 
@@ -702,7 +716,7 @@ def hpcc(c):
     )  # fmt: skip
     for use, colour in ((False, "dropped"), (True, "queue")):
         lengths = names["run"](use)
-        a.line(list(enumerate(lengths)), colour, width=3)
+        a.line(list(enumerate(lengths)), colour, width=3, name="HPCC" if use else "without")
     a.label(190, 640, "without HPCC", "dropped", "end")
     a.label(300, 60, "HPCC: 1 or 2 packets", "queue")
 
@@ -768,6 +782,13 @@ def falcon(c):
             there = i < base or (bitmap >> (i - base)) & 1
             missing = not there and i < top
             role = "flow1" if there else "empty"
+            c.note(
+                "",
+                "cell",
+                "arrived" if there else "missing" if missing else "open",
+                i,
+                f"{time:.1f}",
+            )
             c.rect(left + i * w + 1, y, w - 2, 30, role)
             if missing:
                 for d in (1, -1):
@@ -787,8 +808,8 @@ def nscc(c):
         "window (kB)",
     )  # fmt: skip
     a.level(29, "half of the path", "quiet")
-    a.line(thin(first, 0.5), "flow1", steps=True, width=8)
-    a.line(thin([(x, y) for x, y in second if x >= 100], 0.5), "flow2", steps=True)
+    a.line(thin(first, 0.5), "flow1", steps=True, width=8, name="a")
+    a.line(thin([(x, y) for x, y in second if x >= 100], 0.5), "flow2", steps=True, name="b")
     a.label(20, 78, "a alone", "flow1")
     a.label(104, 92, "b starts", "flow2", dx=4)
 
@@ -808,7 +829,8 @@ def own_control(c):
         least = {}
         for time, value in curve:
             least[int(time / 2e5)] = min(least.get(int(time / 2e5), value), value)
-        a.line([(k / 5, value) for k, value in least.items()], colour)
+        name = "Gentle" if colour == "flow1" else "Reno"
+        a.line([(k / 5, value) for k, value in least.items()], colour, name=name)
     a.label(20, 58, "Gentle", "flow1")
     a.label(20, 30, "Reno", "flow2")
 
@@ -941,6 +963,10 @@ def schedules(c):
         for m in messages:
             x1, x2 = a.x(run.started[m.id] * 1e6), a.x(run.received[m.id].value * 1e6)
             colour = "flow1" if m.reduce else "flow2"
+            times = run.started[m.id] * 1e6, run.received[m.id].value * 1e6
+            c.note(
+                title, "message", "adds" if m.reduce else "keeps", times[0], m.src, times[1], m.dst
+            )
             y1, y2 = a.y(m.src), a.y(m.dst)
             c.add("line", x1=x1, y1=y1, x2=x2, y2=y2, stroke=f"[{colour}]", stroke_width=2.5)
             c.add("circle", cx=x2, cy=y2, r=4, fill=f"[{colour}]")
@@ -968,6 +994,8 @@ def clear_to_send(c):
     for i, task in enumerate(run.plan.tasks):
         start, end = run.started[i] * 1e6, run.received[i].value * 1e6
         y = rows[task.chunk % 2]
+        kind = "clear-to-send" if task.kind == 1 else "chunk"
+        c.note("", "box", kind, start, f"buffer {task.chunk % 2 + 1}", end, task.chunk + 1)
         if task.kind == 1:
             c.add(
                 "line", x1=a.x(start), y1=y - 16, x2=a.x(end), y2=sender + 22, stroke="[ack]",
@@ -989,6 +1017,9 @@ def training(c):
         begin, end = start * 1e6, run.completion_time * 1e6
         for r, us in enumerate(compute):
             y, enter, all_in = a.y(r + 0.5), begin + us, begin + max(compute)
+            c.note("", "box", "computes", begin, r, enter)
+            c.note("", "box", "waits", enter, r, all_in)
+            c.note("", "box", "AllReduce", all_in, r, end)
             c.rect(a.x(begin), y - 18, a.x(enter) - a.x(begin), 36, "host")
             if all_in > enter:
                 c.rect(a.x(enter), y - 18, a.x(all_in) - a.x(enter), 36, "empty")
@@ -1024,6 +1055,7 @@ def record(c):
                     end = int(time) / 1000
                     start = end - (2 if link == "3" else 1)
                     role = f"flow{int(packet) // 6 + 1}"
+                    c.note(name, "box", f"packet {packet}", start, f"link {link}", end, packet)
                     c.rect(a.x(start), y - 14, a.x(end) - a.x(start), 28, role)
                     c.text(a.x((start + end) / 2), y, packet)
 
@@ -1043,6 +1075,7 @@ def against_ns3(c):
         y = 48 + k * 68
         c.text(0, y + 22, f"{traffic}, {hosts}", align="start")
         for j, (role, value) in enumerate((("plain", other), ("nspy", ours))):
+            c.note("", "bar", "ns.py" if j else "ns-3", float(value), f"{traffic}, {hosts}")
             c.rect(146, y + j * 23, a.x(float(value)) - 146, 21, role)
 
 
@@ -1053,6 +1086,7 @@ def event_cost(c):
     for k, (name, events) in enumerate(run["counts"].items()):
         y = 8 + k * 41
         c.text(0, y + 15, name, align="start")
+        c.note("", "bar", "events", events, name)
         c.rect(276, y, a.x(1000) - 276, 30, "flow1")
         if events > 1000:
             c.rect(a.x(1000), y, a.x(events) - a.x(1000), 30, "marked")
@@ -1066,9 +1100,14 @@ def sweep(c):
         44, 50, 640, 260, (0, 0.9), (0, 6), [0, 0.2, 0.4, 0.6, 0.8], range(0, 7, 2),
         "load", "mean delay (s)",
     )  # fmt: skip
-    a.line([(x / 100, 1 / (mu * (1 - x / 100))) for x in range(87)], "quiet", dashed=True)
+    a.line(
+        [(x / 100, 1 / (mu * (1 - x / 100))) for x in range(87)],
+        "quiet",
+        dashed=True,
+        name="theory",
+    )
     for role, load in zip(RANKS, names["LOADS"], strict=True):
-        a.dots([(load, names["simulate"](load, seed)) for seed in names["SEEDS"]], role, 7)
+        a.dots([(load, names["simulate"](load, seed)) for seed in names["SEEDS"]], role, 7, "run")
     a.label(0.68, 4.5, "theory", "quiet", "end")
 
 

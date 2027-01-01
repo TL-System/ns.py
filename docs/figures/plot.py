@@ -4,12 +4,14 @@ A plot has the letters, the sizes and the colours of the drawings. It is 700 wid
 they are, and about 340 wide on a phone, so no text is smaller than 20.
 """
 
+import csv
 from html import escape
 from pathlib import Path
 
 from colours import CURVES, palette
 
 FOLDER = Path(__file__).resolve().parent.parent / "public/nspy-figures"
+DATA = Path(__file__).resolve().parent / "data"
 FONT = "Helvetica, Arial, Liberation Sans, sans-serif"
 SIZE = 20
 
@@ -21,6 +23,12 @@ class Canvas:
     def __init__(self, height):
         self.height = height
         self.parts = []
+        self.data = []
+
+    def note(self, panel, mark, series, x, y, xend="", label=""):
+        """Keep one mark of a run for data/NAME.csv, in the units of the axes."""
+        numbers = [round(v, 5) if isinstance(v, float) else v for v in (x, xend, y)]
+        self.data.append((panel, mark, series, *numbers, label))
 
     def add(self, tag, text=None, **options):
         names = {key.replace("_", "-"): value for key, value in options.items()}
@@ -59,6 +67,12 @@ class Canvas:
         return Axes(self, *args, **options)
 
     def save(self, name):
+        if self.data:
+            DATA.mkdir(exist_ok=True)
+            with (DATA / f"{name}.csv").open("w", newline="") as file:
+                rows = csv.writer(file, lineterminator="\n")
+                rows.writerow(("panel", "mark", "series", "x", "xend", "y", "label"))
+                rows.writerows(self.data)
         for theme, ending in enumerate(("", "-dark")):
             roles, tokens = palette(theme)
             colours = {"bg": tokens["bg"], "grid": roles["link"][2]}
@@ -84,7 +98,7 @@ class Axes:
         self, canvas, left, top, width, height, x, y, xticks, yticks, xname="", yname="", grid=True
     ):
         self.c, self.left, self.top, self.w, self.h = canvas, left, top, width, height
-        self.xr, self.yr = x, y
+        self.xr, self.yr, self.panel = x, y, yname
         for tick in yticks:
             value, label = tick if isinstance(tick, tuple) else (tick, f"{tick:g}")
             h = self.y(value)
@@ -116,8 +130,12 @@ class Axes:
     def y(self, value):
         return self.top + self.h - (value - self.yr[0]) / (self.yr[1] - self.yr[0]) * self.h
 
-    def line(self, points, colour, steps=False, width=3, dashed=False, fill=None):
+    def line(self, points, colour, steps=False, width=3, dashed=False, fill=None, name=""):
         """A curve through (x, y). With `steps` a value holds until the next one."""
+        points = list(points)
+        for i, (px, py) in enumerate(points):
+            if not steps or i in (0, len(points) - 1) or py != points[i - 1][1]:
+                self.c.note(self.panel, "steps" if steps else "line", name or colour, px, py)
         path, last = "", None
         for px, py in points:
             px, py = round(self.x(px), 1), round(self.y(py), 1)
@@ -146,6 +164,7 @@ class Axes:
     def level(self, value, label="", colour="quiet", at="right"):
         """A dashed horizontal line with its name just above it."""
         h = self.y(value)
+        self.c.note(self.panel, "level", colour, "", value, label=label)
         self.c.add(
             "line",
             x1=self.left,
@@ -160,16 +179,14 @@ class Axes:
             x, align = (self.left + self.w, "end") if at == "right" else (self.left + 8, "start")
             self.c.text(x, h - 14, label, colour, align)
 
-    def band(self, x1, x2, role):
+    def band(self, x1, x2, role, name=""):
         """A strip of time, as high as the axes."""
+        self.c.note(self.panel, "band", name or role, x1, "", x2)
         self.c.rect(self.x(x1), self.top, self.x(x2) - self.x(x1), self.h, role, True, False)
 
-    def bar(self, x1, x2, y1, y2, role, pale=False):
-        a, b = self.x(x1), self.x(x2)
-        self.c.rect(a, self.y(y2), b - a, self.y(y1) - self.y(y2), role, pale)
-
-    def dots(self, points, role, size=6):
+    def dots(self, points, role, size=6, name=""):
         for px, py in points:
+            self.c.note(self.panel, "dot", name or role, px, py)
             self.c.add(
                 "circle",
                 cx=self.x(px),
@@ -183,6 +200,7 @@ class Axes:
     def crosses(self, points, size=7):
         """Dropped packets."""
         for px, py in points:
+            self.c.note(self.panel, "cross", "dropped", px, py)
             a, b = round(self.x(px), 1), round(self.y(py), 1)
             self.c.add(
                 "path",

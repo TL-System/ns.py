@@ -1,0 +1,9 @@
+panel,mark,series,x,xend,y,label
+,bar,ns-3,0.64,,"UDP, 16 hosts",
+,bar,ns.py,1.26,,"UDP, 16 hosts",
+,bar,ns-3,2.43,,"UDP, 128 hosts",
+,bar,ns.py,5.17,,"UDP, 128 hosts",
+,bar,ns-3,0.52,,"TCP, 16 hosts",
+,bar,ns.py,0.95,,"TCP, 16 hosts",
+,bar,ns-3,3.41,,"TCP, 128 hosts",
+,bar,ns.py,5.84,,"TCP, 128 hosts",
