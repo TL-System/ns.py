@@ -3,6 +3,7 @@
 import json
 import tomllib
 from collections.abc import Hashable
+from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
 
@@ -51,6 +52,24 @@ def test_adaptive_pfc_sends_only_the_first_pause_and_last_resume(
     simulate(load("adaptive_pfc"), tmp_path)
     assert pauses == [5166, 5167, 5246, 5247, 6666, 6667, 9332, 9333]
     assert resumes == [5166, 5167, 8166, 8167, 8672, 8673, 11166, 11167]
+
+
+def test_a_paused_arrival_does_not_wake_its_output(tmp_path: Path) -> None:
+    config = load("adaptive_pfc")
+    config["seed"] = 1991169742
+    config["link"]["pfc"]["host_links"] = True
+    config["topology"]["spectrum_x"]["link_delay_ns"] = 215
+    config["flow"] = [deepcopy(config["flow"][0]) for _ in range(8)]
+    for i, flow in enumerate(config["flow"]):
+        flow["priority"] = i % 2
+        flow["graph"] = [[i, 8 if i == 3 else 9]]
+    trace = simulate(config, tmp_path)
+    # At 3215 ns packet 60 reaches paused link 25. Packet 61 wakes link 24
+    # before packet 65 of the open priority wakes link 25. Both end at 3295.
+    assert [(uid, link) for uid, t, link, _, _ in trace.rec.departures if t == 3295] == [
+        (61, 24),
+        (65, 25),
+    ]
 
 
 def test_selective_roce_uses_its_dcqcn_pacing_rate(tmp_path: Path) -> None:

@@ -79,8 +79,11 @@ class Trace:
         self.departures: dict[tuple[int, int], list[int]] = {}
         self.arrivals: list[list[Any]] = []
 
-        # In an adaptive network: when each transmission of a switch started, and the arrival that
-        # came first at an output in each nanosecond. See `_ranks`.
+        # With shared PFC the scheduler already orders completions after all arrivals.
+        # Use that order directly. An arrival on a paused output need not wake it.
+        self.rank_starts = net.adaptive and not any(
+            isinstance(port, Scheduler) and port.pfc is not None for port in net.ports.values()
+        )
         self.starts: dict[tuple[int, int], int] = {}
         self.first: dict[tuple[int, int], int] = {}
 
@@ -96,8 +99,6 @@ class Trace:
             device.out = self._departure(wire, link, v)
             if u in net.hosts:
                 self._watch(net.hosts[u], link, v)
-            elif net.adaptive and isinstance(device, Scheduler) and device.pfc is not None:
-                self._watch_resume(device, link)
             wire.out = self._arrival(wire.out, link, v)
         for u, switch in net.switches.items():
             links = [self.links[u, v] for v in self._neighbors(u)]
@@ -148,16 +149,6 @@ class Trace:
 
         host.tx.put, host.tx.register = queue, place
 
-    def _watch_resume(self, port: Scheduler, link: int) -> None:
-        """A RESUME can wake an idle output in the same phase as a packet arrival."""
-        resume = port.resume
-
-        def release(cls: Hashable) -> None:
-            self.first.setdefault((link, to_ns(self.env.now)), len(self.first))
-            resume(cls)
-
-        port.resume = release
-
     def _record(self, packet: Packet, link: int, far_end: Hashable) -> _Record:
         """The row of `packets.csv` for a packet on its first link."""
         # RoCE and Swift packets name their kind, and TCP packets do not. An ACK that
@@ -182,7 +173,7 @@ class Trace:
                 self.rec.packets[packet.uid] = self._record(packet, link, far_end)
             now = to_ns(self.env.now)
             self.departures[packet.uid, link] = [packet.uid, now, link, sender.origin.number, -1]
-            if self.net.adaptive and not source_is_host:
+            if self.rank_starts and not source_is_host:
                 self.starts[packet.uid, link] = now - serialization_ns(packet.size, sender.rate)
             return wire.put(packet)
 
@@ -227,7 +218,8 @@ class Trace:
             if len(record.route) == record.hop:
                 record.route.append(link)
             assert record.route[record.hop] == link
-            self.first.setdefault((link, row[1]), len(self.first))
+            if self.rank_starts:
+                self.first.setdefault((link, row[1]), len(self.arrivals))
             return out.put(packet)
 
         return put
@@ -237,7 +229,7 @@ class Trace:
 
         Two outputs of one switch can finish in one nanosecond. Days then goes by their starts, and
         among equal starts by what made the output ready. First come the idle outputs, in the order
-        of the packets or RESUMEs that woke them. Then come those that had just finished, in the
+        of the arrivals that woke them. Then come those that had just finished a packet, in the
         order in which they finished, which is again that of the starts.
         """
         ranks: dict[tuple[int, int], int] = {}
@@ -266,7 +258,7 @@ class Trace:
                 self.rec.packets[packet.uid] = self._record(packet, link, far_end)
 
         # Go by time, by sender, and by the starts at one adaptive switch.
-        if self.net.adaptive:
+        if self.rank_starts:
             ranks = self._ranks()
 
             def place(uid: int, time: int, link: int) -> tuple[int, int, int]:
