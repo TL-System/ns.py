@@ -8,7 +8,7 @@ A loss or a mark says that a queue is too long. It does not say how long, or how
 <Figure
   src="/nspy-figures/hpcc-queue.svg"
   height={470}
-  alt="Packets in the queue over 600 microseconds. Without HPCC the queue grows to 768 packets at 260 microseconds and then falls slowly. With HPCC it has 22 packets at 10 microseconds and then 1 or 2."
+  alt="Packets in the queue over 600 microseconds. Without HPCC the queue grows to 768 packets at 260 microseconds and then falls slowly. With HPCC it has 22 packets at 10 microseconds, 14 at 20, and at most 3 from 50 microseconds on."
 />
 
 Four hosts send to a fifth over a link of 8 Gbit/s. [`hpcc.py`](../../../../examples/hpcc.py) compares the queue with and without HPCC. HPCC runs on a [RoCE sender](roce.mdx) with Go-back-N. Turn the stamps on once, with `telemetry=True`, and give each sender its own [controller](../../../../ns/flow/hpcc.py):
@@ -63,7 +63,7 @@ In the program above a byte takes 1 ns on each link. A 1,008-byte frame crosses 
 
 ## Setting up the sender
 
-- Call `net.route` before creating the sender, so that it can reserve the full INT space on every attempt.
+- Call `net.route` before creating the sender, so that it can reserve the space for all stamps on every attempt.
 - With links that you wire by hand, enable `telemetry=True` on each switch or scheduler, and give the `Flow` a `path` including both hosts when stamps add bytes.
 - Use Go-back-N, and leave `window`, `variable_window` and `rate` of the sender unset. HPCC sets `sender.window` and `sender.rate`.
 - Use a fresh controller for each flow.

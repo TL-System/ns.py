@@ -59,7 +59,7 @@ A flow is a stream of packets with the same `flow_id`. It needs four things:
 1. A path, `net.route(flow_id, path)`, as a list of nodes. Replies such as ACKs take the same path back. The functions of [`ns.topos.routing`](../../../../ns/topos/routing.py) find paths.
 2. A source with `net.hosts[src].tx` as its `out`.
 3. A sink in `net.hosts[dst].receivers[flow_id]`.
-4. TCP and RoCE senders and receivers get `host=net.hosts[node]` and do the last two themselves.
+4. For TCP and RoCE, `host=net.hosts[node]` in the sender and in the receiver. Such a sender needs no `out`. A RoCE sender with `sink=` also does step 3 for you, but a `TCPSink` you put into `receivers` yourself.
 
 A packet without a route raises an error. One path for each flow is the simplest case: a flow can also [spread its packets](../routing/spraying.mdx), or leave the choice to [each switch](../routing/adaptive.mdx).
 
@@ -79,7 +79,8 @@ A packet without a route raises an error. One path for each flow is the simplest
 | `ecn` | An `ECNRamp` that marks data. Its byte limit replaces `waiting_limit`. | `None` | [ECN](../queues/ecn.mdx) |
 | `pfc` | A `PFC` that pauses the sender before a long queue, and hosts too with `host_links=True`. | `None` | [PFC](../queues/pfc.mdx) |
 | `credit` | A `Credit` for every link into a switch. Not together with `pfc`. | `None` | [Credits](../queues/credits.mdx) |
-| `trim` | A `Trim` that cuts data without room down to its headers. | `None` | [Trimming](../queues/trimming.mdx) |
+| `trim` | A `Trim` that cuts data without room down to its headers. Needs `waiting_limit` or `ecn`. | `None` | [Trimming](../queues/trimming.mdx) |
+| `adaptive` | Each switch may choose among its outputs by their load, with `net.route_adaptive`. | `False` | [Adaptive routing](../routing/adaptive.mdx) |
 | `telemetry` | Switches stamp HPCC data packets with their queue and link state. | `False` | [HPCC](../transport/hpcc.mdx) |
 
 PAUSE frames and credits need the time `reverse_delay` of `pfc` or `credit` to travel back. It is zero unless you set it, whatever the delay of the link is.

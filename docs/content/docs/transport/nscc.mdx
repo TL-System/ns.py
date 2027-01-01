@@ -11,7 +11,7 @@ A mark says early that a queue grows, and a delay says how long it is. NSCC (net
   alt="The windows of two senders over 400 microseconds. Sender a has 87 kB. Sender b starts at 100 microseconds with the same window. At 145 both begin to fall in steps to 37 kB, and then rise together to about 55 kB."
 />
 
-Both windows fall together and then grow together. They stay above 29 kB, which is half of what the path holds. The rest waits at the switch, 8 to 10 packets from 200 µs on.
+Both windows fall together and then grow together. They stay above 29 kB, which is half of what the path holds. The rest waits at the switch, about 10 packets from 200 µs on.
 
 NSCC works with [`SelectiveRoCE`](selective-recovery.mdx). The program of the figure:
 
@@ -88,7 +88,7 @@ A trimmed packet, and each packet that a timeout takes for lost, also takes its 
 
 ## Parameters
 
-`NSCC(base_rtt_ns, target_qdelay_ns=None, qa_threshold_ns=None)`. Give each flow its own.
+`NSCC(base_rtt_ns, *, target_qdelay_ns=None, qa_threshold_ns=None)`. Give each flow its own.
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |

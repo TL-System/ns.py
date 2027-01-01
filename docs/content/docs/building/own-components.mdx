@@ -104,7 +104,7 @@ Every way through the loop must yield. A process without work waits for some, fo
 
 ## Repeat what is lost
 
-A transport needs a timer: when no ACK comes, the packet goes out again. [`Timer`](../../../../ns/utils/timer.py) calls your function after `rto` seconds, unless you restart or stop it. If an ACK arrives in the nanosecond of the timeout, [the ACK comes first](../architecture/time.mdx). [`stop_and_wait.py`](../../../../examples/stop_and_wait.py) builds the oldest protocol with it, in about 30 lines: send a packet, wait for its ACK, repeat it after 10 ms.
+A transport needs a timer: when no ACK comes, the packet goes out again. [`Timer`](../../../../ns/utils/timer.py) calls your function after `rto` seconds, unless you restart or stop it. If an ACK arrives in the nanosecond of the timeout, [the ACK comes first](../architecture/time.mdx). [`stop_and_wait.py`](../../../../examples/stop_and_wait.py) builds the oldest protocol with it, in about forty lines: send a packet, wait for its ACK, repeat it after 10 ms.
 
 ```text
    5 ms  packet 0 acknowledged
@@ -116,7 +116,7 @@ A transport needs a timer: when no ACK comes, the packet goes out again. [`Timer
 | Call | What it does |
 | --- | --- |
 | `Timer(env, timer_id, timeout_callback, rto, origin=None)` | Starts at once, and calls `timeout_callback(timer_id)` once when the time is over. |
-| `restart(rto, start_time=None)` | Sets a new deadline from now, or from `start_time`. |
+| `restart(revised_rto, start_time=None)` | Sets a new deadline from now, or from `start_time`. |
 | `stop()` | No call. The event stays in SimPy's queue, so a run may last until its time. |
 | `cancel()` | No call, and the event is removed. |
 | `timer_expiry` | The deadline in seconds. |
@@ -215,7 +215,7 @@ If you search the queue yourself, leave out each packet for which `self._open(cl
 
 A direct subclass of `Scheduler` passes all options on, as `FIFOServer` does: `env`, `rate`, `flow_classes`, `zero_buffer`, `zero_downstream_buffer`, `debug`, `origin` and `waiting_limit` must be given there, and `ecn`, `pfc`, `credit` and `telemetry` may be.
 
-A `FairPacketSwitch` or a `Network` can use your scheduler too. Its constructor must take `weights` as the third argument. Add the class to the dictionary `SERVERS` of [`ns/switch/fair.py`](../../../../ns/switch/fair.py) before you build the network, as in `SERVERS["ShortestFirst"] = ShortestFirst`, and pass `server="ShortestFirst"`.
+A `FairPacketSwitch` or a `Network` can use your scheduler too. They pass it `weights` and `flow_classes` as the third and fourth arguments. So begin with `def __init__(self, env, rate, weights, flow_classes, **options)`, and pass `flow_classes=flow_classes` to `super().__init__`. Add the class to the dictionary `SERVERS` of [`ns/switch/fair.py`](../../../../ns/switch/fair.py) before you build the network, as in `SERVERS["ShortestFirst"] = ShortestFirst`, and pass `server="ShortestFirst"` and `weights`.
 
 ## What the other components rely on
 

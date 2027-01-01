@@ -152,7 +152,7 @@ Two helpers return iterators over intervals in seconds. A source takes one of th
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `on_min`, `off_min` | Shortest on and off period in seconds. | 0.5 / 3 |
+| `on_min`, `off_min` | Shortest on and off period in seconds. | 1/6 for both |
 | `on_alpha`, `off_alpha` | Shape of the distribution. The smaller, the more long periods. | 1.5 |
 | `on_rate` | Rate during a burst in bits/s. | 2e5 |
 | `pktsize` | Packet size in bytes. | 1000 |
@@ -167,7 +167,7 @@ even             0.50             8             8
 on/off           0.54           492          6230
 ```
 
-[`BMAP_generator(D_list, initial=None)`](../../../../ns/utils/generators/MAP_MSP_generator.py) draws from a Markovian arrival process: a hidden state changes at random and decides how fast packets come. `D_list` holds the matrices of its rates per second. Two matrices (a MAP) give intervals. More of them (a BMAP, for batches) give pairs `[interval, batch_size]`. The matrices must fit together, or you get an error. Without an `initial` state the process starts as if it had been running for a long time, so the first interval is the rest of a gap. In [`bursty_traffic_generation.py`](../../../../examples/bursty_traffic_generation.py) you find a process with three states.
+[`BMAP_generator(D_list, initial=None)`](../../../../ns/utils/generators/MAP_MSP_generator.py) draws from a Markovian arrival process: a hidden state changes at random and decides how fast packets come. `D_list` holds the matrices of its rates per second. Two matrices (a MAP) give intervals. More of them (a BMAP, for batches) give pairs `[interval, batch_size]`. The matrices must fit together, or you get an error. Without an `initial` state the process starts as if it had been running for a long time, so the first interval is the rest of a gap. It draws from NumPy: `numpy.random.seed` makes it repeat, and `random.seed` does not. In [`bursty_traffic_generation.py`](../../../../examples/bursty_traffic_generation.py) you find a process with three states.
 
 ## Applications that write now and then
 

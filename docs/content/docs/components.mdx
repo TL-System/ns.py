@@ -196,6 +196,7 @@ These are the building blocks of the components above. [Write a component](build
 | Name | File | What it is for |
 | --- | --- | --- |
 | `Scheduler` | [`scheduler/base.py`](../../../ns/scheduler/base.py) | The base class of the six schedulers. |
+| `Tap` | [`utils/recorder.py`](../../../ns/utils/recorder.py) | `Tap(function)` as an `out` calls your function with each packet. The function must pass the packet on to the next component itself, or it ends there. |
 | `Timer` | [`utils/timer.py`](../../../ns/utils/timer.py) | A one-shot timer that can be restarted, as for retransmission timeouts. |
 | `TaggedStore` | [`utils/taggedstore.py`](../../../ns/utils/taggedstore.py) | A `simpy.Store` that hands out items in the order of their tags. |
 | `to_ns`, `seconds`, `serialization_ns` | [`utils/schedule.py`](../../../ns/utils/schedule.py) | Convert between seconds and whole nanoseconds, and give the time to send `size` bytes at `rate` bits/s. |

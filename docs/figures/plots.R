@@ -232,7 +232,7 @@ FIGURES$`dcqcn-rate` <- list(height = 470, plot = function(d) {
 FIGURES$`hpcc-queue` <- list(height = 470, plot = function(d) {
   p <- of(d, "line", "without"); top <- p[which.max(p$y), ]
   ggplot() + curve(p, "dropped") + curve(of(d, "line", "HPCC"), "queue") + boxes(top, aes(x, y, label = y)) +
-    words(185, 640, "without HPCC", "dropped", 1) + words(300, 60, "HPCC: 1 or 2 packets", "queue") +
+    words(185, 640, "without HPCC", "dropped", 1) + words(300, 60, "HPCC: soon at most 3 packets", "queue") +
     over("Time (\u00b5s)", seq(0, 600, 100), end = 0.02) + up("Packets in the queue", seq(0, 800, 200), c(0, 900)) + view()
 })
 

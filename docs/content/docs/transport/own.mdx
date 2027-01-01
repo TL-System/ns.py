@@ -52,7 +52,7 @@ The sender fills the window to the last byte. If each ACK adds a part of a segme
 | Name in `LossBasedCongestionControl` | What it does |
 | --- | --- |
 | `_congestion_avoidance_ack(rtt, current_time, acknowledged_bytes)` | You must write this one. It changes `self.cwnd` for an ACK of new data, once slow start is over. |
-| `beta` | The part that three duplicate ACKs take away, 0.5 by default. A timeout always halves the threshold and sets the window to one segment. |
+| `beta` | The part that three duplicate ACKs take away, 0.5 by default. After a timeout the threshold is always half of the bytes in flight, and the window is one segment. |
 | `_ssthresh_after_loss(flight_size, event)` | The new threshold in bytes, if `beta` is not enough. `event` is `LossEvent.FAST_LOSS` or `LossEvent.TIMEOUT`. |
 | `_after_fast_loss`, `_after_fast_recovery_exit`, `_after_timeout` | Called after these events, for values that you keep yourself. |
 

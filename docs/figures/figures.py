@@ -332,10 +332,9 @@ def credits_(E):
     token(E, 125, 92, 20)
     text(E, 80, 130, "1 left")
     link(E, 164, 92, 476, 92, w=8)
-    for x in (260, 380):
-        packet(E, x, 92, "flow1", 46, 30)
-        token(E, x, 92, 18)
-    text(E, 320, 130, "2 on the way")
+    packet(E, 320, 92, "flow1", 46, 30)
+    token(E, 320, 92, 18)
+    text(E, 320, 130, "1 on the way")
     for i in range(4):
         tile(E, 500 + i * 40, 72, 40, 40, "empty", radius=0)
     packet(E, 640, 92, "flow1", 34, 28)

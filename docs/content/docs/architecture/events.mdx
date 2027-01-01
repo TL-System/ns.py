@@ -106,7 +106,7 @@ When the departure has no event of its own, the scheduler still has to note that
 ## Nothing runs while nothing happens
 
 - A host or scheduler without packets has no event. The next arrival plans one.
-- When PFC has paused every waiting packet, or the credits do not cover the next one, the planned choice is cancelled. A RESUME frame or returned credits plan it again.
+- The next queue can hold a sender back: it is full and [pauses the sender](../queues/pfc.mdx) (PFC), or the sender has used up its [credits](../queues/credits.mdx), one for each place there. If no waiting packet may be sent, the planned choice is cancelled. The end of the pause or a credit that comes back plans it again.
 - PFC needs an event only when a queue [crosses a threshold](../../../../ns/scheduler/pfc.py). [Credits](../../../../ns/scheduler/credit.py) need one for each return: one per packet by default, and fewer with a larger `coalesce_units` if packets wait at the receiver.
 - A [RoCE sender](../../../../ns/packet/roce_generator.py) puts no packets into the host. It tells the network card that it may send, and has an event for its pacing only if its next turn is later than the next choice of the card.
 

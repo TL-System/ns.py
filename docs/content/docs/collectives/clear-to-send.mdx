@@ -8,7 +8,7 @@ Rank 0 has data for rank 1, but rank 1 still computes and has no buffer ready. I
 <Figure
   src="/nspy-figures/clear-to-send.svg"
   height={380}
-  alt="Time in microseconds. Rank 0 waits for rank 1 until 50. Then rank 1 sends a clear-to-send for each of two buffers. Chunks 1 and 2 arrive in them until 73 and 77. Each buffer then asks again, and chunks 3 and 4 arrive until 97 and 101."
+  alt="Time in microseconds. Rank 0 waits for rank 1 until 50. Then rank 1 sends a clear-to-send for each of two buffers. Chunks 1 and 2 arrive in them until 73 and 77. Each buffer then asks again, and chunks 3 and 4 arrive until 96.5 and 100.5."
 />
 
 So every message costs an extra trip, and a rank that is late holds back the ranks that send to it. [Meta's report on RDMA for AI training](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf) (section 5.2.2) describes this for its clusters.

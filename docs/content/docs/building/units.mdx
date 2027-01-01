@@ -8,7 +8,7 @@ Two packets reach an idle port at the same instant, and the port lets one packet
 <Figure
   src="/nspy-figures/limits.svg"
   height={262}
-  alt="A port with five places for waiting packets, four of them taken, and a sixth packet that is being sent. waiting_limit counts the four waiting packets. qlimit counts five packets: these four and the one being sent."
+  alt="A port with five places for waiting packets, four of them taken, and a fifth packet that is being sent. waiting_limit counts the four waiting packets. qlimit counts five packets: these four and the one being sent."
 />
 
 `qlimit` counts the packets that have a place, from their arrival until they have been sent. `waiting_limit` leaves out the packet that is being sent. The program has a limit of one waiting packet, and sending takes 1 µs:

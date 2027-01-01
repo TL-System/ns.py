@@ -8,7 +8,7 @@ Spraying spreads the packets of one flow, and knows nothing of the others. The s
 <Figure
   src="/nspy-figures/adaptive.svg"
   height={270}
-  alt="A switch with four outputs. Two are drawn, with 3 and 2 packets in their queues, and a third was chosen before, with 5 packets. The packet goes to the one with 2. The fourth output has only 1 packet, and was not looked at."
+  alt="A switch with four outputs. Two are drawn, with 3 and 2 packets in their queues, and a third was chosen before, with 5 packets. The packet goes to the one with 2. The second output from the top has only 1 packet, and was not looked at."
 />
 
 The second output would have been even shorter, and the switch did not look at it. Three queues are quick to compare, and in [a comparison of routings](compare.mdx) they are enough to keep all queues short. The rule is called DRILL. For each packet, a switch with several shortest ways to the destination

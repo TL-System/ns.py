@@ -8,7 +8,7 @@ How much may be on its way at the same time? TCP keeps a congestion window, in b
 <Figure
   src="/nspy-figures/tcp-window.svg"
   height={560}
-  alt="The windows of Reno and CUBIC over three seconds. Both rise to 124 packets, where the path and the queue are full, and then fall: Reno to 62, and CUBIC to 87. Reno has six such losses and CUBIC four."
+  alt="The windows of Reno and CUBIC over three seconds. Both rise just above 124 packets, where the path and the queue are full, and then fall: Reno to 63, and CUBIC to 88. Reno has six such losses and CUBIC four."
 />
 
 Here the path and the queue in front of it hold 124 packets together. At one more, a packet is lost. Reno then halves its window, and CUBIC keeps 70 percent. This is the run of [Four congestion controls on one link](compare.mdx), which also has DCTCP and BBR.
