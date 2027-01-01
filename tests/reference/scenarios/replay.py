@@ -40,6 +40,7 @@ from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink, SwiftSink
 from ns.packet.swift import SwiftRoCE
 from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.scheduler.base import Scheduler
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.trim import Trim
 from ns.topos import rail
@@ -95,6 +96,8 @@ class Trace:
             device.out = self._departure(wire, link, v)
             if u in net.hosts:
                 self._watch(net.hosts[u], link, v)
+            elif net.adaptive and isinstance(device, Scheduler) and device.pfc is not None:
+                self._watch_resume(device, link)
             wire.out = self._arrival(wire.out, link, v)
         for u, switch in net.switches.items():
             links = [self.links[u, v] for v in self._neighbors(u)]
@@ -144,6 +147,16 @@ class Trace:
             return register(sender)
 
         host.tx.put, host.tx.register = queue, place
+
+    def _watch_resume(self, port: Scheduler, link: int) -> None:
+        """A RESUME can wake an idle output in the same phase as a packet arrival."""
+        resume = port.resume
+
+        def release(cls: Hashable) -> None:
+            self.first.setdefault((link, to_ns(self.env.now)), len(self.first))
+            resume(cls)
+
+        port.resume = release
 
     def _record(self, packet: Packet, link: int, far_end: Hashable) -> _Record:
         """The row of `packets.csv` for a packet on its first link."""
@@ -214,7 +227,7 @@ class Trace:
             if len(record.route) == record.hop:
                 record.route.append(link)
             assert record.route[record.hop] == link
-            self.first.setdefault((link, row[1]), len(self.arrivals))
+            self.first.setdefault((link, row[1]), len(self.first))
             return out.put(packet)
 
         return put
@@ -224,7 +237,7 @@ class Trace:
 
         Two outputs of one switch can finish in one nanosecond. Days then goes by their starts, and
         among equal starts by what made the output ready. First come the idle outputs, in the order
-        of the arrivals that woke them. Then come those that had just finished a packet, in the
+        of the packets or RESUMEs that woke them. Then come those that had just finished, in the
         order in which they finished, which is again that of the starts.
         """
         ranks: dict[tuple[int, int], int] = {}

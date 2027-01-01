@@ -2,13 +2,16 @@
 
 import json
 import tomllib
+from collections.abc import Hashable
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from ns.scheduler.base import Scheduler
 from ns.topos import rail
 from ns.topos.routing import all_shortest_paths, fat_tree_ecmp
+from ns.utils.schedule import to_ns
 from ns.utils.splitmix import mix
 from scripts.compare_days import first_difference
 from tests.exact.random_collective import exchanges, position, stage_hash
@@ -26,6 +29,28 @@ from tests.reference.scenarios.replay import (
 def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     simulate(load(name), tmp_path, flow_seeds(name))
     assert first_difference(FOLDER / name, tmp_path) is None
+
+
+def test_adaptive_pfc_sends_only_the_first_pause_and_last_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The packet files alone cannot distinguish two overlapping holds from one.
+    pauses, resumes = [], []
+    pause, resume = Scheduler.pause, Scheduler.resume
+
+    def stop(port: Scheduler, cls: Hashable) -> None:
+        pauses.append(to_ns(port.env.now))
+        pause(port, cls)
+
+    def wake(port: Scheduler, cls: Hashable) -> None:
+        resumes.append(to_ns(port.env.now))
+        resume(port, cls)
+
+    monkeypatch.setattr(Scheduler, "pause", stop)
+    monkeypatch.setattr(Scheduler, "resume", wake)
+    simulate(load("adaptive_pfc"), tmp_path)
+    assert pauses == [5166, 5167, 5246, 5247, 6666, 6667, 9332, 9333]
+    assert resumes == [5166, 5167, 8166, 8167, 8672, 8673, 11166, 11167]
 
 
 # One flow of two hosts at a switch. A packet of 1,000 bytes takes 1,000 ns, and the run ends sooner.
