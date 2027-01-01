@@ -95,13 +95,13 @@ A NACK or a timeout restarts transmission at the first unacknowledged byte. The 
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `flow` | A `Flow` with a positive integer `size` in bytes, an optional `start_time` in seconds, and no `finish_time`. | required |
-| `host` | The sending `Host`. | required |
-| `mtu` | Largest payload of a frame in bytes. | required |
-| `rto` | Retransmission timeout in seconds, 0 for none. | required |
-| `rate` | Pacing rate in bits/s, a whole number. Must stay unset with `cc`. | the host's rate |
+| `flow` | A `Flow` with a positive integer `size` in bytes, an optional `start_time` in seconds, and no `finish_time`. | Required |
+| `host` | The sending `Host`. | Required |
+| `mtu` | Largest payload of a frame in bytes. | Required |
+| `rto` | Retransmission timeout in seconds, 0 for none. | Required |
+| `rate` | Pacing rate in bits/s, a whole number. Must stay unset with `cc`. | The host's rate |
 | `window` | Most bytes in flight (sent and not acknowledged). 0 is no limit. | 0 |
-| `priority` | Priority of the data for PFC (priority flow control). Give it exactly when the host's PFC has its own classifier. | the flow ID |
+| `priority` | Priority of the data for PFC (priority flow control). Give it exactly when the host's PFC has its own classifier. | The flow ID |
 | `sink` | The receiver to register. | `None` |
 | `cc` | [`HPCC`](hpcc.mdx) or [`DCQCN`](dcqcn.mdx), one per flow. | `None` |
 | `variable_window` | Scale `window` with the DCQCN rate. Needs `cc` and a positive `window`. | `False` |
@@ -110,8 +110,8 @@ The sink, `RoCESink`:
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `host` | The receiving `Host`. | required |
-| `size` | Flow size in bytes, as on the sender. | required |
+| `host` | The receiving `Host`. | Required |
+| `size` | Flow size in bytes, as on the sender. | Required |
 | `ack_every_packets` | In-order frames per ACK. | 1 |
 | `nack_interval` | Least seconds between NACKs for the same missing byte. | 500e-6 |
 | `duplicate_ack` | Answer duplicates with an ACK. | `True` |

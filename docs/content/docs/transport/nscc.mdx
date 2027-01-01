@@ -82,7 +82,7 @@ A trimmed packet, and each packet that a timeout takes for lost, also takes its 
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `base_rtt_ns` | Round trip of a full packet on the longest path without queues. | required |
+| `base_rtt_ns` | Round trip of a full packet on the longest path without queues. | Required |
 | `target_qdelay_ns` | Target of the queueing delay. | `base_rtt_ns`, or 3/4 of it with trimming |
 | `qa_threshold_ns` | A longer delay also starts quick adapt. | 4 times `base_rtt_ns`, or never with trimming |
 

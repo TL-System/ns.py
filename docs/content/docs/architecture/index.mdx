@@ -7,11 +7,9 @@ Host `a` sends one packet over a switch to host `b`. This takes 12 µs of simula
 
 ns.py runs on SimPy, a library with a simulated clock and a queue of events. An event is something that happens at one instant, in ns.py usually a function to be called. SimPy takes the earliest event, sets the clock to its time, runs it, and takes the next one. Between two events nothing happens, so the clock jumps.
 
-You can use ns.py without knowing more than that. After this chapter you can also follow a packet through the code, say which of two events of the same instant comes first and why, and estimate how long a run will take.
+You can use ns.py without knowing more than that. After this chapter you can also follow a packet through the code, say which of two events of the same instant comes first and why, and see why one run takes longer than another.
 
-| Page | What it answers |
-| --- | --- |
-| [The way of a packet](packet.mdx) | Who calls whom between host `a` and host `b`? |
-| [Time and order](time.mdx) | What goes first when two things happen in the same nanosecond? |
-| [How ns.py saves events](events.mdx) | Why does a packet need one event for a link, and not six? |
-| [The code](code.mdx) | Which package does what, and where do you start reading? |
+- [The way of a packet](packet.mdx): who calls whom between host `a` and host `b`?
+- [Time and order](time.mdx): what goes first when two things happen in the same nanosecond?
+- [How ns.py saves events](events.mdx): why does a packet need one event for a link, and not six?
+- [The code](code.mdx): which package does what, and where do you start reading?

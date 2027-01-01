@@ -62,8 +62,8 @@ all-to-all of 48,000 bytes on 4 GPUs of one server: 3.750 µs
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `rate` | Link rate in bits/s, a positive whole number. | required |
-| `delay` | Propagation delay of one hop in seconds, at least 1 ns after rounding. | required |
+| `rate` | Link rate in bits/s, a positive whole number. | Required |
+| `delay` | Propagation delay of one hop in seconds, at least 1 ns after rounding. | Required |
 | `mtu` | Largest packet in bytes. | 1000 |
 | `model` | How the sends of an all-to-all share a port: `"port"` or `"load"`. | `"port"` |
 
@@ -98,7 +98,7 @@ For two GPUs on one server, call `nvls_all_reduce(2, 2000, head=0, reduce=37e-9)
 
 | Argument | Meaning | Default |
 | --- | --- | --- |
-| `ranks`, `size` | Number of ranks and whole vector in bytes. | required |
+| `ranks`, `size` | Number of ranks and whole vector in bytes. | Required |
 | `head` | Rank that stands for the switch. | 0 |
 | `reduce` | Reduction time in seconds per stripe. | 0 |
 | `heads` | Distinct ranks that take turns as head. Used in place of `head`. | `None` |

@@ -57,9 +57,9 @@ Each of the six steps takes 6.72 µs: 4 µs to send a block of 4,000 bytes, and 
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `net` | The `Network` that carries the messages. | required |
-| `messages` | The schedule. | required |
-| `hosts` | Host labels in rank order. | required |
+| `net` | The `Network` that carries the messages. | Required |
+| `messages` | The schedule. | Required |
+| `hosts` | Host labels in rank order. | Required |
 | `tcp` | Function that makes the TCP sender and sink of a flow. | TCP Reno, 1,000-byte MSS (largest payload of a segment), initial window of two segments |
 | `first_flow` | Flow ID of message 0. | 0 |
 | `compute` | Seconds that every rank computes before its first send. | 0 |
@@ -91,6 +91,6 @@ Every message between two hosts takes the same shortest path, and its replies fo
 ## Details
 
 - A RoCE sender is created with the collective and takes its place on the network card in flow order, then waits for its release. A TCP connection is opened when its message is ready.
-- A hand-written list of [`Message`](../../../../ns/collectives/message.py) objects works too. `id` is the index in the list, and `after` may only name messages that the sending rank sends or receives. Cycles are refused.
+- You can also [write a schedule by hand](schedules.mdx#write-your-own).
 - Pass the schedule object that a function returned. A copy made with `list(...)` or a slice loses the settings that [NVLink](nvlink.mdx) needs.
 - To repeat a Days run, create the collectives in flow order, so that each host reserves packet IDs in the same order. Days shows a start marker before the first send: `compute=1e-9` gives each rank a timer of one nanosecond with its own packet ID.

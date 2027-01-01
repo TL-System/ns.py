@@ -61,7 +61,7 @@ Every switch output gets a second queue, the high queue. It holds the trimmed pa
 
 | Argument of `Trim` | Meaning | Default |
 | --- | --- | --- |
-| `capacity` | Most bytes in the high queue when a trimmed packet joins it. The specification recommends one bandwidth-delay product. | required |
+| `capacity` | Most bytes in the high queue when a trimmed packet joins it. The specification recommends one bandwidth-delay product. | Required |
 | `size` | Bytes of a trimmed packet, at least 64. | 64 |
 | `control_capacity` | Most bytes in the high queue when a control packet joins it. At least `capacity`. | `capacity` |
 

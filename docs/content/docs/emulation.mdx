@@ -24,7 +24,15 @@ uv run python examples/real_traffic/proxy.py 5000 localhost 10000 tcp
 uv run python examples/real_traffic/tcp_echo_client.py localhost 5000
 ```
 
-The server listens on port 10000 on localhost, the proxy listens on port 5000 and redirects all traffic to `localhost:10000`, and the client sends one message to port 5000.
+The server listens on port 10000 on localhost, the proxy listens on port 5000 and redirects all traffic to `localhost:10000`, and the client sends one message to port 5000. The echo comes back after the two wires:
+
+```text
+Sent "This is a new message.  It will be echoed." at time 0.00
+Received "b'This is a new message.  It will be echoed.'" at time 0.20.
+Disconnecting.
+```
+
+For UDP the three programs are:
 
 ```sh
 # UDP
@@ -48,7 +56,7 @@ curl -v https://localhost:5000 --insecure
 
 ## Write your own
 
-Use a **plain `simpy.Environment`**, as the example does. The polling process already waits on real sockets, so a `RealtimeEnvironment` would add a second pacing mechanism. Call `close()` on both proxies in a `finally` block: stopping the environment alone does not close sockets. These components are small emulation adapters, not models of the TCP protocol and not a production proxy server.
+Two proxies and the network between them make a program:
 
 ```python
 env = simpy.Environment()
@@ -66,12 +74,18 @@ finally:
     server.close()
 ```
 
+- Use a plain `simpy.Environment`. The proxies already wait for the real clock, and a `RealtimeEnvironment` would wait a second time.
+- Close both proxies in a `finally` block. The end of the run does not close their sockets.
+- Call all methods of the proxies from the thread that runs the simulation.
+
+The proxies carry bytes. They are not a model of TCP, and not made for use as a proxy server in production.
+
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `env` | A plain `simpy.Environment`. | required |
-| `element_id` | ID of the proxy, written as `src` of its packets. | required |
+| `env` | A plain `simpy.Environment`. | Required |
+| `element_id` | ID of the proxy, written as `src` of its packets. | Required |
 | `listen_port` | `ProxyPacketGenerator` only: the port on localhost. | 3000 |
-| `destination` | `ProxySink` only: `(host, port)` of the real server. | required |
+| `destination` | `ProxySink` only: `(host, port)` of the real server. | Required |
 | `packet_size` | Most bytes of one TCP receive, and so of one packet. | 40960 |
 | `protocol` | `"tcp"` or `"udp"`. | `"tcp"` |
 | `debug` | Print each packet. | `False` |
@@ -80,36 +94,31 @@ finally:
 Lost or reordered TCP chunks are not repaired, so bytes would be missing from the stream. A proxy also reads as fast as the application writes, so a long queue forms in front of a slow link. With `tcp`, give the simulated path no loss and no limit on its queues. To study loss recovery, use the [modeled TCP sender and receiver](transport/tcp.mdx), or `udp`, where applications expect loss.
 </Callout>
 
-## Payloads and flows
+## Packets and flows
 
-- A TCP receive yields a chunk of at most `packet_size` bytes. TCP is a byte stream: writes of the application can be split or joined, so simulated packet boundaries do not keep application messages.
-- UDP receives a whole IPv4 datagram, with room for up to 65,535 bytes, whatever `packet_size` is, so a smaller TCP limit cannot cut UDP traffic.
-- `Packet.size` is always the length of the payload in bytes, so the link's `8 * size / rate` serialization counts real bytes (`rate` in bits/s). Protocol headers are not included.
-- The listening proxy gives increasing integer flow IDs to TCP connections and to UDP client `(address, port)` pairs. An ID does not depend on the client's port alone.
-- Return packets must keep `flow_id`. The sink has a separate connected socket for every flow, also with UDP, so replies from the server reach the right client.
-- UDP address associations and sockets stay until you shut down: UDP has no end-of-stream signal, and the adapter does not expire idle flows.
-- `payload=None` marks the end of a TCP stream. It closes the whole flow and is not counted in the sink's statistics. An empty UDP payload `b""` is a valid datagram, is forwarded and counts as a data packet of zero bytes.
-- TCP half-close is not supported: when the client ends its stream, the return path closes too, even if the server still has responses on the way. When the server ends its stream, it is forwarded as a close marker.
-- Closed TCP IDs are kept until the proxy shuts down, so that packets still on the simulated path cannot reopen a flow after an end of stream, a close marker or a socket error. UDP IDs are not retired.
+- **TCP.** Each read from the socket gives one packet of at most `packet_size` bytes. TCP is a stream of bytes, so one write of an application can become several packets, or several writes one packet.
+- **UDP.** Each datagram is one packet, with up to 65,535 bytes. `packet_size` does not limit it.
+- **Size.** `packet.size` is the number of payload bytes, and a link needs `8 * size / rate` seconds for it. Headers are not counted.
+- **Flow ID.** The listening proxy numbers the TCP connections, and for UDP the pairs of client address and port. Replies must keep the `flow_id`. The sink has a socket of its own for every flow, so each reply reaches the right client.
+- **End of a stream.** A packet with `payload=None` marks the end of a TCP stream. It closes the flow in both directions and does not count in the statistics. So a client that closes only its half of a connection loses the replies that are still on the way. An empty UDP datagram, `b""`, is a packet of zero bytes and not an end.
+- **After the end.** The proxy remembers the IDs of closed TCP flows, so a late packet cannot open one again. UDP has no end, so its sockets stay open until `close()`.
 
-## Timing and shutdown
+## Real time
 
-Packets that a proxy creates carry `packet.realtime`, an **absolute `time.monotonic()` time** in seconds. Ordinary packet timestamps stay in simulation seconds. At `put()`, the proxy computes a real-time deadline, `packet.realtime + max(0, env.now - packet.time)`, so nothing is delivered before its simulated path delay has passed on the real clock. A plain `Packet` has `realtime=0` and is due at once. If you set `realtime` yourself, use the same absolute monotonic clock, not a time relative to when a proxy was created. So the two proxies may start at different times.
+A proxy never delivers a packet before the simulated delay has also passed on the real clock. It notes the real time at which it received the bytes, in `packet.realtime`, and adds the time that the packet spent in the simulation. Packets with equal deadlines keep their order, and so do the packets of a flow. `realtime` is a value of `time.monotonic()` in seconds. A plain `Packet` has 0 there and is due at once. If you set it yourself, use the same clock.
 
-A SimPy process polls the sockets and drains a heap of deadlines. Equal deadlines keep their order of insertion, and deadlines within a flow never move backwards, so accepted data stays ahead of a later close marker.
+The simulation goes on as follows. In each round a proxy waits for a socket for at most 1 ms (`poll_interval`), and reads what has arrived for at most another 1 ms. Meanwhile the simulated time stands still. Then it catches up with the real time since the start of `env.run()`, and it never runs ahead. So a simulated link has the rate that you gave it, also for real programs: 4 MB over a link of 8 Mbit/s take 4 seconds. Expect a few milliseconds of extra delay, and more if the simulation cannot keep up with heavy traffic.
 
-In each round a proxy waits at most 1 ms for a socket (`poll_interval`), then reads everything that has arrived, for at most another 1 ms. Simulation time stands still meanwhile. Then it catches up with the real time passed since `env.run()` began, and it never runs ahead. So a simulated link has the rate you gave it, also for real applications: 4 MB over an 8 Mbit/s link take 4 seconds. This is approximate emulation, not nanosecond real-time scheduling. Expect a few milliseconds of extra delay, and more if the simulation cannot keep up with heavy traffic. Call all proxy methods on the simulation thread.
-
-`close()` can be called more than once. It closes the sockets the proxy owns at once, clears UDP associations and retired TCP IDs, and cancels all queued sends. Later `put()` calls do nothing. The polling process ends at its next scheduled wakeup. There are no background threads or timer callbacks. Socket resources grow with the number of active flows, and the adapter adds no admission limits.
+`close()` closes the sockets at once and forgets the packets that were waiting. You can call it more than once, and a later `put()` does nothing. The polling process ends at its next round. No threads stay behind.
 
 ## Slow readers and errors
 
-An application may read slowly, or stop for a while, like a browser with a paused video. TCP bytes that it has not taken wait in memory, in order, and the other flows go on. If the other end closes meanwhile, the flow closes after its last byte. There is no limit on these bytes, and nothing tells the sender to slow down.
+An application may read slowly, or stop for a while, like a browser with a paused video. The TCP bytes that it has not taken wait in memory, in order, and the other flows go on. If the other end closes meanwhile, the flow closes after its last byte. There is no limit on these bytes or on the number of flows, and nothing tells the sender to slow down.
 
-A TCP send or receive error closes that flow, cancels its queued work and sends a close marker. If the server cannot be reached, the proxy issues a Python warning and closes that client's connection. Other flows and later clients are not affected. Connecting has a timeout of one second after the address is resolved, and resolving a host name is not bounded by it. For bounded local runs, use a numeric loopback address and a server that you configured.
+If a TCP socket fails, its flow is closed at both ends. If the server cannot be reached, the proxy gives a Python warning and closes the connection of this client. Other flows go on. Connecting gives up after one second, but looking up the name of a host can take longer, so use a numeric address for a test.
 
 ## Statistics
 
-`ProxySink` is also a [`PacketSink`](../../../ns/packet/sink.py) for simulated arrivals. By default it keeps only the packet and byte counters, keyed by `packet.src`. Pass `rec_waits` or `rec_arrivals` to record more. Arrivals are gaps between packets unless `absolute_arrivals=True`. `rec_flow_ids=True` uses the flow ID as the key. These statistics describe arrival at the simulated sink, including payloads whose real delivery fails or is discarded after the TCP flow has closed. They do not prove that the remote application consumed them.
+`ProxySink` is also a [`PacketSink`](../../../ns/packet/sink.py), with `packet.src` as the key. By default it keeps only the counters of packets and bytes. `rec_waits` and `rec_arrivals` record more, `rec_flow_ids=True` takes the flow ID as the key, and `absolute_arrivals=True` records times in the place of the gaps between them. The sink counts a packet when it arrives in the simulation. This does not show that the real server has received it.
 
-Days, the simulator that ns.py [compares with](days/check.mdx), has no real sockets, so the proxies are checked with bounded local sockets and independent invariants, not against Days.
+Days has no emulation mode, so the tests check the proxies with real sockets on localhost.

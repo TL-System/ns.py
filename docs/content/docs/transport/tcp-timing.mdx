@@ -53,95 +53,82 @@ Arrived: 246 bytes, delivered: 123
 
 The timer starts with 1 second, its value before the first measurement. The sink saw 246 bytes arrive and delivered 123 of them.
 
-## Units and segments
+## Segments
 
-Sequence numbers, data sizes, congestion windows and in-flight counts are bytes. TCP segments contain whole bytes and follow the controller's positive integer `mss` (512 if the controller has none).
+Sequence numbers, sizes, windows and the data on the way are counted in whole bytes. A segment has at most `mss` bytes of data.
 
-- A finite flow's final segment contains exactly the remaining bytes.
-- An application write is sent at once if the window allows it, even when it is shorter than a segment.
-- If a segment does not fit into the remaining window, CUBIC waits until it does, while Reno and DCTCP send the part that fits.
-
-Generic packet and link sizes can still be floats. The rules of TCP's byte stream are stricter.
+- The last segment of a flow has exactly the bytes that are left.
+- What an application writes is sent at once if the window allows it, also if it is shorter than a segment.
+- If a segment does not fit into what is left of the window, CUBIC waits until it does. Reno and DCTCP send the part that fits.
 
 ## When the sender transmits
 
-`Flow.start_time` and `finish_time` are absolute simulation seconds. An omitted finish time is unbounded.
+The sender looks whether it may send at its start, at each write of the application and at each ACK. It then sends as much as it has and as the window allows. `start_time` and `finish_time` of the `Flow` are times of the simulation, in seconds.
 
-The sender sends directly on a start, an application write or an ACK, whenever its application bytes and window permit. A future application write has one wakeup, and a due write needs none.
+From `finish_time` on, no new data is sent, even if an application write or an ACK comes at exactly this time. So the end of the data may never leave. What was sent before is still repeated until it has arrived.
 
-`finish_time` is exclusive for **new** data: an application write or an ACK at that time cannot send new bytes. Bytes already sent are still retransmitted and drained after it, since retransmissions are recovery actions. The finite application volume caps the bytes written and sent. Reaching the finish time may leave the end of the application's data unsent.
-
-The plain SimPy event `sender.action` signals the last new send or the finish time. It does not wait for the last ACK.
+The event `sender.action` happens when the last new data is sent, or at the finish time. It does not wait for the last ACK.
 
 ## What the receiver acknowledges
 
-`TCPSink.recv_buffer` stores sorted, merged half-open byte intervals `[start, end)`. Adjacent ranges merge, overlapping bytes are not counted twice, and a gap prevents the cumulative ACK frontier `next_seq_expected` (`RCV.NXT`, the first missing byte) from advancing. The merged `[0, RCV.NXT)` range stays in the buffer to absorb late duplicates. It records which ranges arrived, and stores no application data.
+The receiver remembers which bytes have arrived. Each segment, also a repeated one or one beyond a gap, gets an ACK of 40 bytes at once. Its number is the first byte that is missing, `next_seq_expected`.
 
-| Value | Counts |
+| Value of the sink | What it counts |
 | --- | --- |
-| `bytes_delivered` | Unique contiguous application bytes. A read-only view of `RCV.NXT`. Data beyond a gap waits for the gap to close. |
-| `packets_received`, `bytes_received`, `arrivals`, `waits` | Every physical arrival, including repeated data after the loss of an ACK. |
+| `bytes_delivered` | The bytes from the start up to the first gap, each once. |
+| `packets_received`, `bytes_received`, `arrivals`, `waits` | Every segment that arrives, also one that has arrived before. |
+| `recv_buffer` | The ranges that have arrived, as sorted pairs of the first byte and the byte after the last. It has no data in it. |
 
-So a 123-byte segment received twice counts 246 physical bytes and delivers 123 application bytes. Delivery counting does not depend on whether arrivals and waits are recorded.
-
-Every data arrival produces an immediate 40-byte cumulative ACK (one that covers every byte before its number), including duplicates and data out of order.
-
-- With a host at each endpoint, ACKs keep the data flow ID and share the host's transmit queue with data. Without a host they use the data flow ID plus 10000.
-- `Packet.packet_id` remains the byte offset, and the host assigns a distinct `uid` to every attempt and every ACK.
-- A sender accepts its own ACKs within the range of bytes it has sent. Stale, unrelated, non-integer and future ACKs release nothing.
-- The receiver echoes each attempt's `sent_time`. It does not estimate RTT or RTO.
+- If both ends have a host, an ACK has the flow ID of the data and waits in the same queue of its card as data. Without a host its flow ID is that of the data plus 10000.
+- `packet.packet_id` is the number of the first byte. The host gives each transmission and each ACK a `uid` of its own.
+- The sender ignores an ACK that is old, of another flow, or for bytes that it has not sent.
+- The ACK brings back `sent_time`, the time at which this transmission of the segment was sent.
 
 ## What the sender keeps
 
-Each sender keeps the state of every outstanding segment, keyed by the sequence number of its first byte. An attempt is one transmission of a segment.
+The sender remembers each segment until all of it is acknowledged.
 
-- Every new send or retransmission emits a fresh `Packet`. Attempts already queued stay unchanged when an ACK retires or trims the sender's state.
-- A partial ACK leaves only the unacknowledged end of a segment to be recovered.
-- Bytes in flight are the unique sent bytes beyond `SND.UNA` (the oldest unacknowledged byte), so a retransmission does not count twice.
-- `Packet.time` is the time of the **first** transmission on every attempt of the same range, so the waits of a sink include the recovery delay. The sender records the time of the latest attempt separately. An ACK may echo `Packet.time` for compatibility, but the sender never uses that echo as an RTT measurement.
-- A send records its byte state and arms the timer before it forwards the data, so a `TCPSink.put()` connected directly can safely acknowledge the new send within the same call.
+- Each transmission is a new `Packet`. One that still waits in a queue does not change when an ACK arrives.
+- If an ACK covers a part of a segment, only the rest is repeated.
+- The bytes in flight are those sent and not acknowledged, each counted once, also if it was sent twice.
+- `packet.time` is the time of the **first** transmission, also in a repeated packet. So the waits of a sink include the time of the repair.
+
+The sender notes what it has sent and starts the timer before it passes the packet on. So a sink can be connected to it directly, and its ACK may come back within the same call.
 
 ## Loss recovery
 
-Each connection has one retransmission timer, for its oldest outstanding range.
+Each connection has one timer, for the oldest data that is not acknowledged. RTO is the time after which it expires.
 
 | Event | What happens |
 | --- | --- |
-| A later new segment is sent | The deadline does not move. |
-| An ACK advances | The timer restarts from the current time, for the oldest range that remains. A completed flow stops it. |
-| The timer expires | Only the oldest range is retransmitted, and the RTO doubles. |
-| Third duplicate ACK | Fast recovery starts: the first hole is retransmitted and the timer restarts. Nothing happens while an earlier loss is still being repaired. |
-| Partial ACK or extra duplicate ACK in fast recovery | One fresh segment may be released. |
-| Partial ACK in fast recovery | The next hole is retransmitted. The recovery frontier stays. |
-| ACK that covers the bytes outstanding at entry | Fast recovery ends. |
-| Advancing ACK below the recovery point after a timeout | The next hole is retransmitted too. |
+| New data is sent while other data is on its way | The timer goes on as it is. |
+| An ACK covers new data | The timer starts again from now. If nothing is left, it stops. |
+| The timer expires | The oldest segment is repeated, and the RTO doubles. |
+| Third duplicate ACK | Fast recovery starts: the first missing segment is repeated, and the timer starts again. While an earlier loss is still being repaired, nothing happens. |
+| In fast recovery, a further duplicate ACK, or an ACK for a part of the data | One new segment may be sent. |
+| In fast recovery, an ACK for a part of the data | The next missing segment is repeated. |
+| An ACK for all data that was on its way at the start | Fast recovery ends. |
+| After a timeout, an ACK for a part of the data that was on its way | The next missing segment is repeated too. |
 
-At fast retransmit and timeout the sender counts at most one window of the bytes in flight. In fast recovery it uses the old threshold as the window, since duplicate ACKs have added to the window. Even after the ACK that ends recovery, many more bytes can still be in flight than the window allows.
+Two rules limit the new threshold and the window:
 
-At a timeout the window falls to one segment. If the sender is still repairing a loss, the new threshold cannot exceed the old one (RFC 5681 section 4.3). If the timer expires again for the same segment, the threshold stays the same (section 3.1). CUBIC also keeps the window it saved at the last cut, including any fraction of a byte (RFC 9438 section 4.1.2).
+- At a loss, the sender counts the bytes in flight, but no more than one window. In fast recovery it takes the old threshold as the window, because the duplicate ACKs have made the window larger. When recovery ends, more bytes can still be in flight than the window allows.
+- At a timeout the window falls to one segment. While a loss is being repaired, the threshold does not rise (RFC 5681, section 4.3). If the timer expires again for the same segment, it does not change (section 3.1), and CUBIC keeps the window that it noted at the last cut (RFC 9438, section 4.1.2).
 
-The send loop finishes the current `put()` before it retransmits, and checks that the requested range is still missing.
+## The timeout
 
-## RTT and RTO
+The round-trip time (RTT) is the time from the `sent_time` in an ACK until now, and at least 1 ns. Since each ACK says which transmission it answers, a repeated segment gives a valid time as well. If you build an ACK by hand without `sent_time`, only an ACK for exactly one whole segment that was sent once gives a time.
 
-The RTT (round-trip time) sample is the current time minus the echoed `sent_time` of the attempt, at least 1 ns. With zero delay between sender and receiver, a sample is that 1 ns.
+The rules are those of RFC 6298, with a smoothed time SRTT and its variation RTTVAR:
 
-`TCPSink` always sets the echo. For an ACK without it, such as one built by hand, Karn's rule applies: only an ACK for exactly one complete outstanding segment that was never retransmitted or partially acknowledged gives a sample. An ACK that spans several segments is ambiguous. An ambiguous ACK keeps the current backed-off RTO.
+- The RTO is `SRTT + max(0.001, 4 * RTTVAR)` in seconds, at least 1 and at most 60.
+- Before the first measurement it is 1 second.
+- The first RTT sets SRTT to the RTT and RTTVAR to half of it. Each later one moves first RTTVAR and then SRTT.
+- After a timeout the doubled value stays, up to 60 seconds, until an ACK gives a new measurement.
 
-The calculation follows RFC 6298:
+Both averages are rounded down to whole nanoseconds, as in Days.
 
-- The first sample sets SRTT (the smoothed RTT) to the RTT and RTTVAR (its variation) to RTT/2.
-- Later samples update RTTVAR, using the previous SRTT, and then SRTT.
-- RTO is `SRTT + max(G, 4 * RTTVAR)`, clamped to 1 to 60 seconds, with `G = 0.001` seconds.
-- RTO starts at 1 second. Doubling also stops at 60 seconds.
-
-`G` limits the uncertainty term of the estimator, not the clock of SimPy. Each average is floored to whole nanoseconds, for Reno, CUBIC and DCTCP alike. The sampling and the integer averages are those of Days.
-
-## Events at the same time
-
-An ACK that arrives at the retransmission deadline cancels the timeout, whichever of the two events was scheduled first.
-
-`env.run(until=t)` with a number stops before ordinary events at `t`. To check a run, observe past the boundary and drain past backed-off deadlines, or a run that was cut off looks like lost transport work.
+An ACK that arrives in the nanosecond in which the timer would expire [comes first](../architecture/time.mdx#four-phases-in-one-nanosecond), and nothing is repeated. If you stop a run with `env.run(until=t)`, a repair can still be under way: an RTO that has doubled a few times is long.
 
 ## What the models leave out
 

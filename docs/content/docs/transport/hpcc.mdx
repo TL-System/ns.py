@@ -88,8 +88,8 @@ The controller follows Li et al. (SIGCOMM 2019, Algorithm 1): from two stamps it
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | required |
-| `max_rate` | Highest rate in bits/s, the rate of the host link. | required |
+| `base_rtt_ns` | Round-trip time of the unloaded network, in ns. | Required |
+| `max_rate` | Highest rate in bits/s, the rate of the host link. | Required |
 | `mtu` | Payload bytes of a full packet. Kept for compatibility with earlier calls. | 1000 |
 | `target_ppm` | Target utilization of the busiest link, in parts per million. | 950,000 |
 | `ai_bytes` | Additive step of the window, in bytes. | 80 |

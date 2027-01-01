@@ -88,7 +88,7 @@ Two packets on different paths meet different queues, so a later one can arrive 
 | --- | --- | --- |
 | `mode` | `"permute"`, `"random"`, `"ecmp"` or `"feedback"`. | `"permute"` |
 | `seed` | Integer that changes all choices. | 0 |
-| `flow_key` | Integer that identifies the flow. | the flow ID |
+| `flow_key` | Integer that identifies the flow. | The flow ID |
 | `entropy_count` | Number of entropy values, 1 to 65536. Required for `"ecmp"` and `"feedback"`. | `None` |
 | `hold` | `"feedback"` only: seconds to skip a marked value, at least 1 ns after rounding. | `None`, required |
 | `saturated_pct` | `"feedback"` only: integer from 1 to 100. | `None`, required |

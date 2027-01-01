@@ -92,7 +92,7 @@ The controller, `DCQCN`:
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `max_rate` | Highest rate in bits/s, a whole number, normally that of the link. | required |
+| `max_rate` | Highest rate in bits/s, a whole number, normally that of the link. | Required |
 | `rate` | Initial rate in bits/s, at least 3. | `max_rate` |
 | `min_rate` | Lowest rate in bits/s that a cut can reach, at least 3. An initial rate below it takes its place. | 100 Mbit/s |
 | `g` | Gain of the average `alpha`, from 0 to 1. Pass a decimal string to keep every digit. | 1/256 |
@@ -108,9 +108,9 @@ The source, `DCQCNSource`:
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `flow` | `size` in bytes, and `start_time` and an exclusive `finish_time` in seconds. | required |
-| `cc` | The controller. | required |
-| `host` | The sending `Host`. | required |
-| `mtu` | Largest packet in bytes. | required |
-| `pacing_interval` | Length of a tick in seconds. | one MTU at `cc.max_rate`, rounded up to whole ns |
+| `flow` | `size` in bytes, and `start_time` and an exclusive `finish_time` in seconds. | Required |
+| `cc` | The controller. | Required |
+| `host` | The sending `Host`. | Required |
+| `mtu` | Largest packet in bytes. | Required |
+| `pacing_interval` | Length of a tick in seconds. | One MTU at `cc.max_rate`, rounded up to whole ns |
 | `sink` | A `DCQCNSink` to register for this flow. | `None` |

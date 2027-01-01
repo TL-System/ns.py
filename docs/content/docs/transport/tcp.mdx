@@ -74,9 +74,9 @@ The sender and the flow:
 
 | Argument | Meaning | Default |
 | --- | --- | --- |
-| `env` | The SimPy environment. | required |
-| `flow` | The `Flow`. `size` is a whole number of bytes (`None` for no limit). `start_time` and `finish_time` are absolute simulation seconds. | required |
-| `cc` | The congestion control object. | required |
+| `env` | The SimPy environment. | Required |
+| `flow` | The `Flow`. `size` is a whole number of bytes (`None` for no limit). `start_time` and `finish_time` are absolute simulation seconds. | Required |
+| `cc` | The congestion control object. | Required |
 | `element_id` | A name used in debug output. | `None` |
 | `debug` | Print sends and ACKs. | `False` |
 | `host` | The `Host` that the sender runs on. It registers the sender by flow ID and supplies the transmit queue. Without one, connect `sender.out` yourself. | `None` |

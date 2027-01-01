@@ -62,7 +62,7 @@ All functions are in `ns.collectives`. `ranks` is the number of ranks and `size`
 | `hierarchical_all_reduce` | Each has the whole sum, added up inside each server first. | `gpus_per_server` (required, divides `ranks`) |
 | `nvls_all_reduce` | Each has the whole sum, added up by the switch inside a server. | see [NVLink](nvlink.mdx) |
 
-Each example works out its time by hand. AllReduce in a ring is in [`allreduce.py`](../../../../examples/allreduce.py).
+Each example works out its time by hand.
 
 ### Channels
 
@@ -85,7 +85,7 @@ A channel is one ring, given as a permutation of the ranks in the order around t
 
 | Argument | Meaning | Default |
 | --- | --- | --- |
-| `seed` | Seed of the random draws. | required |
+| `seed` | Seed of the random draws. | Required |
 | `tokens` | Tokens of each rank. | 16 |
 | `topk` | Distinct experts that each token picks. | 2 |
 | `experts_per_rank` | Experts on each rank. | 2 |

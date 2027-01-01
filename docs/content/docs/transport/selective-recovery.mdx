@@ -97,14 +97,14 @@ Yielding `sender.action` gives `True` on the final ACK and `False` on exhaustion
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `flow` | A `Flow` with the same size as the sink. | required |
-| `host` | The sending `Host`. | required |
-| `sink` | A fresh `SelectiveRoCESink`. | required |
-| `rto` | Initial retransmission timeout in seconds, positive. | required |
+| `flow` | A `Flow` with the same size as the sink. | Required |
+| `host` | The sending `Host`. | Required |
+| `sink` | A fresh `SelectiveRoCESink`. | Required |
+| `rto` | Initial retransmission timeout in seconds, positive. | Required |
 | `retry_limit` | Positive number of consecutive timeouts that trigger repairs. The next one ends the flow. | 3 |
-| `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | the host's rate |
+| `rate` | Pacing rate in bits/s. Must stay unset with `cc`. | The host's rate |
 | `window` | Most bytes of new data in flight. 0 is no limit. | 0 |
-| `priority` | Priority of the data for PFC (priority flow control). | the flow ID |
+| `priority` | Priority of the data for PFC (priority flow control). | The flow ID |
 | `cc` | [`DCQCN`](dcqcn.mdx) or [`NSCC`](nscc.mdx). HPCC is not supported, as it requires Go-back-N. | `None` |
 | `variable_window` | Scale `window` with the DCQCN rate. | `False` |
 
@@ -112,9 +112,9 @@ The sink, `SelectiveRoCESink`:
 
 | Parameter | Meaning | Default |
 | --- | --- | --- |
-| `host` | The receiving `Host`. | required |
-| `size` | Flow size in bytes. | required |
-| `mtu` | Payload bytes of a full frame. | required |
+| `host` | The receiving `Host`. | Required |
+| `size` | Flow size in bytes. | Required |
+| `mtu` | Payload bytes of a full frame. | Required |
 | `reorder_packets` | The reorder window in frames, from 1 to 32,640. | 64 |
 | `ack_size` | Bytes of a reply, at least 32. | 64 |
 | `rec_arrivals`, `rec_waits` | What to record. | `True` |

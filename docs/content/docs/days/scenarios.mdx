@@ -28,14 +28,14 @@ RoCE is a transport that runs on the network card. The settings are in `[flow.tr
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `congestion_control` | `"dcqcn"`, `"none"` (fixed rate), `"hpcc"` or `"swift"`. | `"dcqcn"` |
-| `retransmit_timeout_ns` | Retransmission timeout, 0 for no timer. Required. | none |
+| `retransmit_timeout_ns` | Retransmission timeout, 0 for no timer. Required. | None |
 | `recovery` | `"go_back_n"` or `"selective"`. | `"go_back_n"` |
 | `ack_every_packets` | Frames per ACK. | 1 |
 | `nack_interval_ns` | Least time between NACKs (reports of a gap) for the same byte. | 500,000 |
 | `duplicate_ack` | Answer a duplicate with an ACK. | `true` |
 | `ack_size_bytes` | Size of an ACK. | 64 |
 | `window_bytes`, `variable_window` | Window in bytes (0 is no limit), and whether DCQCN scales it. | 0, `false` |
-| `feedback_priority` | PFC priority of the replies, 0 to 7. | the flow's `priority` |
+| `feedback_priority` | PFC priority of the replies, 0 to 7. | The flow's `priority` |
 
 ### Go-back-N
 
@@ -63,7 +63,7 @@ Set `congestion_control = "hpcc"` and give `base_rtt_ns` in `[flow.traffic.hpcc]
 | `ai_bytes` | 80 bytes |
 | `max_stage` | 5 |
 | `min_rate_bps` | 100,000,000, or `max_rate_bps` if lower |
-| `max_rate_bps` | the host link |
+| `max_rate_bps` | The host link |
 | `int_bytes_per_hop` | 0 |
 
 Like fixed-rate RoCE, HPCC sorts with interval zero. Fixed-rate flows come first on a tie. Omitted rate bounds sort as zero before the host link supplies the default maximum rate.
