@@ -1072,8 +1072,55 @@ def sweep(c):
     a.label(0.68, 4.5, "theory", "quiet", "end")
 
 
+def quickstart(c):
+    """The queue of the switch in the quickstart, for three sizes."""
+    queue = 'net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]'
+    run = program(
+        "quickstart",
+        "two_flows.py",
+        [
+            ("def run(buffer_size):", "curves = []\n\n\ndef run(buffer_size):"),
+            (
+                "    env.run()\n",
+                (
+                    f"    q = {queue}\n    curves.append("
+                    "watch(env, lambda: q.packet_count, lambda: q.packets_dropped))\n"
+                ),
+            ),
+        ],
+    )
+    sizes = (10, 100, 1000)
+    for k, (size, (count, dropped)) in enumerate(zip(sizes, run["curves"], strict=True)):
+        last = k == 2
+        top = 34 + k * 140
+        most = max(value for _, value in count)
+        a = c.axes(
+            56, top, 628, 88, (0, 200), (0, most), range(0, 201, 50) if last else (), (0, most),
+            "time (ms)" if last else "", f"room for {size}",
+        )  # fmt: skip
+        early = [(time / 1e3, value) for time, value in count if time <= 2e5]
+        a.line(
+            [*thin(early, 0.2), (200, early[-1][1])],
+            "queue",
+            steps=True,
+            width=2,
+            fill="queue.pale",
+        )
+        drops = [
+            time / 1e3
+            for (_, before), (time, after) in itertools.pairwise(dropped)
+            if after > before and time <= 2e5
+        ]
+        shown = []
+        for time in drops:
+            if not shown or time - shown[-1] > 4:
+                shown.append(time)
+        a.crosses([(time, most) for time in shown], 6)
+
+
 # The function that draws, and the height.
 PLOTS = {
+    "quickstart-queue": (quickstart, 480),
     "sources": (sources, 300),
     "monitors": (monitors, 380),
     "shared-places": (shared_places, 530),

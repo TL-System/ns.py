@@ -77,6 +77,19 @@ The third argument is a list indexed by class number, or a dictionary from class
 
 For a plain FIFO link use a [`Port`](../../../../ns/port/port.py), which needs one event for each packet. A `FIFOServer` is for a FIFO link with marks, flow control or [a shared buffer](../building/shared-buffers.mdx) behind another stage.
 
+## What a fair order protects
+
+A scheduler decides who goes first, and not who gets a place. In [`fair_packet_switch.py`](../../../../examples/fair_packet_switch.py), flow 0 asks for a quarter of a link and flow 1 for twice the link. This is what arrives, and the mean time in the switch, with a FIFO queue and with DRR:
+
+```text title="Output"
+                          flow 0             flow 1
+SimplePacketSwitch, 20      4 of 25    8.5 ms  115 of 200  17.5 ms
+FairPacketSwitch, 20        4 of 25    1.0 ms  115 of 200  17.7 ms
+FairPacketSwitch, None     25 of 25    1.6 ms  200 of 200  71.1 ms
+```
+
+With DRR, a packet of flow 0 no longer waits behind those of flow 1. But both flows share the 20 places of the output, and flow 1 takes each place that becomes free. So flow 0 loses as many packets as before. Without a limit it loses nothing. To keep a limit and lose nothing, slow down the sender, with [marks](ecn.mdx) or [pauses](pfc.mdx).
+
 ## Classes
 
 By default each flow is a class of its own. With a function `flow_classes` you decide: it gets the packet when it arrives and returns its class. The flow ID stays as it is, so routing does not change. If you have more flows than weights, `lambda packet: packet.flow_id % len(weights)` deals the flows out to the classes, which is what Days does.

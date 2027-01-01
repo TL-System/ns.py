@@ -61,6 +61,8 @@ The link sends one packet per millisecond, and four arrive in that time. Without
   alt="Two plots of the packets in the chain over time. As two stages, the number rises to ten within 2.5 ms and then falls by one each millisecond until 12 ms. As one buffer, it never passes four, crosses mark six dropped packets, and it is zero at 6 ms."
 />
 
+[`shared_buffer.py`](../../../../examples/shared_buffer.py) also prints the most packets in the chain and the time of the last arrival.
+
 You can build a queueing system this way from simple parts: a limit or RED in front, a shaper, one or two levels of schedulers. Each part does one thing, and a packet takes one place on its way through all of them. Chapter 3 [puts such systems together](../queues/stages.mdx). Days does not have this feature.
 
 ## Rules of a chain

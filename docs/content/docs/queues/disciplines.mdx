@@ -7,7 +7,7 @@ Why does DRR send one packet of class 0 first and then three of class 1? Each di
 
 ## Static priority
 
-`SPServer` takes the oldest packet of the class with the largest number. Classes with equal priority share one waiting line. As long as a class of high priority has packets, the others get nothing.
+`SPServer` takes the oldest packet of the class with the largest number. Classes with equal priority share one waiting line. As long as a class of high priority has packets, the others get nothing. In [`static_priority.py`](../../../../examples/static_priority.py) the link is a little too slow for two flows: the important one gets everything that it asks for, and the other one what is left.
 
 ## Deficit round robin
 
@@ -32,9 +32,11 @@ grant = floor(max(1500, mtu_bytes) * weight / smallest weight)
 
 A new packet can change the order only from the next visit on. With the weights 8 and 1, class 0 may send 12,000 bytes, which are eight packets of 1,500 bytes. If class 1 arrives after the first of them has started, it [waits for all eight](../../../../tests/scheduler/test_drr_visits.py).
 
+[`drr.py`](../../../../examples/drr.py) plots two flows with the weights 1 and 2, of which the second starts later. [`drr_jumbo.py`](../../../../examples/drr_jumbo.py) has frames of 9,000 bytes, which need several visits.
+
 ## Weighted round robin
 
-`WRRServer` counts packets, not bytes: each class may send up to `weight` packets at a visit, and the next class follows when it has done so or is empty. Weights are whole numbers. The eight packets go as 0, 11, 0, 11, 0, 0. If one class has larger packets than the other, it [gets more bytes](../../../../tests/scheduler/test_wrr.py) than its weight says.
+`WRRServer` counts packets, not bytes: each class may send up to `weight` packets at a visit, and the next class follows when it has done so or is empty. Weights are whole numbers. The eight packets go as 0, 11, 0, 11, 0, 0. If one class has larger packets than the other, it gets more bytes than its weight says. In [`wrr.py`](../../../../examples/wrr.py), packets of 1,500 and of 500 bytes share a link with equal weights: under WRR the large ones get three quarters of it, and under DRR half.
 
 Both round robins visit classes with integer names in increasing order, and named classes in the order of the dictionary.
 
@@ -66,7 +68,7 @@ Each class reserves a rate, and its `vtick` is the inverse, in seconds per bit. 
 value = max(now, last value of its class) + 8 * L * vtick
 ```
 
-The smallest value goes first. In the example the rates are 1,000 and 2,000 bits/s, and the order is that of WFQ. A value in the future does not delay a packet when the link is free. This is the [rule for forwarding](../../../../tests/scheduler/test_virtual_clock.py) from the paper. Its monitoring of the flows, its clock synchronization and its rule for overflow are not in ns.py.
+The smallest value goes first. In the example the rates are 1,000 and 2,000 bits/s, and the order is that of WFQ. A value in the future does not delay a packet when the link is free. This is the [rule for forwarding](../../../../tests/scheduler/test_virtual_clock.py) from the paper. [`virtual_clock.py`](../../../../examples/virtual_clock.py) shows a consequence: a flow that had the link for itself has a value far in the future, and when a second flow starts, it gets the whole link until it has caught up. The monitoring of the flows in the paper, its clock synchronization and its rule for overflow are not in ns.py.
 
 ## A paused class
 

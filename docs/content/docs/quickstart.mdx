@@ -117,12 +117,16 @@ Room for 100: 65 dropped, done at 1096 and 160 ms
 Room for 1000: 0 dropped, done at 101 and 160 ms
 ```
 
+These are the packets in the queue during the first 200 ms, with crosses where some are lost:
+
+<Figure
+  src="/nspy-figures/quickstart-queue.svg"
+  height={480}
+  alt="The packets in the queue of the switch over 200 milliseconds, for three sizes. With room for 10 it is full again and again until 80 ms, with losses every few milliseconds. With room for 100 it is full three times, with losses, and is empty at 160 ms. With room for 1000 it rises to 269 packets without a loss, and is empty at 160 ms."
+/>
+
 With room for 1000 packets nothing is lost, and both flows are done after the 160 ms that 2 MB need on this link. With room for 10 or 100 packets, one flow takes over a second. When too few ACKs come back to report a loss, TCP waits for its retransmission timeout, which is at least one second.
 
-## Where to go next
+## Change it further
 
-- [Time, sizes and results](building/units.mdx) has the units and counting rules that every simulation uses.
-- [Connecting components](building/components.mdx) builds a network by hand, without a graph.
-- [TCP](transport/tcp.mdx) explains the settings of the senders above.
-- Swap `TCPCubic()` for `TCPReno()` from `ns.flow.cc`, or give the flows different start times.
-- Look through the [examples](examples.mdx): each is one file, and the text at its top explains the network and what the example shows.
+Write `TCPReno()` from `ns.flow.cc` in the place of `TCPCubic()`, or let both flows start together, and run the program again. [TCP](transport/tcp.mdx) explains what the senders do, and [The way of a packet](architecture/packet.mdx) follows one packet through such a network. If you want to build a network without a graph, [connect the components](building/components.mdx) yourself. All times, rates and sizes are in the [units](building/units.mdx) of this page.

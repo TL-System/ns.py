@@ -40,6 +40,8 @@ ranks   steps HD   HD (µs)   steps ring   ring (µs)
    16          8    55.024           30   123.840
 ```
 
+The other rings have programs too. [`reduce_scatter.py`](../../../../examples/collectives/reduce_scatter.py) follows the sums from rank to rank, [`all_gather.py`](../../../../examples/collectives/all_gather.py) compares the ring with a direct exchange, and [`broadcast.py`](../../../../examples/collectives/broadcast.py) passes a vector along 2, 4 and 8 ranks. [`send_recv.py`](../../../../examples/collectives/send_recv.py) times a single message, of which all others are made.
+
 These results are for one switch. [`all_to_all.py`](../../../../examples/collectives/all_to_all.py) has two switches with one link between them. The ring still sends one block at a time over this link in each direction, and only pays for the longer way. The messages of an all-to-all have to share the link, and it becomes the slowest part.
 
 ## The functions
@@ -60,7 +62,7 @@ All functions are in `ns.collectives`. `ranks` is the number of ranks and `size`
 | `hierarchical_all_reduce` | Each has the whole sum, added up inside each server first. | `gpus_per_server` (required, divides `ranks`) |
 | `nvls_all_reduce` | Each has the whole sum, added up by the switch inside a server. | see [NVLink](nvlink.mdx) |
 
-Each has an example in [`examples/collectives/`](../../../../examples/collectives), which works out the time by hand. AllReduce in a ring is in [`allreduce.py`](../../../../examples/allreduce.py).
+Each example works out its time by hand. AllReduce in a ring is in [`allreduce.py`](../../../../examples/allreduce.py).
 
 ### Channels
 

@@ -4,36 +4,17 @@ description: ns.py, a discrete-event network simulator in Python. A simulation i
 icon: Network
 ---
 
-ns.py simulates packet networks in pure Python. You put a network together from small components, or let `Network` build it from a graph, and run it. A simulation is one Python file. There is nothing to compile and no configuration file.
+Two hosts send to a third one. Their packets meet at a switch, wait in its queue, and cross the network on one of two ways. ns.py simulates this, packet by packet, so you can ask of each of them where it was at each moment:
 
-Its results are identical to those of [Days](https://days.sh), byte for byte. Days is a network simulator written in Rust by the same author. For all 41 protocols that both have, the same scenario gives the same record of every packet: when it left and reached each link, in which order, and whether it was marked or dropped. So you can study a protocol in readable Python and check the run against a second simulator.
+<Figure
+  src="/nspy-figures/first.svg"
+  height={380}
+  alt="Hosts a and b send blue and pink packets to a switch. Seven packets wait in its queue, one of them marked, and one that found no room is lost. From the switch two ways lead over smaller switches to host c, and replies go back from there. Four questions stand at the parts: How fast may they send? Who goes first? Which way? When does it arrive?"
+/>
 
-<Cards>
-  <Card title="Installation" href="install.mdx" />
-  <Card title="Quickstart" href="quickstart.mdx" />
-  <Card title="Examples" href="examples.mdx" />
-  <Card title="Protocols" href="protocols.mdx" />
-  <Card title="The same results as Days" href="days/index.mdx" />
-  <Card title="How ns.py works" href="architecture/index.mdx" />
-</Cards>
+The numbers are the chapters of this book that answer the questions.
 
-## What ns.py models
-
-- **[Topologies](routing/topologies.mdx):** any NetworkX graph, and builders for fat trees, leaf-spine networks, rail fabrics, tori and Dragonfly networks.
-- **Transport:** [TCP](transport/tcp.mdx) with Reno, CUBIC, DCTCP or [BBR](transport/bbr.mdx), and RoCE with [Go-back-N](transport/roce.mdx) or [selective recovery](transport/selective-recovery.mdx), controlled by [DCQCN](transport/dcqcn.mdx), [HPCC](transport/hpcc.mdx), [Swift](transport/swift.mdx) or [NSCC](transport/nscc.mdx). [Falcon](transport/falcon.mdx) repairs single packets under the windows of Swift. Swift and Falcon flows can leave a congested path with [PLB](transport/plb.mdx).
-- **Queues:** FIFO, static priority, DRR, WRR, WFQ and Virtual Clock [scheduling](queues/schedulers.mdx), with tail drop, [RED](queues/red.mdx), [ECN marking](queues/ecn.mdx) or [packet trimming](queues/trimming.mdx), and [token bucket shapers](queues/shapers.mdx).
-- **Shared buffers:** ports, schedulers and shapers in a row that act as one queue [with one buffer](building/shared-buffers.mdx), to make a complex queue from simple parts. Only ns.py has this.
-- **Lossless links:** [priority flow control](queues/pfc.mdx) (PFC) and hop-by-hop [credits](queues/credits.mdx).
-- **Routing:** shortest paths, ECMP on [fat trees](routing/topologies.mdx) and [rail fabrics](routing/rail-ecmp.mdx), per-packet [spraying](routing/spraying.mdx), and [adaptive routing](routing/adaptive.mdx) by queue length.
-- **[Collectives](collectives/run.mdx):** AllReduce in five forms, AllGather, ReduceScatter, broadcast, all-to-all, and send and receive, over TCP or RoCE, with [NVLink](collectives/nvlink.mdx) inside a server.
-
-The models leave out some mechanisms of production protocols, such as the TCP handshake. The pages say so where it matters, for example [TCP in detail](transport/tcp-timing.mdx#what-the-models-leave-out).
-
-ns.py can also put a simulated network [between a real client and a real server](emulation.mdx).
-
-## A first look
-
-A source sends a packet of 1000 bytes every second. A port sends it on at 8000 bit/s, which takes one second:
+You write such a network as a Python program. Here it has only three parts. A source sends a packet of 1000 bytes every second, and a port sends it on at 8000 bit/s, which takes one second:
 
 ```python title="look.py"
 import simpy
@@ -57,4 +38,40 @@ print(sink.arrivals[0])
 [1.0, 2.0, 3.0]
 ```
 
-Each component takes packets through `put(packet)` and passes them on to its `out`. Times are in seconds, link rates in bits per second and sizes in bytes. The [quickstart](quickstart.mdx) builds a network with TCP.
+Each part takes packets through `put(packet)` and passes them on to its `out`. Times are in seconds, link rates in bits per second and sizes in bytes. There is nothing to compile, and no configuration file. The [quickstart](quickstart.mdx) sends data with TCP through a switch.
+
+## What is special about ns.py
+
+**Its results are those of a second simulator, byte for byte.** [Days](https://days.sh) is written in Rust by the same author. Both have 41 protocols in common, and for the same scenario both write the same record of every packet: when it left and reached each link, in which order, and whether it was marked or dropped. You can [check it yourself](days/check.mdx) with one command.
+
+**Queueing systems from simple parts.** With `zero_downstream_buffer`, a port, its shapers and its schedulers share [one buffer](building/shared-buffers.mdx): a packet keeps its place in the port until the last stage has sent it, and one limit holds for all of them.
+
+```python
+port = Port(env, rate=0, qlimit=4, zero_downstream_buffer=True)
+server = WFQServer(env, 8e6, weights=[1, 3], zero_buffer=True)
+port.out = server
+```
+
+**Every part can be read and replaced.** A [scheduler of your own](building/own-components.mdx) or a [congestion control of your own](transport/own.mdx) takes about ten lines.
+
+**The protocols of today's data centers.** [Packet trimming](queues/trimming.mdx), [lossless links](queues/pfc.mdx), [per-packet spraying](routing/spraying.mdx), [adaptive routing](routing/adaptive.mdx), [Falcon](transport/falcon.mdx), [NSCC](transport/nscc.mdx) and the [collectives](collectives/run.mdx) of a training run are here, beside TCP and the classic schedulers. The [list of protocols](protocols.mdx) has them all.
+
+**Real programs in a simulated network.** In [emulation mode](emulation.mdx), a real client and a real server talk through ns.py.
+
+## How to read this book
+
+Each chapter begins with a question and a short page that says what is in it. You can read them in any order. All of them use the [units](building/units.mdx) of chapter 2.
+
+| You want to | Chapter |
+| --- | --- |
+| Understand what happens to a packet, and in which order things happen | [1. How ns.py works](architecture/index.mdx) |
+| Build a network, generate traffic, record what happens, write a part of your own | [2. Build a simulation](building/index.mdx) |
+| Decide who goes first, and what happens when a queue is full | [3. Queues and links](queues/index.mdx) |
+| Choose a shape for the network and ways through it | [4. Topologies and routing](routing/index.mdx) |
+| Send data reliably, and as fast as the network allows | [5. Transport](transport/index.mdx) |
+| Simulate the exchanges of a training run | [6. Collectives](collectives/index.mdx) |
+| Compare a run with Days | [7. The same results as Days](days/index.mdx) |
+| Make a run faster, run many of them, and test them | [8. Speed and testing](speed/index.mdx) |
+| Find a class, a protocol or an example by its name | [A. Look it up](reference/index.mdx), [Examples](examples.mdx) |
+
+The models leave out some mechanisms of real protocols, such as the handshake of TCP. The pages say so where it matters, for example [TCP in detail](transport/tcp-timing.mdx#what-the-models-leave-out).

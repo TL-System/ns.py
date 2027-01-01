@@ -1,112 +1,78 @@
-"""Tail drop at a DRR switch whose buffer holds barely one packet.
+"""One host sends far too much. Does a switch with a fair scheduler protect the other one?
 
-    pg1 (flow 0) --+
-                   +--> switch (one output, port 0) --> ps
-    pg2 (flow 1) --+
+    flow 0: 2 Mbit/s  --+
+                        +--> switch, output of 8 Mbit/s --> sink
+    flow 1: 16 Mbit/s --+
 
-Each source sends three 1000-byte packets, one a second. flow 1 is 0.1 s behind
-flow 0. The port sends 1000.0125 bytes/s, so a packet of flow 0 takes just
-under 1 s, and the buffer holds 1100 bytes, counting the packet being sent.
+Flow 0 asks for a quarter of the link, and flow 1 for twice the link. `SimplePacketSwitch` sends the
+packets in the order of their arrival. `FairPacketSwitch` has a scheduler at each output, here DRR
+with equal weights. Packets are 1000 bytes, so each takes 1 ms on the link.
 
-So every packet of flow 1 arrives while a packet of flow 0 is still being sent,
-and 2000 bytes would not fit: all three are dropped. All three of flow 0 arrive.
-The DRR weights [1, 2] have no effect, since the two flows are never queued
-together.
+The scheduler protects flow 0 from waiting: its packets go next, and no longer behind all those of
+flow 1. It does not protect it from loss, because both flows share the 20 places of the output, and
+flow 1 takes each place that becomes free. With room for all packets, flow 0 loses nothing and
+still does not wait.
 
-The port rate is a little over 8000 bit/s on purpose. Each transmission ends
-just before the next packet of flow 0 arrives. At exactly 8000 bit/s the two
-would fall in the same nanosecond, the departing packet would still count, and
-flow 0 would lose packets too.
+The columns are the packets of each flow that arrive, of 25 and 200 sent in 0.1 s, and their mean
+time in the switch.
+
+Output:
+
+                              flow 0             flow 1
+    SimplePacketSwitch, 20      4 of 25    8.5 ms  115 of 200  17.5 ms
+    FairPacketSwitch, 20        4 of 25    1.0 ms  115 of 200  17.7 ms
+    FairPacketSwitch, None     25 of 25    1.6 ms  200 of 200  71.1 ms
 
     uv run python examples/fair_packet_switch.py
 """
+
+from statistics import mean
 
 import simpy
 
 from ns.packet.dist_generator import DistPacketGenerator
 from ns.packet.sink import PacketSink
-from ns.switch.switch import FairPacketSwitch
+from ns.switch.fair import FairPacketSwitch
+from ns.switch.switch import SimplePacketSwitch
 
 
-def packet_arrival():
-    """Constant packet arrival interval."""
-    return 1.0
+def run(fair: bool, places: int | None) -> None:
+    env = simpy.Environment()
+    if fair:
+        switch = FairPacketSwitch(env, 1, 8e6, places, weights=[1, 1], server="DRR")
+    else:
+        switch = SimplePacketSwitch(env, 1, 8e6, places)
+    switch.demux.fib = {0: 0, 1: 0}  # Both flows leave through output 0.
+    switch.ports[0].out = sink = PacketSink(env)
+
+    sources = []
+    for flow, gap in enumerate((4e-3, 0.5e-3)):
+        source = DistPacketGenerator(
+            env,
+            f"host {flow}",
+            lambda gap=gap: gap,
+            lambda: 1000,
+            initial_delay=flow * 0.1e-3,
+            finish=0.1,
+            flow_id=flow,
+        )
+        source.out = switch
+        sources.append(source)
+    env.run()
+
+    print(f"{type(switch).__name__ + ', ' + str(places):24}", end="")
+    for flow, source in enumerate(sources):
+        arrived, sent = sink.packets_received[flow], source.packets_sent
+        print(f"{arrived:5} of {sent:<3} {mean(sink.waits[flow]) * 1e3:5.1f} ms", end="")
+    print()
 
 
-def const_size():
-    """Constant packet size in bytes."""
-    return 1000.0
+def main() -> None:
+    print(" " * 26 + "flow 0             flow 1")
+    run(fair=False, places=20)
+    run(fair=True, places=20)
+    run(fair=True, places=None)
 
 
-env = simpy.Environment()
-
-# `rec_flow` makes each source record when it creates its packets.
-pg1 = DistPacketGenerator(
-    env,
-    "flow_0",
-    packet_arrival,
-    const_size,
-    initial_delay=0.0,
-    finish=3,
-    flow_id=0,
-    rec_flow=True,
-)
-pg2 = DistPacketGenerator(
-    env,
-    "flow_1",
-    packet_arrival,
-    const_size,
-    initial_delay=0.1,
-    finish=3,
-    flow_id=1,
-    rec_flow=True,
-)
-ps = PacketSink(env)
-
-port_rate = 8000.1  # in bits/s
-buffer_size = 1100  # in bytes
-
-
-# A switch with one output, scheduled by DRR.
-switch = FairPacketSwitch(
-    env,
-    nports=1,
-    port_rate=port_rate,
-    buffer_size=buffer_size,
-    weights=[1, 2],
-    server="DRR",
-    debug=True,
-)
-
-# Count the buffer in bytes rather than packets.
-switch.egress_ports[0].limit_bytes = True
-
-# Both sources feed the switch. Its forwarding table sends flows 0 and 1 to
-# output port 0, which leads to the sink.
-pg1.out = switch
-pg2.out = switch
-switch.demux.fib = {0: 0, 1: 0}
-switch.ports[0].out = ps
-
-# Run until no events are left.
-env.run()
-
-print("\n==========Basic Info==========")
-
-print(
-    f"The buffer size is {buffer_size} bytes, the port rate is {port_rate / 8} bytes/sec, "
-    f"and the packet size is {const_size()} bytes."
-)
-
-print("==========Result==========")
-print("For the switch, the packet arrival times for flow 0 are:")
-print(pg1.time_rec)
-
-print("For the switch, the packet arrival times for flow 1 are:")
-print(pg2.time_rec)
-
-print("At the packet sink, packet arrival times for flow 0 are:")
-print(ps.arrivals[0])
-
-print("At the packet sink, packet arrival times for flow 1 are:")
-print(ps.arrivals[1])
+if __name__ == "__main__":
+    main()

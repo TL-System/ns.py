@@ -98,6 +98,6 @@ The random one has the weights 1 and 3. `FlowDemux` has outputs for flows 0 and 
 
 To send from a host, put the packet into its transmit queue: `host.tx.put(packet)`. This returns an event.
 
-## A complete transport
+## Programs to start from
 
-In [`composed_network.py`](../../../../examples/composed_network.py) a TCP sender recovers from losses over a chain of a shaper, a small port and two wires. It is a good place to change one number at a time: a rate, a limit, a delay. Compare the delivered bytes and the packets left in the queues before you compare the throughput.
+The smallest complete program is [`basic.py`](../../../../examples/basic.py): two sources, a wire for each, and one sink. In [`composed_network.py`](../../../../examples/composed_network.py) a TCP sender recovers from losses over a chain of a shaper, a small port and two wires. It is a good place to change one number at a time: a rate, a limit, a delay. Compare the delivered bytes and the packets left in the queues before you compare the throughput.

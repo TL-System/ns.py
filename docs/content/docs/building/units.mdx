@@ -61,6 +61,8 @@ The second packet is dropped: in the nanosecond in which both arrive, the first 
 | `waiting_limit` of a `Port`, `REDPort` or scheduler | Packets whose transmission starts in this nanosecond or later. | `None` or 0 | Unlimited. |
 | `buffer_size` of a switch | Packets that have a place at one output, with the one being sent. | `None` | Nothing is accepted. |
 
+[`overloaded_switch.py`](../../../../examples/overloaded_switch.py) fills a limit in bytes, and [`constant_rate.py`](../../../../examples/constant_rate.py) one of waiting packets, and prints which packets are dropped.
+
 - A port can have both limits, and then both hold.
 - A packet that fills `qlimit` or `buffer_size` exactly is accepted.
 - A packet that leaves in the nanosecond of an arrival still has its place for that arrival. This holds for all three limits, in whatever [order](../architecture/time.mdx) the events run.

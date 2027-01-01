@@ -21,6 +21,7 @@ from style import (
     text,
     tile,
     token,
+    width,
     xl,
 )
 
@@ -499,6 +500,45 @@ def twins(E):
         text(E, x + 46, 274, name, MUTED)
 
 
+def first(E):
+    """A network at one moment, and what one can ask about it."""
+    hosts = ((92, "flow1", "host a"), (252, "flow2", "host b"))
+    for y, role, name in hosts:
+        tile(E, 0, y - 34, 100, 68, "host", name)
+        link(E, 104, y, 196, 172 + (y - 172) * 0.34)
+        for k in range(2):
+            x = 124 + k * 40
+            packet(E, x, y + (172 - y) * 0.66 * (x - 104) / 92, role, 26, 20)
+
+    tile(E, 200, 86, 212, 172, "switch")
+    text(E, 306, 108, "switch")
+    queue(
+        E, 306, 160, ["flow1", "flow2", "flow2", "flow1", "flow2", "flow1", "flow2"], places=7,
+        marked=(5,), w=24, h=38,
+    )  # fmt: skip
+    lost(E, 236, 222, 28, 22)
+    text(E, 260, 222, "no room", CURVE["dropped"], align="left")
+
+    for k, (y, role) in enumerate(((92, "flow1"), (252, "flow2"))):
+        link(E, 416, 172 + (y - 172) * 0.34, 462, y)
+        tile(E, 466, y - 26, 62, 52, "switch")
+        link(E, 532, y, 592, 172 + (y - 172) * 0.34)
+        packet(E, 562, (y + 172 + (y - 172) * 0.34) / 2, role, 26, 20, marked=k == 1)
+    tile(E, 596, 126, 84, 92, "host", "host c")
+    bend(E, [(638, 222), (638, 312), (50, 312), (50, 290)], CURVE["ack"], dashed=True)
+    for x in (200, 400, 560):
+        packet(E, x, 312, "ack", 18, 16)
+    text(E, 220, 346, "replies", CURVE["ack"])
+
+    for x, y, number, question, align in (
+        (0, 14, 5, "How fast may they send?", "left"), (306, 14, 3, "Who goes first?", "left"),
+        (516, 14, 4, "Which way?", "left"), (680, 346, 1, "When does it arrive?", "right"),
+    ):  # fmt: skip
+        left = x if align == "left" else x - width(question) - 36
+        step(E, left + 14, y, number)
+        text(E, left + 34, y, question, align="left")
+
+
 def signals(E):
     """What a packet tells about a full queue, for each family of senders."""
     rows = (
@@ -699,6 +739,7 @@ def ecn(E):
 
 
 FIGURES = {
+    "first": first,
     "one-packet": one_packet,
     "components": components,
     "shared-buffer": shared_buffer,

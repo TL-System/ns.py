@@ -24,22 +24,43 @@ Before you commit a change, run `bun run types:check`, `bun run lint` and `bun r
   `Output`, it shows what the program prints. `tests/docs/test_pages.py` runs these
   programs, compares their output, and checks all links.
 
+## Chapters
+
+Each folder is a chapter, and its `index.mdx` is the opening page: the question of the chapter, what
+the reader can do afterwards, and its pages with one line each. The number of a chapter is part of
+the title of its opening page, so `meta.json` in the folder has no title. The first page, the
+quickstart and the examples stand before the chapters, and the appendix after them.
+
 ## Figures
 
-The diagrams are drawn by [`figures/figures.py`](figures/figures.py) with the
+A figure is one of two kinds, and a page shows both in the same way:
+`<Figure src="/nspy-figures/NAME.svg" height={...} alt="..." />`.
+
+**Diagrams** are drawn by [`figures/figures.py`](figures/figures.py) with the
 [Excalidraw skill](https://github.com/baochunli/excalidraw):
 
 ```bash
 git clone https://github.com/baochunli/excalidraw /tmp/excalidraw
-EXCALIDRAW_SKILL=/tmp/excalidraw python3 figures/figures.py
+EXCALIDRAW_SKILL=/tmp/excalidraw python3 figures/figures.py NAME
 ```
 
-It writes an `.excalidraw` file for each figure, and from that two SVG files in
-`public/nspy-figures/`, for the light and the dark theme. You can also open an
-`.excalidraw` file on [excalidraw.com](https://excalidraw.com), change it, and run the
-same command with `--svg`, which draws the files as they are. A page shows a figure with
-`<Figure src="/nspy-figures/NAME.svg" height={...} alt="..." />`. `figures/style.py` is
-the same file in Days and in ns.py.
+It writes `figures/NAME.excalidraw`, and from that two SVG files in `public/nspy-figures/`, for the
+light and the dark theme. Without a name it draws all diagrams. You can also open an `.excalidraw`
+file on [excalidraw.com](https://excalidraw.com), change it, and run the same command with `--svg`,
+which draws the files as they are.
+
+**Plots** are drawn by [`figures/plots.py`](figures/plots.py) from real runs. It takes the program
+from the page or from `examples/`, runs it, and draws what it recorded:
+
+```bash
+uv run python docs/figures/plots.py NAME
+```
+
+Run it again after a change of the program, or the figure no longer shows what the page says.
+
+[`figures/colours.py`](figures/colours.py) gives each colour its meaning: the packets of the first
+flow are blue in every figure, a mark is orange, a switch is green. This file and `figures/style.py`
+are the same in Days and in ns.py.
 
 ## Fonts
 
