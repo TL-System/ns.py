@@ -458,7 +458,7 @@ Similar to the emulation mode in the ns-3 simulator, `ns.py` supports an *emulat
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TL-System/ns.py/main/docs/emulation/emulation_mode-dark.svg">
-    <img src="https://raw.githubusercontent.com/TL-System/ns.py/main/docs/emulation/emulation_mode.svg" alt="A real client and a real server each talk over a real socket to ns.py. Inside, requests go from the ProxyPacketGenerator through simulated switches to the ProxySink, and replies take the way back."/>
+    <img src="https://raw.githubusercontent.com/TL-System/ns.py/main/docs/emulation/emulation_mode.svg" alt="A client and a server of the real world exchange messages with the ProxyPacketGenerator and the ProxySink. Between these two, ns.py forwards the packets through a simulated network with two switches, and the responses of the server take the way back."/>
   </picture>
 </p>
 
