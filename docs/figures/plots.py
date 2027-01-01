@@ -205,12 +205,104 @@ def own_scheduler(c):
                 c.text(a.x(end - size / 2000), y, str(size))
 
 
+def schedulers(c):
+    """Eight packets on the link, in the order of each discipline."""
+    run = program(
+        "queues/schedulers",
+        "disciplines.py",
+        [
+            ("def run(", "found = {}\n\n\ndef run("),
+            ('print(f"{name:13}{order.classes}")', "found[name] = order.classes"),
+        ],
+    )
+    a = c.axes(
+        130, 0, 546, 270, (0, 8), (0, 1), range(9), (), "time (s)", grid=False
+    )  # fmt: skip
+    for k, (name, classes) in enumerate(run["found"].items()):
+        y = 24 + k * 44
+        c.text(0, y, {"VirtualClock": "Virtual Clock"}.get(name, name), align="start")
+        for i, number in enumerate(classes):
+            c.rect(a.x(i) + 1, y - 16, a.x(1) - a.x(0) - 2, 32, f"flow{int(number) + 1}")
+            c.text(a.x(i + 0.5), y, number)
+
+
+def red(c):
+    """The queue of a RED port, its average, both thresholds, and every drop."""
+    run = program("queues/red", "red.py", [("env.run()", "")])
+    env, port = run["env"], run["port"]
+    held, average, lost = watch(
+        env,
+        lambda: port.packet_count,
+        lambda: port.average_queue_size,
+        lambda: port.packets_dropped,
+    )
+    a = c.axes(
+        40, 50, 640, 300, (0, 100), (0, 19), range(0, 101, 20), range(0, 19, 5), "time (s)", "packets"
+    )  # fmt: skip
+    a.level(15, "max_threshold", "quiet")
+    a.level(5, "min_threshold", "quiet")
+    a.line([(time / 1e6, value) for time, value in held], "queue", steps=True, width=2)
+    a.line([(time / 1e6, value) for time, value in average], "flow1", steps=True)
+    drops = 0
+    for time, value in lost:
+        if value > drops:
+            a.crosses([(time / 1e6, 17.6)], 5)
+        drops = value
+    a.label(63, 17.6, "dropped", "dropped")
+    a.label(70, 8.5, "queue", "queue")
+    a.label(75, 12.9, "average", "flow1")
+
+
+def group_shares(c):
+    """The throughput of four flows, with one level of schedulers and with two."""
+    names = example("two_level_shares")
+    left, scale = 112, 578 / 12
+    runs = {"one level": names["run"](1), "two levels": names["run"](2, credits=4)}
+    for half, title in enumerate(("all four send", "video a has stopped")):
+        top = half * 176
+        c.text(0, top + 12, f"{title}: Mbit/s of each flow", align="start")
+        for k, (name, rates) in enumerate(runs.items()):
+            y, x = top + 34 + k * 60, left
+            c.text(0, y + 26, name, align="start")
+            for i, (flow, rate) in enumerate(rates.items()):
+                w = rate[half] * scale
+                if w >= 1:
+                    c.rect(x, y, w, 52, f"flow{i + 1}")
+                    c.text(x + w / 2, y + 26, f"{flow}\n{rate[half]:.0f}")
+                x += w
+
+
+def incast(c):
+    """The queue in front of the receiver, for each of the four ways."""
+    names = example("incast_side_by_side")
+    colours = {"PFC": "paused", "credits": "flow3", "trimming": "flow1", "dropping": "dropped"}
+    a = c.axes(
+        50, 50, 620, 290, (0, 0.2), (0, 420), (0, 0.05, 0.1, 0.15, 0.2), range(0, 401, 100),
+        "time (ms)", "bytes in the queue (kB)",
+    )  # fmt: skip
+    for name, colour in colours.items():
+        _, _, held = names["run"](names["WAYS"][name])
+        points = {}
+        for time, size in held:
+            if time <= 0.2e-3:
+                points[round(time * 1e3, 4)] = size / 1e3
+        a.line(list(points.items()), colour, steps=True, width=2)
+    a.label(0.062, 400, "PFC", "paused")
+    a.label(0.006, 145, "credits", "flow3")
+    a.label(0.141, 66, "trimming", "flow1")
+    a.label(0.027, 24, "dropping: done at 6 ms", "dropped")
+
+
 # The function that draws, and the height.
 PLOTS = {
     "sources": (sources, 300),
     "monitors": (monitors, 380),
     "shared-places": (shared_places, 530),
     "own-scheduler": (own_scheduler, 230),
+    "schedulers": (schedulers, 330),
+    "red": (red, 420),
+    "group-shares": (group_shares, 340),
+    "incast": (incast, 410),
     "ecn-run": (ecn_run, 420),
     "ecn-ramp": (ecn_ramp, 380),
 }

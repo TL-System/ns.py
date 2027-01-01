@@ -1,6 +1,73 @@
 ---
-title: "How each discipline decides"
-description: "How each discipline decides"
+title: How each discipline decides
+description: The rules of SP, DRR, WRR, WFQ and Virtual Clock, each worked out on the same eight packets.
 ---
 
-To be written.
+Why does DRR send one packet of class 0 first and then three of class 1? Each discipline keeps a few numbers and compares them. This page works them out for the eight packets of [Schedulers](schedulers.mdx): 1,000 bytes each, four of class 0 and then four of class 1, all at time 0, with the weights 1 and 2.
+
+## Static priority
+
+`SPServer` takes the oldest packet of the class with the largest number. Classes with equal priority share one waiting line. As long as a class of high priority has packets, the others get nothing.
+
+## Deficit round robin
+
+`DRRServer` visits the classes in turn and gives each a grant in bytes at its visit. The class sends as long as it can pay:
+
+<Figure
+  src="/nspy-figures/drr.svg"
+  height={230}
+  alt="Four visits. Each circle stands for 500 bytes. Visit 1, class 0 has three circles, sends one packet and keeps 500 bytes. Visit 2, class 1 has six, sends three packets and keeps nothing. Visit 3, class 0 has four, sends two packets and keeps nothing. Visit 4, class 1 has six and sends its last packet, and its queue is empty."
+/>
+
+Each circle is 500 bytes, and a packet costs two. At its second visit class 0 has the 500 bytes that it kept and 1,500 new ones, enough for two packets. This gives the order 0, 111, 00, 1, and then the last 0. The class with the smallest weight gets 1,500 bytes, and the others more in proportion:
+
+```text
+grant = floor(max(1500, mtu_bytes) * weight / smallest weight)
+```
+
+- A class gets its grant only if what it has does not pay for its first packet.
+- A class whose queue becomes empty loses the rest. An empty class earns nothing.
+- A packet larger than the grant waits for several visits. The visits take no simulated time.
+- At the start the pointer is on the last class, so class 0 comes first.
+
+A new packet can change the order only from the next visit on. With the weights 8 and 1, class 0 may send 12,000 bytes, which are eight packets of 1,500 bytes. If class 1 arrives after the first of them has started, it [waits for all eight](../../../../tests/scheduler/test_drr_visits.py).
+
+## Weighted round robin
+
+`WRRServer` counts packets, not bytes: each class may send up to `weight` packets at a visit, and the next class follows when it has done so or is empty. Weights are whole numbers. The eight packets go as 0, 11, 0, 11, 0, 0. If one class has larger packets than the other, it [gets more bytes](../../../../tests/scheduler/test_wrr.py) than its weight says.
+
+Both round robins visit classes with integer names in increasing order, and named classes in the order of the dictionary.
+
+## Weighted fair queueing
+
+WFQ compares the link with an ideal one that serves all busy classes at the same time, each at a rate in proportion to its weight. An arriving packet of `L` bytes gets a finish tag, which says when the ideal link would be done with it:
+
+```text
+tag = max(V, last tag of its class) + 8 * L / weight
+```
+
+The smallest tag goes first, and of two equal ones the packet that came first. A packet of class 1 adds 4,000 to the tag of its class, one of class 0 adds 8,000. The numbers in the boxes are the order of sending:
+
+<Figure
+  src="/nspy-figures/finish-tags.svg"
+  height={202}
+  alt="The finish tags of both classes on an axis from 0 to 32000. The packets of class 0 end at 8000, 16000, 24000 and 32000 and are sent as numbers 2, 5, 7 and 8. Those of class 1 end at 4000, 8000, 12000 and 16000 and are sent as numbers 1, 3, 4 and 6."
+/>
+
+`V` is the virtual time. It makes sure that a class that was silent does not catch up on the time that it missed. It grows by the bits that the link can send, divided by the sum of the weights of the busy classes. A class counts as busy until `V` has reached its last tag, also if its packets have [already left](../../../../tests/scheduler/test_wfq.py). When a packet arrives at a scheduler with nothing waiting and nothing being sent, `V` and all tags start again at 0.
+
+ns.py computes `V` and the tags as exact fractions. So two equal tags are equal, and rounding never decides the order.
+
+## Virtual Clock
+
+Each class reserves a rate, and its `vtick` is the inverse, in seconds per bit. The rule looks like that of WFQ, with the real time in the place of `V`:
+
+```text
+value = max(now, last value of its class) + 8 * L * vtick
+```
+
+The smallest value goes first. In the example the rates are 1,000 and 2,000 bits/s, and the order is that of WFQ. A value in the future does not delay a packet when the link is free. This is the [rule for forwarding](../../../../tests/scheduler/test_virtual_clock.py) from the paper. Its monitoring of the flows, its clock synchronization and its rule for overflow are not in ns.py.
+
+## A paused class
+
+With [priority flow control](pfc.mdx) a class can be told to wait. Every discipline then leaves its packets out. A DRR class that is paused as a whole keeps the bytes that it has and earns no new ones. WRR can end its visit. WFQ keeps the tags, and `V` goes on.

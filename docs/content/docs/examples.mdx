@@ -50,9 +50,8 @@ See [schedulers](queues/schedulers.mdx), [RED](queues/red.mdx) and [sharing one 
 | [`wfq.py`](../../../examples/wfq.py) | Weighted fair queueing shares one link between two flows, watched by a server monitor. |
 | [`virtual_clock.py`](../../../examples/virtual_clock.py) | Virtual Clock holds back a flow that used an idle link before. |
 | [`fair_packet_switch.py`](../../../examples/fair_packet_switch.py) | Tail drop at a DRR switch whose buffer holds barely one packet. |
-| [`two_level_drr.py`](../../../examples/two_level_drr.py) | Groups of flows share a link through two levels of DRR servers. |
-| [`two_level_wfq.py`](../../../examples/two_level_wfq.py) | The same two levels with WFQ servers. |
-| [`two_level_sp.py`](../../../examples/two_level_sp.py) | The same two levels with static priority servers. |
+| [`two_level_shares.py`](../../../examples/two_level_shares.py) | Groups of flows share a link through two levels of DRR. |
+| [`two_level_priority.py`](../../../examples/two_level_priority.py) | Voice goes first, and data shares the rest. |
 | [`red_wfq.py`](../../../examples/red_wfq.py) | Tail drop and RED buffers in front of WFQ servers: RED loses about as many packets, but keeps the delays shorter. |
 
 ## Shapers, marking and flow control

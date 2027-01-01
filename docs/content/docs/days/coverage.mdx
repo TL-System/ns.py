@@ -51,7 +51,7 @@ Longer checks of single rules ran with the older Days `c2ea0aa7f`, and all three
 | [Spraying](scenarios.mdx#per-packet-spraying) | 640 runs in each of four modes, on fat trees and rail fabrics. The 187,124 TCP and selective RoCE ACKs include replies to retransmissions and replies dropped on the way back. |
 | [Selective recovery](../transport/selective-recovery.mdx#timeouts) | 1,080 runs with repeated timeouts and the same 1,080 with NACKs. Each timeout that scheduled a retry doubled the wait. A NACK that queued a repair restarted the current wait without spending a retry. |
 | [TCP](../transport/tcp-timing.mdx#loss-recovery) | 360 runs with Reno, CUBIC and DCTCP competing for short queues, including loss and repeated timeouts. |
-| [Deficit round robin](../queues/schedulers.mdx#deficit-round-robin) | 350 runs with short queues and 350 with priority flow control, with two to eight classes. |
+| [Deficit round robin](../queues/disciplines.mdx#deficit-round-robin) | 350 runs with short queues and 350 with priority flow control, with two to eight classes. |
 | [HPCC](../transport/hpcc.mdx) | 401 runs with `ai_bytes` omitted and again with `ai_bytes = 80`. The records were the same at both settings. |
 
 To check the sender's timer and retry count, we gave the receiving host the same NACKs to send in both simulators, using a checkpoint in Days. The replies traveled back over the network. With [packet trimming](../queues/trimming.mdx) the receiver asks for a repair itself. Those NACKs are part of the comparisons with trimming.

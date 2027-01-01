@@ -3,7 +3,13 @@ title: Link credits
 description: Let a sender send only as much as the receiver at the other end of the link has room for.
 ---
 
-With credits, each link has a pool of receive space. The sender spends from the pool when it starts a packet, and the receiver gives the space back once the packet starts its own transmission there. A sender without enough credit waits, so a queue never overflows. You set this with [`Credit`](../../../../ns/scheduler/credit.py) on the transmitter of each link **into a switch**.
+[PFC](pfc.mdx) stops a sender that has already sent too much. With credits it cannot happen: the sender starts with one credit for each place in the next queue. It spends one for each packet, and when the packet goes on from there, the credit comes back. Without a credit, the sender waits:
+
+<Figure
+  src="/nspy-figures/credits.svg"
+  height={238}
+  alt="A sender with four places for credits, of which one is left. Two packets on the link and one in the next queue each carry a credit. One more credit is on its way back, along an arrow that says: comes back when the packet goes on."
+/>
 
 A fast sender feeds a queue that is four times slower and holds 4 packets:
 
@@ -37,7 +43,48 @@ Delivered: 20 Dropped: 0
 Done after 81 µs
 ```
 
-## Parameters
+The first packet reaches the queue at 1 µs, and 20 packets need 4 µs each there, so the run ends at 81 µs. The slow link never waits.
+
+## How many credits
+
+Too few credits leave the link idle while they travel. On a link of 8 Gbit/s with 1 µs in each direction, a credit for a packet of 1,000 bytes is back after 3.064 µs: 1 µs to send, 1 µs on the wire, 64 ns for the return of 64 bytes, and 1 µs back. So one credit gives 8,000 bits in 3.064 µs, or 2.6 Gbit/s. Two give twice as much, and four fill the link. [`credits.py`](../../../../examples/credits.py) measures this.
+
+## Spending and returning
+
+1. A packet that starts spends `ceil(size / unit_bytes)` credits.
+2. If the packet that the scheduler has chosen has too few, the scheduler waits. It does not look for a smaller one.
+3. When the packet starts at the next queue, its credits are free.
+4. The receiver returns them once it has at least `coalesce_units`, or when the last packet of that link leaves the waiting queue.
+5. A return takes as long as a PAUSE: 64 bytes at the rate of the link, and `reverse_delay`. It does not wait in the data queue, and costs one event.
+
+## Where to set it
+
+Set [`Credit`](../../../../ns/scheduler/credit.py) on the sender of each link **into a switch**.
+
+- In a `Network`, `credit=` does this for you.
+- For the first link, give `credit=Credit(8, 512)` to the `Host`.
+- For a switch that leads to hosts and to switches, give a list, such as `credit=[Credit(8, 512), None]`. An output to a host spends no credits, and still returns those of its incoming links.
+- The receiver must be a scheduler.
+- A link has credits or [PFC](pfc.mdx), not both.
+
+Each sender gets a pool of its own, which all its classes share, also if you give the same `Credit` to several.
+
+In a chain with one buffer, give `credit` to [every scheduler before the slowest one](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain).
+
+## Limits
+
+<Callout type="warn">
+Nothing may be lost on a link with credits. If a wire loses a packet, or a scheduler or its switch buffer refuses one, ns.py raises a `ValueError`, because the credits could never come back.
+</Callout>
+
+- A plain `Port` drops such a packet without an error.
+- If an output with credits leads to a sink, or to a plain `Port` without a scheduler behind it, nobody returns them. The run then ends early, without an error.
+- Each pool must be large enough for its largest packet.
+- The next queue needs room for the pools of all links that lead to it: their sum in packets, or that sum times `unit_bytes` for the capacity of an [ECN ramp](ecn.mdx).
+- Leave the buffer of the switch without a limit, or include the packets that are being sent.
+- If links wait for each other in a circle, all of them stop. ns.py does not detect this.
+
+## Settings
 
 `Credit(initial_credits, unit_bytes, coalesce_units=1, reverse_delay=0)`.
 
@@ -47,40 +94,3 @@ Done after 81 µs
 | `unit_bytes` | Bytes of receive space that one unit stands for. A positive integer. | Required |
 | `coalesce_units` | Freed units are collected until there are this many, to send fewer returns. At most `initial_credits`. | 1 |
 | `reverse_delay` | Propagation delay of a return, in seconds. | 0 |
-
-## Where to set it
-
-- On the transmitter of each link into a switch. In a `Network`, `credit=` does this.
-- For a switch with mixed outputs, give a list such as `credit=[Credit(8, 512), None]`. The output to a host returns input credits but spends none.
-- Give `credit=Credit(8, 512)` to `Host` for the first link.
-- Use a scheduler as the receiver.
-- A link takes credits or [PFC](pfc.mdx), not both.
-
-Each transmitter gets its own pool, shared by its classes, even when the settings object is shared.
-
-## Spending and returning
-
-1. Starting a packet spends `ceil(size / unit_bytes)` whole units.
-2. If the chosen packet does not fit, the scheduler waits. It spends no grant and does not look for a smaller packet.
-3. When the packet starts service at the next queue, its units are free again.
-4. The receiver returns them together once it has at least `coalesce_units`, or when the last packet of that link leaves the waiting queue.
-5. A return takes the same as a PAUSE: the serialization of 64 bytes and the reverse propagation. It adds one arrival event, outside the data queue.
-
-A stopped link finishes its current transmission, then schedules nothing until a packet can go.
-
-## Sizing and failures
-
-<Callout type="warn">
-Use lossless links. If a packet of a link with credits is lost on a wire, or refused by a scheduler or its switch buffer, ns.py raises a `ValueError`, because its credits could never return.
-</Callout>
-
-- A plain `Port` drops such a packet without an error.
-- If you set credits on an output that leads to a sink, or to a plain `Port` with no scheduler behind it, nothing returns them, and the run ends early without an error.
-- Each pool must fit its largest packet.
-- For each receiving queue, allow at least the sum of the incoming pools in packets, or that sum times `unit_bytes` for an [ECN](ecn.mdx) byte capacity.
-- Leave the switch buffer unbounded, or include room for the packets in service.
-- Cyclic dependencies between links can deadlock. The simulator does not detect them.
-
-In a chain of stages with [one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), give `credit` to every scheduler before the slowest stage.
-
-The [credits example](../../../../examples/credits.py) shows how the pool size limits throughput.

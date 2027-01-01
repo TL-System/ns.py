@@ -3,9 +3,15 @@ title: Priority flow control
 description: Pause senders before a queue overflows, separately for each priority, and size the headroom so that nothing is lost.
 ---
 
-Priority flow control (PFC) lets a queue tell the sender on an incoming link to stop, and later to go on. It does so separately for each priority, so that stopping one kind of traffic lets the others pass. [`PFC`](../../../../ns/scheduler/pfc.py) counts waiting bytes separately for each incoming link and priority at each output queue.
+A link of 8 Gbit/s leads into one of 2 Gbit/s. The queue between them fills, and [RoCE with Go-back-N](../transport/roce.mdx) repeats everything after a lost packet. With priority flow control (PFC) the queue sends a PAUSE back before it is full. The sender stops, and a RESUME lets it go on later.
 
-This link takes packets of 1000 bytes from 8 Gbit/s to 2 Gbit/s. The slow queue holds only 5 packets:
+The PAUSE needs time. Packets that are already on the link, and the one that the sender has just started, still arrive. So the queue must speak early, at the threshold XOFF, and keep room above it, the headroom:
+
+<Figure
+  src="/nspy-figures/pfc.svg"
+  height={212}
+  alt="A sender and a slow queue with five places. Two places up to XOFF hold packets, and the other three are the headroom. Two more packets are on the link, and a PAUSE goes back from the queue to the sender."
+/>
 
 ```python title="pause.py"
 import simpy
@@ -39,43 +45,31 @@ Dropped 0, delivered 10000 bytes
 Dropped 2, delivered 8000 bytes
 ```
 
-## Parameters
+The queue sends PAUSE at 2,000 waiting bytes and RESUME at 1,000. Without PFC two packets find the five places taken. With it nothing is lost, and the sender waits instead.
 
-`PFC(xoff, xon, buffer_capacity, reverse_delay=0, *, priority=None, host_links=False)`.
-
-| Parameter | Meaning | Default |
-| --- | --- | --- |
-| `xoff` | Waiting bytes at or above which the queue sends PAUSE. | Required |
-| `xon` | Waiting bytes at or below which it sends RESUME. | Required |
-| `buffer_capacity` | Most bytes one link and priority may have waiting. An arrival beyond it is dropped, before ECN marking. | Required |
-| `reverse_delay` | Propagation in seconds of a PAUSE or RESUME, or a function of the upstream transmitter that returns it. | 0 |
-| `priority` | Function from a packet to its priority. | The flow ID |
-| `host_links` | Also pause hosts. | `False` |
-
-Give the three thresholds as integers, or as three lists indexed by priority. In a list, a zero XOFF disables that priority. ns.py checks `0 <= xon < xoff <= buffer_capacity`.
-
-PFC counts whole bytes and rounds a fractional packet size up. A PAUSE and a RESUME are each 64 bytes: they take the time to send that at the upstream link rate, plus `reverse_delay`. If the delays of the incoming links differ, pass a function. Each control message adds one arrival event, outside the data queue. There is no refresh or expiry timer, as in Days, a network simulator written in Rust by the same author.
+[`pfc.py`](../../../../examples/pfc.py) prints when each of 20 packets arrives, so you can see the pauses.
 
 ## Priorities
 
+A pause stops one priority, and the packets of the others pass. [`PFC`](../../../../ns/scheduler/pfc.py) counts the waiting bytes of each incoming link and each priority separately, at every output. By default each flow is a priority of its own.
+
 - A queue with its own `flow_classes` needs `PFC(..., priority=...)`, because the sender has to know which packets to hold.
 - Use the same `pfc` object along the path.
-- If several receivers hold a priority, all of them must resume it before the sender transmits it.
-- A paused priority also holds its packets for other destinations. Other priorities remain eligible, even within the same scheduling class.
-- A stopped link finishes its current transmission, then schedules nothing until a packet can go.
-- A fully paused DRR class keeps its unused credit and earns nothing. On its next visit it spends that credit first if it covers the next eligible packet. WRR can end a visit during a pause. WFQ keeps the finish tags while its fluid clock advances.
+- A paused priority also holds its packets for other destinations, which have nothing to do with the full queue. Other priorities go on, even within the same class of the scheduler.
+- If several receivers have paused a priority, the sender waits until all of them have resumed it.
+- The packet that is being sent is always finished. A link with nothing that may go has no event in SimPy's queue until that changes.
 
 ## Which senders can pause
 
 <Callout type="warn">
-Only hosts and schedulers can be paused. When you wire by hand, do not put a plain `Port`, or a `SimplePacketSwitch` without ECN, PFC, credits or telemetry, in front of a queue with PFC. The PAUSE would go to the last host or scheduler before it. A `FIFOServer` works.
+Only hosts and schedulers can be paused. When you connect components yourself, do not put a plain `Port`, or a `SimplePacketSwitch` without ECN, PFC, credits or telemetry, in front of a queue with PFC. The PAUSE would go to the last host or scheduler before it. A `FIFOServer` works.
 </Callout>
 
-By default a switch pauses only other switches. Set `host_links=True` on its PFC option to include [hosts](../../../../ns/host/host.py). The host's network card uses flow IDs as priorities. For a custom priority function, give the host the same option: `Host(env, rate, pfc=control)`. A pause applies to the shared transmit queue of the host, including TCP ACKs.
+By default a switch pauses only other switches. With `host_links=True` it pauses [hosts](../../../../ns/host/host.py) too. The card of a host uses the flow ID as the priority. For another function, give the host the same option: `Host(env, rate, pfc=control)`. A pause acts on the one transmit queue of the host, TCP ACKs included.
 
-## Headroom
+## How much headroom
 
-PAUSE takes time to arrive, and packets keep coming until it does. The room between `xoff` and `buffer_capacity` must hold them. Days requires this headroom for each active priority:
+The room between `xoff` and `buffer_capacity` must hold what arrives after the PAUSE was sent. For each priority:
 
 ```text
 buffer_capacity - xoff >= (F - 1) + ceil(R * (P + D) / 8e9) + F
@@ -88,8 +82,25 @@ buffer_capacity - xoff >= (F - 1) + ceil(R * (P + D) / 8e9) + F
 | `P` | Propagation delay of the incoming link in nanoseconds: that of the `Wire` from the paused sender to this queue. |
 | `D` | Total delay of the control frame back to the sender in nanoseconds: the time to send its 64 bytes plus `reverse_delay`. |
 
-The three terms allow for a frame that is already arriving, the traffic in flight before the pause takes effect, and a final frame. The queue and the switch buffer must also fit the contributions of all incoming links. Size the headroom when you wire the links.
+The three terms are a frame that is arriving when the threshold is crossed, what the link carries until the PAUSE acts, and a last frame that the sender has just begun. In the program, `F` is 1,000 bytes, `R` is 8 Gbit/s, `P` is 0, and `D` is 64 + 36 = 100 ns. This gives 999 + 100 + 1,000 = 2,099 bytes, and the program has 3,000.
 
-In a chain of stages with [one buffer](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain), give the same `pfc` to the slowest stage and to every scheduler before it.
+The queue and the buffer of the switch must have room for all incoming links together. Calculate the headroom when you build the network: ns.py does not check it.
 
-The [PFC example](../../../../examples/pfc.py) shows a pause in a small network.
+## Settings
+
+`PFC(xoff, xon, buffer_capacity, reverse_delay=0, *, priority=None, host_links=False)`.
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `xoff` | Waiting bytes at or above which the queue sends PAUSE. | Required |
+| `xon` | Waiting bytes at or below which it sends RESUME. | Required |
+| `buffer_capacity` | Most bytes one link and priority may have waiting. An arrival beyond it is dropped, before ECN marking. | Required |
+| `reverse_delay` | Propagation in seconds of a PAUSE or RESUME, or a function of the upstream transmitter that returns it. | 0 |
+| `priority` | Function from a packet to its priority. | The flow ID |
+| `host_links` | Also pause hosts. | `False` |
+
+The three thresholds are integers, or three lists indexed by priority. In a list, an XOFF of 0 turns PFC off for that priority. ns.py checks `0 <= xon < xoff <= buffer_capacity`, and rounds the size of a packet up to whole bytes.
+
+PAUSE and RESUME have 64 bytes each. They take the time to send these at the rate of the incoming link, and `reverse_delay`. They do not wait in the data queue, and each costs one event. As in Days, a pause never expires.
+
+In a chain with one buffer, give the same `pfc` to [every scheduler up to the slowest one](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain).

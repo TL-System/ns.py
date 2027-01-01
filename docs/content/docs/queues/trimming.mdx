@@ -3,9 +3,15 @@ title: Packet trimming
 description: Cut a packet that finds a full queue down to its headers, so that its sender repeats it after one round trip.
 ---
 
-A switch without room for a packet normally drops it, and the sender learns of the loss from a timeout. With packet trimming the switch cuts the packet down to its headers and sends these on, ahead of all data. The receiver sees which packet is missing and asks for it with a NACK (negative acknowledgment). ns.py follows section 4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf). Give a `Network` a [`Trim`](../../../../ns/scheduler/trim.py) as `trim=`, and use [`SelectiveRoCE`](../transport/selective-recovery.mdx) senders.
+A packet finds the queue full, and the switch drops it. The sender learns of it only from its timeout. In the program below that is 1 ms, and a round trip takes a few microseconds. With packet trimming, the switch cuts off the data and sends the headers on, ahead of everything else. The receiver now sees which packet is missing and asks for it with a NACK, a negative acknowledgment:
 
-Two hosts send 20 packets each to a third one, and the queue has room for four:
+<Figure
+  src="/nspy-figures/trimming.svg"
+  height={453}
+  alt="Two diagrams over time with a sender, a switch and a receiver. Above, the switch drops the packet, the sender waits for the timeout and sends it again. Below, the switch passes on a small header, the receiver answers with a NACK, and the sender repeats the packet after one round trip."
+/>
+
+Give a `Network` a [`Trim`](../../../../ns/scheduler/trim.py) as `trim=`, and use [`SelectiveRoCE`](../transport/selective-recovery.mdx) senders. Here two hosts send 20 packets each to a third one, and the queue has room for four:
 
 ```python title="trimming.py"
 import networkx as nx
@@ -41,6 +47,8 @@ for trim in (None, Trim(capacity=10_000)):
 1033.3 us, 17 dropped, 1 timeouts
 46.3 us, 0 dropped, 0 timeouts
 ```
+
+Forty packets of 1,000 bytes take 40 µs on the link to `c`. With trimming the run needs 46 µs. With dropping it waits once for the timeout of 1 ms.
 
 ## Two queues
 
@@ -78,9 +86,11 @@ Trimming does not slow a sender down. If more hosts send to one link at a fixed 
 
 ## Differences from the specification
 
+ns.py follows section 4.1 of the [Ultra Ethernet Specification 1.1](https://ultraethernet.org/wp-content/uploads/sites/20/2026/10/UE-Specification-1.1.pdf), with these differences:
+
 - A packet joins a queue only if it fits as a whole. The specification compares the bytes before the packet with a threshold.
 - There are two classes and not three: trimmed packets share the high queue with control packets.
 - The receiver sends no NACK for a packet outside its reorder window.
 - The specification also trims data that is delivered in order. ns.py does not.
 
-[`examples/trimming.py`](../../../../examples/trimming.py) shows an incast of eight hosts with and without trimming.
+[`trimming.py`](../../../../examples/trimming.py) has eight senders, and [Four ways through an incast](incast.mdx) compares trimming with the other answers to a full queue.

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="340" viewBox="0 0 700 340" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="20">
+<text x="0" y="19.0" text-anchor="start" fill="#eaf0ee">all four send: Mbit/s of each flow</text>
+<text x="0" y="67.0" text-anchor="start" fill="#eaf0ee">one level</text>
+<rect x="112" y="34" width="289.0" height="52" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<text x="256.5" y="55.5" text-anchor="middle" fill="#eaf0ee">video a</text>
+<text x="256.5" y="78.5" text-anchor="middle" fill="#eaf0ee">6</text>
+<rect x="401.0" y="34" width="96.33" height="52" fill="#6f1868" stroke="#ac84ab" stroke-width="1"/>
+<text x="449.17" y="55.5" text-anchor="middle" fill="#eaf0ee">video b</text>
+<text x="449.17" y="78.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<rect x="497.33" y="34" width="96.33" height="52" fill="#896500" stroke="#baaa77" stroke-width="1"/>
+<text x="545.5" y="55.5" text-anchor="middle" fill="#eaf0ee">mail a</text>
+<text x="545.5" y="78.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<rect x="593.67" y="34" width="96.33" height="52" fill="#04707a" stroke="#77b0b4" stroke-width="1"/>
+<text x="641.83" y="55.5" text-anchor="middle" fill="#eaf0ee">mail b</text>
+<text x="641.83" y="78.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<text x="0" y="127.0" text-anchor="start" fill="#eaf0ee">two levels</text>
+<rect x="112" y="94" width="289.0" height="52" fill="#0c4a9c" stroke="#7b9dc5" stroke-width="1"/>
+<text x="256.5" y="115.5" text-anchor="middle" fill="#eaf0ee">video a</text>
+<text x="256.5" y="138.5" text-anchor="middle" fill="#eaf0ee">6</text>
+<rect x="401.0" y="94" width="96.33" height="52" fill="#6f1868" stroke="#ac84ab" stroke-width="1"/>
+<text x="449.17" y="115.5" text-anchor="middle" fill="#eaf0ee">video b</text>
+<text x="449.17" y="138.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<rect x="497.33" y="94" width="96.33" height="52" fill="#896500" stroke="#baaa77" stroke-width="1"/>
+<text x="545.5" y="115.5" text-anchor="middle" fill="#eaf0ee">mail a</text>
+<text x="545.5" y="138.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<rect x="593.67" y="94" width="96.33" height="52" fill="#04707a" stroke="#77b0b4" stroke-width="1"/>
+<text x="641.83" y="115.5" text-anchor="middle" fill="#eaf0ee">mail b</text>
+<text x="641.83" y="138.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<text x="0" y="195.0" text-anchor="start" fill="#eaf0ee">video a has stopped: Mbit/s of each flow</text>
+<text x="0" y="243.0" text-anchor="start" fill="#eaf0ee">one level</text>
+<rect x="112.0" y="210" width="192.67" height="52" fill="#6f1868" stroke="#ac84ab" stroke-width="1"/>
+<text x="208.33" y="231.5" text-anchor="middle" fill="#eaf0ee">video b</text>
+<text x="208.33" y="254.5" text-anchor="middle" fill="#eaf0ee">4</text>
+<rect x="304.67" y="210" width="192.67" height="52" fill="#896500" stroke="#baaa77" stroke-width="1"/>
+<text x="401.0" y="231.5" text-anchor="middle" fill="#eaf0ee">mail a</text>
+<text x="401.0" y="254.5" text-anchor="middle" fill="#eaf0ee">4</text>
+<rect x="497.33" y="210" width="192.67" height="52" fill="#04707a" stroke="#77b0b4" stroke-width="1"/>
+<text x="593.67" y="231.5" text-anchor="middle" fill="#eaf0ee">mail b</text>
+<text x="593.67" y="254.5" text-anchor="middle" fill="#eaf0ee">4</text>
+<text x="0" y="303.0" text-anchor="start" fill="#eaf0ee">two levels</text>
+<rect x="112.0" y="270" width="385.33" height="52" fill="#6f1868" stroke="#ac84ab" stroke-width="1"/>
+<text x="304.67" y="291.5" text-anchor="middle" fill="#eaf0ee">video b</text>
+<text x="304.67" y="314.5" text-anchor="middle" fill="#eaf0ee">8</text>
+<rect x="497.33" y="270" width="96.33" height="52" fill="#896500" stroke="#baaa77" stroke-width="1"/>
+<text x="545.5" y="291.5" text-anchor="middle" fill="#eaf0ee">mail a</text>
+<text x="545.5" y="314.5" text-anchor="middle" fill="#eaf0ee">2</text>
+<rect x="593.67" y="270" width="96.33" height="52" fill="#04707a" stroke="#77b0b4" stroke-width="1"/>
+<text x="641.83" y="291.5" text-anchor="middle" fill="#eaf0ee">mail b</text>
+<text x="641.83" y="314.5" text-anchor="middle" fill="#eaf0ee">2</text>
+</svg>

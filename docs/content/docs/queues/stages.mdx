@@ -1,6 +1,139 @@
 ---
-title: "Queueing systems from several stages"
-description: "Queueing systems from several stages"
+title: Queueing systems from several stages
+description: Put RED, shapers and two levels of schedulers on one buffer with zero_downstream_buffer.
 ---
 
-To be written.
+Two groups share a link of 12 Mbit/s. Video has two thirds of it and mail one third. Inside video, flow a should get three times as much as flow b. Each flow may have eight packets in the switch. No single scheduler does all this, but a chain of simple ones does:
+
+<Figure
+  src="/nspy-figures/two-levels.svg"
+  height={347}
+  alt="Four ports with queues, for video a, video b, mail a and mail b, with the weights 3, 1, 1 and 1. The two video ports lead to a scheduler for video, and the two mail ports to one for mail. These lead to the scheduler of the link with the weights 2 and 1. An arrow goes back from the link to the ports: the place in the port is free when the packet has been sent."
+/>
+
+All stages use [one buffer](../building/shared-buffers.mdx): a packet takes a place in the port of its flow and keeps it until the link has sent it. So the limit of eight holds for a flow in the whole chain, and a fast flow cannot take the places of another.
+
+## Two levels of schedulers
+
+These lines from [`two_level_shares.py`](../../../../examples/two_level_shares.py) build the part for video. Mail is the same:
+
+```python
+link = DRRServer(
+    env, 12e6, {"video": 2, "mail": 1}, flow_classes=group, zero_buffer=True
+)
+video = DRRServer(
+    env,
+    12e6,
+    {"video a": 3, "video b": 1},
+    zero_buffer=True,
+    zero_downstream_buffer=True,
+    credit=Credit(4, unit_bytes=1000),
+)
+video.out = link
+
+port = Port(env, rate=0, qlimit=8, zero_downstream_buffer=True)
+port.out = video
+```
+
+`group` returns the first word of the flow ID, so the scheduler of the link sees two classes, video and mail. Each of the four flows offers more than it can get. After a second, video a stops:
+
+<Figure
+  src="/nspy-figures/group-shares.svg"
+  height={340}
+  alt="Throughput in Mbit/s as bars. While all four flows send, one level and two levels both give 6 to video a and 2 to each other flow. After video a has stopped, one level gives 4 to each of the three flows, and two levels give 8 to video b and 2 to each mail flow."
+/>
+
+```text title="Output"
+Mbit/s                         video a       video b        mail a        mail b
+one level                    6.0 → 0.0     2.0 → 4.0     2.0 → 4.0     2.0 → 4.0
+two levels                   6.0 → 0.0     2.0 → 8.0     2.0 → 2.0     2.0 → 2.0
+two levels, no credits       4.0 → 0.0     4.0 → 8.0     2.0 → 2.0     2.0 → 2.0
+```
+
+Each cell has the throughput before and after video a stops. As long as all send, one scheduler with the weights 3, 1, 1 and 1 does just as well. The second level matters when a flow falls silent: its share stays in its group.
+
+### Weights count where packets wait
+
+The last row of the output has two levels and no credits, and there video a and b get the same. The scheduler of a group is as fast as the link. It passes each packet on at once, so the packets wait at the link, in the order of their arrival, and the weights 3 and 1 never decide anything.
+
+The [credits](credits.mdx) keep the packets where they can still be chosen: no more than four of a group are ahead of its scheduler. Four are enough to keep the link busy here. You can also give the scheduler of a group exactly the rate of its share, 8 and 4 Mbit/s. Then the weights count as well, but a group cannot use what the other one leaves.
+
+### A different rule at each level
+
+The levels need not have the same discipline. In [`two_level_priority.py`](../../../../examples/two_level_priority.py) the link serves voice first, with an `SPServer`, and the data flows share the rest 3 to 1 with a `DRRServer`:
+
+```text title="Output"
+one queue
+  voice    0.48 Mbit/s, at most 14.80 ms
+  data a   9.89 Mbit/s, at most 14.80 ms
+  data b   1.62 Mbit/s, at most 14.80 ms
+two levels
+  voice    1.00 Mbit/s, at most  0.67 ms
+  data a   8.25 Mbit/s, at most  7.87 ms
+  data b   2.74 Mbit/s, at most 25.33 ms
+```
+
+In one queue for all, voice loses half of its packets and the others wait for up to 15 ms. With two levels none is lost, and each waits for one data packet at most.
+
+## RED in front of a scheduler
+
+The first stage decides what may enter. [`red_wfq.py`](../../../../examples/red_wfq.py) has a buffer of eight packets for each of two flows, in front of a `WFQServer` that can carry half of the traffic. Once the buffer is a plain `Port` and once a [`REDPort`](red.mdx):
+
+```text title="Output"
+            flow   dropped   delivered   average delay   longest
+tail drop      0        93         107          14.0 s      15 s
+tail drop      1        93         107          14.1 s      15 s
+RED            0        98         102           8.5 s      13 s
+RED            1        97         103           8.4 s      12 s
+```
+
+Both lose about half of the packets, because the link is the same. Tail drop, which drops only when the buffer is full, keeps it full, and each packet waits for seven others. RED starts to drop earlier, and the packets wait little more than half as long.
+
+RED works here because of the shared buffer. Without `zero_downstream_buffer` the port would pass each packet on at once, always find itself empty, and never drop one.
+
+## A shaper in the chain
+
+A [shaper](shapers.mdx) can stand between the two. This flow gets 2 Mbit/s of a link of 8 Mbit/s, and may have three packets in the chain:
+
+```python title="shaped.py"
+import simpy
+
+from ns.packet.packet import Packet
+from ns.packet.sink import PacketSink
+from ns.port.port import Port
+from ns.scheduler.wfq import WFQServer
+from ns.shaper.token_bucket import TokenBucketShaper
+
+env = simpy.Environment()
+
+# A limit of 3 packets, then 2 Mbit/s, then a fair share of an 8 Mbit/s link.
+port = Port(env, rate=0, qlimit=3, zero_downstream_buffer=True)
+shaper = TokenBucketShaper(
+    env, rate=2e6, bucket_size=1000, zero_buffer=True, zero_downstream_buffer=True
+)
+link = WFQServer(env, 8e6, weights=[1], zero_buffer=True)
+port.out, shaper.out, link.out = shaper, link, PacketSink(env)
+
+
+def source():
+    for packet_id in range(8):
+        port.put(Packet(env.now, 1000, packet_id))
+        yield env.timeout(1e-3)
+
+
+env.process(source())
+env.run()
+print("Dropped:", port.packets_dropped)
+print("Arrivals in ms:", [round(t * 1000) for t in link.out.arrivals[0]])
+```
+
+```text title="Output"
+Dropped: 3
+Arrivals in ms: [1, 5, 9, 13, 17]
+```
+
+A packet needs 4 ms of tokens and then 1 ms on the link. They come every millisecond, so after the first few the three places are always taken, and three of the eight packets are lost.
+
+## Which stage holds the packets
+
+Before you build a chain, ask where the packets will wait. Only there can a scheduler choose, a mark say something about the queue, or a pause help. It is the slowest stage, or the one that waits for credits. All other stages are empty most of the time. [Marking and flow control in a chain](../building/shared-buffers.mdx#marking-and-flow-control-in-a-chain) follow the same rule.

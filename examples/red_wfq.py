@@ -1,36 +1,34 @@
-"""Tail drop and Random Early Detection (RED) buffers in front of WFQ, side by side.
+"""What does RED change in front of a fair scheduler? RED and tail drop, side by side.
 
-    splitter_1 --out1--> tail_drop_buffer_1 --+
-                                              +--> wfq_server_1 --> tail_drop_sink
-    splitter_2 --out1--> tail_drop_buffer_2 --+
+    flow 0 --> buffer 0 --+
+                          +--> WFQ (8000 bit/s) --> sink
+    flow 1 --> buffer 1 --+
 
-    splitter_1 --out2--> red_buffer_1 --------+
-                                              +--> wfq_server_2 --> red_sink
-    splitter_2 --out2--> red_buffer_2 --------+
+Each flow sends 200 packets of 1000 bytes, one a second, so the two offer twice what
+the link can carry. Each has a buffer of 8 packets. A packet keeps its place there until
+the WFQ server has sent it (`zero_downstream_buffer` and `zero_buffer`), so the buffer
+sees the whole queue although the packets wait in the scheduler. In the second run
+the buffers are `REDPort` objects.
 
-pg1 (flow 0) feeds splitter_1 and pg2 (flow 1) feeds splitter_2, so both halves
-receive exactly the same traffic. A packet keeps its place in its flow's buffer
-(8 packets) until the WFQ server has sent it (`zero_downstream_buffer` on the
-buffer, `zero_buffer` on the server).
+Both lose about half of the packets, because the link is the same. Tail drop loses a
+packet only when the buffer is full, so the buffer stays full. An accepted packet is the
+eighth, each of the eight takes 2 s, and the first is half sent: 15 s. RED drops at
+random when the average queue is above 2 packets and always from 6 on, so the queue
+stays shorter.
 
-Each source sends 100 packets of 1000 bytes, one a second (8000 bit/s). The WFQ
-server also sends 8000 bit/s, half of what the two flows offer, and its equal
-weights give each flow one packet every 2 s, so the buffers grow.
+Output:
 
-Both halves lose about the same number of packets, 43 to 45 of each flow, because
-the link is the same. The delays differ. Tail drop drops only when a buffer is
-full, so the buffer stays full and the delay settles at 15 s. RED drops at random
-once the average queue exceeds `min_threshold` = 2 packets, so the queue stays
-shorter, and most packets are delayed by 6 to 12 s.
-
-RED uses the average of the queue, not its length at the moment. By default the
-average moves only 1/512 of the way to each new sample, which is too slow for a
-run of 100 packets. `weight_factor=2` makes it move 1/4 of the way.
+                flow   dropped   delivered   average delay   longest
+    tail drop      0        93         107          14.0 s      15 s
+    tail drop      1        93         107          14.1 s      15 s
+    RED            0        98         102           8.5 s      13 s
+    RED            1        97         103           8.4 s      12 s
 
     uv run python examples/red_wfq.py
 """
 
 import random
+from statistics import mean
 
 import simpy
 
@@ -39,117 +37,50 @@ from ns.packet.sink import PacketSink
 from ns.port.port import Port
 from ns.port.red_port import REDPort
 from ns.scheduler.wfq import WFQServer
-from ns.utils.splitter import Splitter
 
 
-def packet_arrival():
-    """Constant packet arrival at one per second."""
-    return 1
+def run(red: bool) -> tuple[list[Port], PacketSink]:
+    """Send both flows through the chain, and return its buffers and the sink."""
+    random.seed(1)
+    env = simpy.Environment()
+    server = WFQServer(env, 8000, weights=[1, 1], zero_buffer=True)
+    server.out = sink = PacketSink(env)
+
+    buffers = []
+    for flow in (0, 1):
+        # With rate 0, a buffer takes no time. Only the server sends.
+        if red:
+            buffer = REDPort(
+                env,
+                rate=0,
+                qlimit=8,
+                min_threshold=2,
+                max_threshold=6,
+                max_probability=0.8,
+                weight_factor=2,
+                zero_downstream_buffer=True,
+            )
+        else:
+            buffer = Port(env, rate=0, qlimit=8, zero_downstream_buffer=True)
+        buffer.out = server
+        source = DistPacketGenerator(env, flow, lambda: 1, lambda: 1000, finish=200, flow_id=flow)
+        source.out = buffer
+        buffers.append(buffer)
+    env.run()
+    return buffers, sink
 
 
-def packet_size():
-    """Constant packet size of 1000 bytes."""
-    return 1000
+def main() -> None:
+    print("            flow   dropped   delivered   average delay   longest")
+    for name, red in (("tail drop", False), ("RED", True)):
+        buffers, sink = run(red)
+        for flow, buffer in enumerate(buffers):
+            waits = sink.waits[flow]
+            print(
+                f"{name:9} {flow:6} {buffer.packets_dropped:9} {len(waits):11}"
+                f" {mean(waits):13.1f} s {max(waits):7.0f} s"
+            )
 
 
-# RED draws random numbers. The seed makes every run print the same.
-random.seed(1)
-
-env = simpy.Environment()
-
-# Two sources, both sending from 0 to 100 seconds.
-pg1 = DistPacketGenerator(
-    env, "flow_1", packet_arrival, packet_size, initial_delay=0.0, finish=100, flow_id=0
-)
-pg2 = DistPacketGenerator(
-    env, "flow_2", packet_arrival, packet_size, initial_delay=0.0, finish=100, flow_id=1
-)
-
-# One sink for each half.
-tail_drop_sink = PacketSink(env)
-red_sink = PacketSink(env)
-
-source_rate = 8.0 * packet_size() / packet_arrival()
-
-# The RED buffers, one per flow. The thresholds and the limit are in packets,
-# and `max_probability` is the drop probability just below `max_threshold`.
-red_buffer_1 = REDPort(
-    env,
-    source_rate,
-    qlimit=8,
-    max_threshold=6,
-    min_threshold=2,
-    max_probability=0.8,
-    weight_factor=2,
-    zero_downstream_buffer=True,
-)
-red_buffer_2 = REDPort(
-    env,
-    source_rate,
-    qlimit=8,
-    max_threshold=6,
-    min_threshold=2,
-    max_probability=0.8,
-    weight_factor=2,
-    zero_downstream_buffer=True,
-)
-
-# The tail drop buffers have the same rate and size. Then a WFQ server for each
-# half, with equal weights for the two flows, and the two splitters.
-tail_drop_buffer_1 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
-tail_drop_buffer_2 = Port(env, source_rate, qlimit=8, zero_downstream_buffer=True)
-wfq_server_1 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
-wfq_server_2 = WFQServer(env, source_rate, [0.5 * source_rate, 0.5 * source_rate], zero_buffer=True)
-splitter_1 = Splitter()
-splitter_2 = Splitter()
-
-# Each splitter copies its flow into both halves.
-pg1.out = splitter_1
-pg2.out = splitter_2
-
-# The tail drop half.
-splitter_1.out1 = tail_drop_buffer_1
-tail_drop_buffer_1.out = wfq_server_1
-splitter_2.out1 = tail_drop_buffer_2
-tail_drop_buffer_2.out = wfq_server_1
-wfq_server_1.out = tail_drop_sink
-
-# The RED half.
-splitter_1.out2 = red_buffer_1
-red_buffer_1.out = wfq_server_2
-splitter_2.out2 = red_buffer_2
-red_buffer_2.out = wfq_server_2
-wfq_server_2.out = red_sink
-
-# All packets are gone long before 10000 seconds.
-env.run(until=10000)
-
-# Drops are counted by each buffer, delays (seconds) by each sink.
-print("The number of packets dropped in tail drop upstream buffers:")
-print(f"Flow 0: {tail_drop_buffer_1.packets_dropped}")
-print(f"Flow 1: {tail_drop_buffer_2.packets_dropped}")
-
-print("Statistics for packets passing through tail drop upstream buffers: ")
-
-for flow_id in tail_drop_sink.waits:
-    print(f"Packet delays in flow {flow_id}: {tail_drop_sink.waits[flow_id]}")
-    print(
-        f"The number of packets received in flow {flow_id}: {tail_drop_sink.packets_received[flow_id]}"
-    )
-    print(
-        f"The number of bytes received in flow {flow_id}: {tail_drop_sink.bytes_received[flow_id]}"
-    )
-    print(
-        f"The absolute packet arrival times in flow {flow_id}: {tail_drop_sink.arrivals[flow_id]}"
-    )
-
-print("The number of packets dropped in RED upstream buffers:")
-print(f"Flow 0: {red_buffer_1.packets_dropped}")
-print(f"Flow 1: {red_buffer_2.packets_dropped}")
-
-print("Statistics for packets passing through RED upstream buffers: ")
-for flow_id in red_sink.waits:
-    print(f"Packet delays in flow {flow_id}: {red_sink.waits[flow_id]}")
-    print(f"The number of packets received in flow {flow_id}: {red_sink.packets_received[flow_id]}")
-    print(f"The number of bytes received in flow {flow_id}: {red_sink.bytes_received[flow_id]}")
-    print(f"The absolute packet arrival times in flow {flow_id}: {red_sink.arrivals[flow_id]}")
+if __name__ == "__main__":
+    main()

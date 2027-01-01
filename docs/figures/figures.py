@@ -12,6 +12,7 @@ from style import (
     bend,
     build,
     link,
+    lost,
     mark,
     packet,
     queue,
@@ -19,6 +20,7 @@ from style import (
     step,
     text,
     tile,
+    token,
     xl,
 )
 
@@ -177,6 +179,190 @@ def shared_buffer(E):
                 packet(E, x + 208 + (i % 4) * 32, 88 + (i // 4) * 26, f"flow{i % 2 + 1}")
             text(E, x + 256, 168, "holds them all")
             text(E, x + 166, 246, "the limit never acts")
+
+
+def switch_port(E):
+    """One output of a switch, and where each mechanism of chapter 3 acts."""
+    tile(E, 130, 96, 400, 168, "switch")
+    for y, role, count in ((146, "flow1", 4), (214, "flow2", 2)):
+        queue(E, 250, y, [role] * count, places=6, marked=(3,) if count == 4 else ())
+        arrow(E, 326, y, 386, 180 + (y - 180) * 0.35)
+    tile(E, 390, 150, 120, 60, "plain", "scheduler")
+    link(E, 534, 180, WIDTH, 180, w=8)
+    packet(E, 606, 180, "flow1")
+    packet(E, 22, 180, "flow2")
+    arrow(E, 44, 180, 126, 180)
+    for x, tx, name in ((146, 78, "drop or trim"), (250, 250, "mark"), (450, 450, "choose")):
+        text(E, tx, 30, name)
+        arrow(E, tx, 46, x, 92 if x == 146 else 122 if x == 250 else 146, MUTED)
+    bend(E, [(250, 268), (250, 300), (30, 300), (30, 206)], CURVE["paused"])
+    text(E, 360, 300, "pause, or give no credit", CURVE["paused"])
+
+
+def drr(E):
+    """Four visits of deficit round robin. A token stands for 500 bytes."""
+    visits = (
+        ("flow1", "class 0", 0, 3, 1),
+        ("flow2", "class 1", 0, 6, 3),
+        ("flow1", "class 0", 1, 3, 2),
+        ("flow2", "class 1", 0, 6, 1),
+    )
+    w, gap = 152, 24
+    for k, (role, name, kept, grant, sent) in enumerate(visits):
+        x = k * (w + gap)
+        step(E, x + 14, 14, k + 1)
+        text(E, x + 88, 14, name)
+        tile(E, x, 38, w, 66, role)
+        total = kept + grant
+        for i in range(total):
+            token(E, x + w / 2 + (i - (total - 1) / 2) * 22, 71, 17)
+        arrow(E, x + w / 2, 108, x + w / 2, 142)
+        for i in range(sent):
+            packet(E, x + w / 2 + (i - (sent - 1) / 2) * 44, 162, role, 38, 24)
+        left = total - 2 * sent
+        text(E, x + w / 2, 198, "queue empty" if k == 3 else f"keeps {left * 500}", MUTED)
+        if k < 3:
+            arrow(E, x + w + 3, 71, x + w + gap - 3, 71)
+
+
+def finish_tags(E):
+    """The finish tags of eight packets under WFQ, and the order that they give."""
+    x0, unit = 92, 140 / 8000
+    order = {"flow1": (2, 5, 7, 8), "flow2": (1, 3, 4, 6)}
+    for y, role, bits in ((30, "flow1", 8000), (90, "flow2", 4000)):
+        text(E, 0, y, f"class {role[-1] == '2':d}", align="left")
+        w = bits * unit
+        for i, number in enumerate(order[role]):
+            tile(E, x0 + i * w, y - 20, w, 40, role, str(number), radius=0)
+    rule(E, x0, 126, x0 + 32000 * unit, 126, MUTED)
+    for tag in range(0, 32001, 8000):
+        rule(E, x0 + tag * unit, 126, x0 + tag * unit, 134, MUTED)
+        text(E, x0 + tag * unit, 150, str(tag), MUTED)
+    text(E, x0 + 280, 180, "finish tag")
+
+
+def token_bucket(E):
+    """A burst of four packets at a shaper and at a meter."""
+    x0, second = 330, 130
+    for y, name, times, words in (
+        (64, "shaper", (0, 0, 1, 2), None),
+        (190, "meter", (0, 0, 0, 0), ("green", "green", "yellow", "red")),
+    ):
+        for i in range(4):
+            packet(E, 14 + i * 24, y, "flow1", 20, 18)
+        arrow(E, 108, y, 142, y)
+        tile(E, 146, y - 46, 132, 92, "switch")
+        text(E, 212, y - 24, name)
+        for i in range(2):
+            token(E, 196 + i * 32, y + 14, 22)
+        rule(E, x0 - 20, y + 30, WIDTH, y + 30, MUTED)
+        if words:
+            for i, word in enumerate(words):
+                packet(E, x0 + 4 + i * 88, y + 10, "flow1", 30, 22)
+                text(E, x0 + 4 + i * 88, y - 20, word)
+        else:
+            for i, time in enumerate(times):
+                packet(E, x0 + time * second + (i == 1) * 34, y + 10, "flow1", 30, 22)
+            for time in range(3):
+                text(E, x0 + time * second, y + 50, f"{time} s", MUTED)
+    text(E, x0 + 132, 240, "all at 0 s", MUTED)
+    text(E, 212, 128, "1 token a second")
+
+
+def trimming(E):
+    """A packet that finds no room, without and with trimming, over time."""
+    lanes = ("sender", "switch", "receiver")
+    for top, title, trim in ((0, "dropped", False), (246, "trimmed", True)):
+        ys = [top + 52 + k * 62 for k in range(3)]
+        text(E, 0, top + 12, title, align="left")
+        for y, name in zip(ys, lanes, strict=True):
+            text(E, 0, y, name, align="left")
+            rule(E, 96, y, WIDTH, y, CURVE["link"], w=4)
+        a, b, c = ys
+        packet(E, 120, a, "flow1", 30, 22)
+        arrow(E, 130, a + 14, 168, b - 16)
+        if trim:
+            packet(E, 184, b, "flow1", header=True, h=22)
+            arrow(E, 192, b + 14, 228, c - 16)
+            packet(E, 240, c, "flow1", header=True, h=22)
+            bend(E, [(252, c - 14), (326, a + 14)], CURVE["ack"])
+            text(E, 318, c - 22, "NACK", CURVE["ack"])
+            at, note = 350, "one round trip"
+        else:
+            lost(E, 184, b, 30, 22)
+            at, note = 570, "waits for the timeout"
+        packet(E, at, a, "flow1", 30, 22, again=True)
+        arrow(E, at + 10, a + 16, at + 42, b - 16)
+        packet(E, at + 54, b, "flow1", 30, 22)
+        arrow(E, at + 64, b + 14, at + 86, c - 16)
+        packet(E, at + 90 - (not trim) * 4, c, "flow1", 30, 22)
+        arrow(E, 142, a - 22, at - 22, a - 22, MUTED, both=True)
+        text(E, (120 + at) / 2 + 20, a - 40, note, MUTED)
+
+
+def pfc(E):
+    """PAUSE goes back while packets are still on their way."""
+    tile(E, 0, 40, 130, 110, "switch", "sender")
+    tile(E, 400, 20, 280, 150, "switch")
+    text(E, 540, 42, "slow queue")
+    link(E, 134, 95, 396, 95, w=8)
+    packet(E, 220, 95, "flow1", 36, 24)
+    packet(E, 310, 95, "flow1", 36, 24)
+    w, x0 = 48, 420
+    for k in range(5):
+        tile(E, x0 + k * w, 72, w, 46, "empty" if k > 2 else "paused", radius=0)
+        if k > 2:
+            packet(E, x0 + (k + 0.5) * w, 95, "flow1", 34, 24)
+    for x1, x2, name in ((x0, x0 + 3 * w - 4, "headroom"), (x0 + 3 * w + 4, x0 + 5 * w, "XOFF")):
+        rule(E, x1, 130, x2, 130, w=3)
+        text(E, (x1 + x2) / 2, 148, name)
+    bend(E, [(540, 174), (540, 212), (65, 212), (65, 154)], CURVE["paused"])
+    text(E, 300, 194, "PAUSE", CURVE["paused"])
+
+
+def credits_(E):
+    """Four credits: in the pool, on the way with a packet, or with one that waits."""
+    tile(E, 0, 20, 160, 130, "switch")
+    text(E, 80, 42, "sender")
+    tile(E, 480, 20, 200, 130, "switch")
+    text(E, 580, 42, "next queue")
+    for i in range(4):
+        tile(E, 20 + i * 30, 72, 30, 40, "empty", radius=0)
+    token(E, 125, 92, 20)
+    text(E, 80, 130, "1 left")
+    link(E, 164, 92, 476, 92, w=8)
+    for x in (260, 380):
+        packet(E, x, 92, "flow1", 46, 30)
+        token(E, x, 92, 18)
+    text(E, 320, 130, "2 on the way")
+    for i in range(4):
+        tile(E, 500 + i * 40, 72, 40, 40, "empty", radius=0)
+    packet(E, 640, 92, "flow1", 34, 28)
+    token(E, 640, 92, 18)
+    text(E, 580, 130, "1 waits")
+    bend(E, [(580, 154), (580, 200), (80, 200), (80, 154)], CURVE["flow3"])
+    token(E, 330, 200, 20)
+    text(E, 330, 226, "comes back when the packet goes on")
+
+
+def two_levels(E):
+    """Two groups of two flows behind two levels of schedulers."""
+    flows = (("video a", 3), ("video b", 1), ("mail a", 1), ("mail b", 1))
+    ys = (24, 86, 168, 230)
+    for k, (y, (name, weight)) in enumerate(zip(ys, flows, strict=True)):
+        text(E, 0, y, name, align="left")
+        queue(E, 146, y, [f"flow{k + 1}"] * 4, places=5)
+        target = 55 if k < 2 else 199
+        arrow(E, 210, y, 296, target + (y - target) * 0.5)
+        text(E, 252, y + (-4 if k % 2 == 0 else 6) + (24 if k % 2 else -20) * 0.6, str(weight))
+    for y, name, weight in ((55, "video", 2), (199, "mail", 1)):
+        tile(E, 300, y - 34, 110, 68, "switch", name)
+        arrow(E, 414, y, 486, 127 + (y - 127) * 0.35)
+        text(E, 454, y + (4 if y < 127 else -4), str(weight))
+    tile(E, 490, 84, 90, 86, "switch", "link")
+    link(E, 584, 127, WIDTH, 127, w=8)
+    bend(E, [(535, 174), (535, 290), (146, 290), (146, 252)], CURVE["queue"])
+    text(E, 340, 312, "the place in the port is free when the packet has been sent")
 
 
 def emulation(E):
@@ -353,6 +539,14 @@ FIGURES = {
     "network": network,
     "link-time": link_time,
     "emulation": emulation,
+    "switch-port": switch_port,
+    "drr": drr,
+    "finish-tags": finish_tags,
+    "token-bucket": token_bucket,
+    "trimming": trimming,
+    "pfc": pfc,
+    "credits": credits_,
+    "two-levels": two_levels,
     "quickstart": quickstart,
     "packet-time": packet_time,
     "phases": phases,

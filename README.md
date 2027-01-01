@@ -287,7 +287,7 @@ every protocol.
 * [`wfq.py`](examples/wfq.py): Weighted Fair Queueing, with a server monitor to record statistics. It showcases `Splitter`, `WFQServer`, and `ServerMonitor`.
 * [`virtual_clock.py`](examples/virtual_clock.py): the Virtual Clock scheduler, and how it holds back a flow that used an idle link. It showcases `VirtualClockServer` and `ServerMonitor`.
 * [`fair_packet_switch.py`](examples/fair_packet_switch.py): tail drop at a DRR switch whose buffer holds barely one packet. It showcases `FairPacketSwitch`.
-* [`two_level_drr.py`](examples/two_level_drr.py), [`two_level_wfq.py`](examples/two_level_wfq.py), [`two_level_sp.py`](examples/two_level_sp.py): two-level schedulers, where flows form groups and groups share a link. They also use strings for flow IDs and dictionaries for per-flow weights or priorities.
+* [`two_level_shares.py`](examples/two_level_shares.py), [`two_level_priority.py`](examples/two_level_priority.py): two levels of schedulers, where flows form groups and groups share a link.
 * [`token_bucket.py`](examples/token_bucket.py): a traffic shaper whose bucket size is the packet size, and whose bucket rate is one half the input packet rate. It showcases `TokenBucketShaper`.
 * [`two_rate_token_bucket.py`](examples/two_rate_token_bucket.py): a two-rate three-color traffic shaper. It showcases `TwoRateTokenBucketShaper`.
 * [`trtcm.py`](examples/trtcm.py): a two rate three color marker labels a burst of packets green, yellow or red. It showcases `TrTCM`.
