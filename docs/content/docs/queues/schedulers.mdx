@@ -39,7 +39,9 @@ def run(name, server, *values):
     scheduler.out = order = Order()
 
     for packet_id in range(8):
-        scheduler.put(Packet(env.now, 1000, packet_id, flow_id=packet_id // 4))
+        scheduler.put(
+            Packet(env.now, 1000, packet_id, flow_id=packet_id // 4)
+        )
     env.run()
 
     print(f"{name:13}{order.classes}")
@@ -79,7 +81,7 @@ For a plain FIFO link use a [`Port`](../../../../ns/port/port.py), which needs o
 
 ## What a fair order protects
 
-A scheduler decides who goes first, and not who gets a place. In [`fair_packet_switch.py`](../../../../examples/fair_packet_switch.py), flow 0 asks for a quarter of a link and flow 1 for twice the link. This is what arrives, and the mean time in the switch, with a FIFO queue and with DRR:
+A scheduler decides who goes first, and not who gets a place. In [`fair_packet_switch.py`](../../../../examples/fair_packet_switch.py), flow 0 asks for a quarter of a link and flow 1 for twice the link. This is what arrives, and the mean time in the switch. `SimplePacketSwitch` has a FIFO queue, `FairPacketSwitch` has DRR, and the number is the limit of packets at the output:
 
 ```text title="Output"
                           flow 0             flow 1

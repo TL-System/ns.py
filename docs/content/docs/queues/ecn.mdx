@@ -144,7 +144,9 @@ class Marks:
 
 for mark_at in ("arrival", "departure"):
     env = simpy.Environment()
-    ramp = ECNRamp(kmin=4000, kmax=4000, pmax=1, capacity=8000, mark_at=mark_at)
+    ramp = ECNRamp(
+        kmin=4000, kmax=4000, pmax=1, capacity=8000, mark_at=mark_at
+    )
     queue = FIFOServer(env, 8e9, ecn=ramp)
     queue.out = sink = Marks()
     for packet_id in range(8):

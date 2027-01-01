@@ -41,7 +41,10 @@ def run(shared):
     env.run()
 
     received = server.out.packets_received
-    print(f"dropped {port.packets_dropped}, delivered {received[0]} + {received[1]}")
+    print(
+        f"dropped {port.packets_dropped}, "
+        f"delivered {received[0]} + {received[1]}"
+    )
 
 
 run(shared=False)
@@ -86,7 +89,9 @@ from ns.scheduler.fifo import FIFOServer
 from ns.switch.fair import FairPacketSwitch
 
 env = simpy.Environment()
-switch = FairPacketSwitch(env, 1, 8e6, buffer_size=3, weights=[1], server="DRR")
+switch = FairPacketSwitch(
+    env, 1, 8e6, buffer_size=3, weights=[1], server="DRR"
+)
 switch.demux.fib = {0: 0}
 sink = switch.ports[0].out = PacketSink(env)
 
@@ -101,7 +106,9 @@ for packet_id in range(5):
 env.run()
 
 output = switch.egress_ports[0]
-print("Dropped:", output.packets_dropped, "Delivered:", sink.packets_received[0])
+print(
+    "Dropped:", output.packets_dropped, "Delivered:", sink.packets_received[0]
+)
 print("Arrivals in ms:", [round(t * 1000) for t in sink.arrivals[0]])
 ```
 

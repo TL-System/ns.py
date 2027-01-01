@@ -32,7 +32,9 @@ class DropEveryTenth:
 
 
 env = simpy.Environment()
-source = DistPacketGenerator(env, "source", lambda: 1e-3, lambda: 1000, size=25_000)
+source = DistPacketGenerator(
+    env, "source", lambda: 1e-3, lambda: 1000, size=25_000
+)
 dropper = DropEveryTenth()
 sink = PacketSink(env)
 source.out, dropper.out = dropper, sink
@@ -59,7 +61,7 @@ from ns.packet.sink import PacketSink
 
 
 class Processor:
-    """Work on one packet at a time, for `seconds` each, in the order of arrival."""
+    """Work on one packet after the other, for `seconds` each."""
 
     def __init__(self, env, seconds):
         self.env = env
@@ -72,7 +74,7 @@ class Processor:
         return self.queue.put(packet)  # An event, not None: accepted.
 
     def run(self):
-        """Wait for a packet, let the processing time pass, then forward it."""
+        """Wait for a packet, let the time pass, then forward it."""
         while True:
             packet = yield self.queue.get()
             yield self.env.timeout(self.seconds)
@@ -147,12 +149,18 @@ server = SPServer(env, 8000, {"small": 2, "large": 1}, flow_classes=by_size)
 server.out = sink = PacketSink(env)
 
 # Flow 0 sends two large packets, then flow 1 two small ones, all at time 0.
-for packet_id, (flow_id, size) in enumerate([(0, 1000), (0, 1000), (1, 100), (1, 100)]):
+for packet_id, (flow_id, size) in enumerate(
+    [(0, 1000), (0, 1000), (1, 100), (1, 100)]
+):
     server.put(Packet(env.now, size, packet_id, flow_id=flow_id))
 env.run()
 
 for flow_id in (0, 1):
-    print(f"Flow {flow_id} arrived at", [round(t, 1) for t in sink.arrivals[flow_id]], "s")
+    print(
+        f"Flow {flow_id} arrived at",
+        [round(t, 1) for t in sink.arrivals[flow_id]],
+        "s",
+    )
 ```
 
 ```text title="Output"
@@ -182,7 +190,10 @@ class ShortestFirst(FIFOServer):
         self._arrivals = count()
 
     def _enqueue(self, packet, class_id, now):
-        heappush(self._heap, (packet.size, next(self._arrivals), (class_id, packet)))
+        heappush(
+            self._heap,
+            (packet.size, next(self._arrivals), (class_id, packet)),
+        )
 
     def _dequeue(self, peek=False):
         return self._from_heap(self._heap, peek)

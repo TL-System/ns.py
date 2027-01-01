@@ -25,20 +25,35 @@ from ns.packet.tcp_sink import TCPSink
 from ns.port.port import Port
 from ns.port.wire import Wire
 
-for sender_class, sink_class in ((TCPPacketGenerator, TCPSink), (SackTCP, SackSink)):
+for sender_class, sink_class in (
+    (TCPPacketGenerator, TCPSink),
+    (SackTCP, SackSink),
+):
     env = simpy.Environment()
 
     # 1 ms of wire each way, and a slower port with room for 20 packets.
     a, b = Host(env, 8e9), Host(env, 8e9)
-    port, there, back = Port(env, 1e9, qlimit=20), Wire(env, 1e-3), Wire(env, 1e-3)
+    port, there, back = (
+        Port(env, 1e9, qlimit=20),
+        Wire(env, 1e-3),
+        Wire(env, 1e-3),
+    )
     a.out, port.out, there.out, b.out, back.out = port, there, b, back, a
 
     b.receivers[0] = sink = sink_class(env, host=b)
-    sender_class(env, Flow(0, "a", "b", size=200_000), TCPReno(mss=1000, cwnd=30_000), host=a)
+    sender_class(
+        env,
+        Flow(0, "a", "b", size=200_000),
+        TCPReno(mss=1000, cwnd=30_000),
+        host=a,
+    )
 
     while sink.bytes_delivered < 200_000:
         env.step()
-    print(f"{sender_class.__name__}: {env.now * 1000:.2f} ms, {port.packets_dropped} dropped")
+    print(
+        f"{sender_class.__name__}: {env.now * 1000:.2f} ms, "
+        f"{port.packets_dropped} dropped"
+    )
 ```
 
 ```text title="Output"

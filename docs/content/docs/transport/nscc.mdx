@@ -33,12 +33,16 @@ for node in graph:
 
 env = simpy.Environment()
 ramp = ECNRamp(12_000, 46_000, pmax=1, capacity=290_000, mark_at="departure")
-net = Network(env, graph, rate=100e9, delay=1e-6, ecn=ramp, trim=Trim(capacity=58_000))
+net = Network(
+    env, graph, rate=100e9, delay=1e-6, ecn=ramp, trim=Trim(capacity=58_000)
+)
 
 windows = []
 for src, start in (("a", 0), ("b", 100e-6)):
     net.route(src, [src, "switch", "c"])
-    sink = SelectiveRoCESink(env, host=net.hosts["c"], size=5_000_000, mtu=4000)
+    sink = SelectiveRoCESink(
+        env, host=net.hosts["c"], size=5_000_000, mtu=4000
+    )
     flow = Flow(src, src, "c", size=5_000_000, start_time=start)
     cc = NSCC(base_rtt_ns=4_660)
     SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3, cc=cc)
@@ -46,7 +50,13 @@ for src, start in (("a", 0), ("b", 100e-6)):
 
 for us in (50, 110, 150, 200, 300, 400):
     env.run(until=us * 1e-6)
-    print(us, "us:", [cc.cwnd for cc in windows], net.ports["switch", "c"].total_packets(), "waiting")
+    print(
+        us,
+        "us:",
+        [cc.cwnd for cc in windows],
+        net.ports["switch", "c"].total_packets(),
+        "waiting",
+    )
 ```
 
 ```text title="Output"

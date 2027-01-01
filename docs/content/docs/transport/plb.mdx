@@ -32,21 +32,41 @@ for balance in (False, True):
     net = Network(env, graph, rate=8e9, delay=500e-9)
     senders = []
 
-    # Hosts 20 and 21 share an edge switch. Hosts 33 and 35 are in another pod.
+    # Hosts 20 and 21 share a switch. Hosts 33 and 35 are in another pod.
     for flow_id, src, dst in ((0, 20, 35), (1, 21, 33)):
-        net.route_by_label(flow_id, all_shortest_paths(graph, src, dst), seed=4)
+        net.route_by_label(
+            flow_id, all_shortest_paths(graph, src, dst), seed=4
+        )
         flow = Flow(flow_id, src, dst, size=1_000_000)
-        sink = SwiftSink(env, host=net.hosts[dst], size=1_000_000, rx_service_rate=8e9)
-        cc = Swift(base_target_ns=15_000, hop_ns=0, initial_cwnd=8, ema_alpha=0.5)
+        sink = SwiftSink(
+            env, host=net.hosts[dst], size=1_000_000, rx_service_rate=8e9
+        )
+        cc = Swift(
+            base_target_ns=15_000, hop_ns=0, initial_cwnd=8, ema_alpha=0.5
+        )
         plb = PLB(attempt_threshold=3) if balance else None
         host = net.hosts[src]
         senders.append(
-            SwiftRoCE(env, flow, host=host, mtu=1000, rto=200e-6, cc=cc, sink=sink, plb=plb)
+            SwiftRoCE(
+                env,
+                flow,
+                host=host,
+                mtu=1000,
+                rto=200e-6,
+                cc=cc,
+                sink=sink,
+                plb=plb,
+            )
         )
 
     for sender in senders:
         env.run(until=sender.action)
-        print("PLB" if balance else "no PLB", sender.flow.fid, round(env.now * 1e6), "us")
+        print(
+            "PLB" if balance else "no PLB",
+            sender.flow.fid,
+            round(env.now * 1e6),
+            "us",
+        )
 ```
 
 ```text title="Output"

@@ -109,7 +109,11 @@ env = simpy.Environment()
 # A limit of 3 packets, then 2 Mbit/s, then a fair share of an 8 Mbit/s link.
 port = Port(env, rate=0, qlimit=3, zero_downstream_buffer=True)
 shaper = TokenBucketShaper(
-    env, rate=2e6, bucket_size=1000, zero_buffer=True, zero_downstream_buffer=True
+    env,
+    rate=2e6,
+    bucket_size=1000,
+    zero_buffer=True,
+    zero_downstream_buffer=True,
 )
 link = WFQServer(env, 8e6, weights=[1], zero_buffer=True)
 port.out, shaper.out, link.out = shaper, link, PacketSink(env)

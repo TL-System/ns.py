@@ -43,7 +43,10 @@ sender.out, sink.out = sink, LoseFirst(sender)
 
 env.run()
 print(f"Finished at {env.now} s, RTO {sender.rto} s")
-print(f"Arrived: {sum(sink.bytes_received.values())} bytes, delivered: {sink.bytes_delivered}")
+print(
+    f"Arrived: {sum(sink.bytes_received.values())} bytes, "
+    f"delivered: {sink.bytes_delivered}"
+)
 ```
 
 ```text title="Output"

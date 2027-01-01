@@ -26,7 +26,7 @@ from ns.topos.network import Network
 env = simpy.Environment()
 graph = rail.build(gpus=4, gpus_per_server=2, nics_per_asw=2, psws=2)
 
-# The network's default rate is for the 8 Gbit/s NIC links. The uplinks are faster.
+# The links of the hosts have 8 Gbit/s. The uplinks are faster.
 for _, _, edge in graph.edges(data=True):
     if edge["type"] == "rail_spine":
         edge["rate"] = 16e9
@@ -39,10 +39,15 @@ for fid, start in enumerate([0, 10e-6]):
     net.route(fid, path, reply_path=reply)
     stream = Flow(fid, 1, 2, size=2000, start_time=start)
     net.hosts[2].receivers[fid] = TCPSink(env, host=net.hosts[2])
-    TCPPacketGenerator(env, stream, TCPReno(mss=1000, cwnd=2000), host=net.hosts[1])
+    TCPPacketGenerator(
+        env, stream, TCPReno(mss=1000, cwnd=2000), host=net.hosts[1]
+    )
 
 env.run()
-print(net.switches[9].demux.packets_received, net.switches[8].demux.packets_received)
+print(
+    net.switches[9].demux.packets_received,
+    net.switches[8].demux.packets_received,
+)
 ```
 
 ```text title="Output"

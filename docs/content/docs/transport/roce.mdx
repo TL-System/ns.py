@@ -24,7 +24,7 @@ from ns.topos.network import Network
 
 env = simpy.Environment()
 
-# Hosts 1, 2 and 3 send to host 4 through switch 0, which has room for 16 packets per output.
+# Hosts 1, 2 and 3 send to host 4. Each output of switch 0 holds 16 packets.
 graph = nx.star_graph(4)
 graph.nodes[0]["type"] = "switch"
 graph.add_nodes_from(range(1, 5), type="host")
@@ -35,7 +35,9 @@ for src in (1, 2, 3):
     net.route(src, [src, 0, 4])
     flow = Flow(src, src, 4, size=64_000)
     sink = RoCESink(env, host=net.hosts[4], size=64_000)
-    sender = RoCEPacketGenerator(env, flow, host=net.hosts[src], mtu=1000, rto=100e-6, sink=sink)
+    sender = RoCEPacketGenerator(
+        env, flow, host=net.hosts[src], mtu=1000, rto=100e-6, sink=sink
+    )
     senders.append(sender)
 
 env.run()
@@ -43,7 +45,9 @@ env.run()
 queue = net.switches[0].egress_ports[net.port_numbers[0, 4]]
 print(f"The switch dropped {queue.packets_dropped} frames")
 for sender in senders:
-    print(f"Flow {sender.flow.fid}: {sender.retransmissions} frames sent again")
+    print(
+        f"Flow {sender.flow.fid}: {sender.retransmissions} frames sent again"
+    )
 ```
 
 ```text title="Output"

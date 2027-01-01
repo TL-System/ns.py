@@ -41,13 +41,15 @@ for mode in ("random", "adaptive"):
     else:
         net.spray(1, paths, mode=mode, seed=7)
 
-    # Host 2 sends 20 packets of 1,000 bytes over the first spine, and host 0 sends 10.
+    # Host 2 sends 20 packets over the first spine, and host 0 sends 10.
     for flow_id, src, dst, count in ((0, 2, 3, 20), (1, 0, 1, 10)):
         net.hosts[dst].receivers[flow_id] = PacketSink(env)
         for i in range(count):
             net.hosts[src].tx.put(Packet(0, 1000, i, flow_id=flow_id))
     env.run()
-    print(mode, [net.switches[spine].demux.packets_received for spine in spines])
+    print(
+        mode, [net.switches[spine].demux.packets_received for spine in spines]
+    )
 ```
 
 ```text title="Output"

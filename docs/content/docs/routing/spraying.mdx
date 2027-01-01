@@ -25,23 +25,31 @@ from ns.topos.network import Network
 from ns.topos.routing import all_shortest_paths, ecmp
 
 graph = fattree.build(4)
-paths = all_shortest_paths(graph, 20, 32)  # one path through each of cores 0 to 3
+paths = all_shortest_paths(
+    graph, 20, 32
+)  # one path through each of cores 0 to 3
 feedback = {"entropy_count": 4, "hold": 100e-6, "saturated_pct": 100}
 
 for policy in ("per-flow", "random", "permute", "ecmp", "feedback"):
     env = simpy.Environment()
     net = Network(env, graph, rate=8e9, ecn=ECNRamp(64000, 64000, 1, 64000))
-    net.ports[4, 1].ecn = ECNRamp(1000, 1000, 1, 64000)  # marks every packet to core 1
+    net.ports[4, 1].ecn = ECNRamp(
+        1000, 1000, 1, 64000
+    )  # marks every packet to core 1
 
     if policy == "per-flow":
         net.route(0, ecmp(paths, 0, seed=7))
     else:
-        options = {"ecmp": {"entropy_count": 4}, "feedback": feedback}.get(policy, {})
+        options = {"ecmp": {"entropy_count": 4}, "feedback": feedback}.get(
+            policy, {}
+        )
         net.spray(0, paths, mode=policy, seed=7, **options)
 
     flow = Flow(0, 20, 32, size=8000)
     sink = DCQCNSink(env, host=net.hosts[32])
-    DCQCNSource(env, flow, DCQCN(2e9), host=net.hosts[20], mtu=1000, sink=sink)
+    DCQCNSource(
+        env, flow, DCQCN(2e9), host=net.hosts[20], mtu=1000, sink=sink
+    )
     env.run()
 
     data = [net.wires[p[2], p[3]].packets_rec for p in paths]

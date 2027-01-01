@@ -34,7 +34,12 @@ for packet_id in range(20):
     sender.put(Packet(env.now, 1000, packet_id))
 env.run()
 
-print("Delivered:", sink.packets_received[0], "Dropped:", receiver.packets_dropped)
+print(
+    "Delivered:",
+    sink.packets_received[0],
+    "Dropped:",
+    receiver.packets_dropped,
+)
 print(f"Done after {sink.arrivals[0][-1] * 1e6:.0f} µs")
 ```
 

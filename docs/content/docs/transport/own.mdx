@@ -11,7 +11,9 @@ class Gentle(LossBasedCongestionControl):
 
     beta = 1 / 8  # The part of the window that a loss takes away.
 
-    def _congestion_avoidance_ack(self, rtt, current_time, acknowledged_bytes):
+    def _congestion_avoidance_ack(
+        self, rtt, current_time, acknowledged_bytes
+    ):
         # A window of bytes is acknowledged in one round trip. Add a whole
         # segment then: for a part of one, the sender makes a tiny packet.
         self.ca_credit += acknowledged_bytes
@@ -111,7 +113,9 @@ port = Port(env, 1e9, qlimit=20)
 a.out, port.out, b.out = port, b, a
 
 b.receivers[0] = sink = TCPSink(env, host=b)
-cc = FixedWindow(mss=1000, cwnd=10_000)  # ten segments, which the queue can hold
+cc = FixedWindow(
+    mss=1000, cwnd=10_000
+)  # ten segments, which the queue can hold
 TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), cc, host=a)
 
 env.run()

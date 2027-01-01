@@ -31,20 +31,22 @@ graph.add_node("switch", type="switch")
 graph.add_edge("client", "switch")
 graph.add_edge("switch", "server", rate=100e6)
 
-# 1 Gbit/s unless the edge says otherwise, 10 µs of delay per link, and room for
-# 100 packets per switch output.
+# 1 Gbit/s, 10 µs of delay per link, room for 100 packets at each output.
 net = Network(env, graph, rate=1e9, delay=10e-6, buffer_size=100)
 net.route(0, ["client", "switch", "server"])
 
 # One TCP CUBIC flow that sends 1 MB.
 flow = Flow(0, "client", "server", size=1_000_000, start_time=0)
-sink = net.hosts["server"].receivers[0] = TCPSink(env, host=net.hosts["server"])
+server = net.hosts["server"]
+sink = server.receivers[0] = TCPSink(env, host=server)
 sender = TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts["client"])
 
 env.run()
 
-queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
-print(f"Delivered {sink.bytes_delivered} bytes in {sink.arrivals[0][-1] * 1000:.1f} ms")
+output = net.port_numbers["switch", "server"]
+queue = net.switches["switch"].egress_ports[output]
+done = sink.arrivals[0][-1]
+print(f"Delivered {sink.bytes_delivered} bytes in {done * 1000:.1f} ms")
 print(f"The switch dropped {queue.packets_dropped} packets")
 ```
 
@@ -95,16 +97,18 @@ def run(buffer_size):
     for flow_id in range(2):
         client = f"client {flow_id}"
         net.route(flow_id, [client, "switch", "server"])
-        flow = Flow(flow_id, client, "server", size=1_000_000, start_time=0.02 * flow_id)
+        start = 0.02 * flow_id
+        flow = Flow(flow_id, client, "server", 1_000_000, start_time=start)
         server.receivers[flow_id] = TCPSink(env, host=server)
         TCPPacketGenerator(env, flow, TCPCubic(), host=net.hosts[client])
 
     env.run()
 
-    queue = net.switches["switch"].egress_ports[net.port_numbers["switch", "server"]]
-    done = [server.receivers[flow_id].arrivals[flow_id][-1] for flow_id in range(2)]
-    print(f"Room for {buffer_size}: {queue.packets_dropped} dropped,", end=" ")
-    print(f"done at {done[0] * 1000:.0f} and {done[1] * 1000:.0f} ms")
+    output = net.port_numbers["switch", "server"]
+    dropped = net.switches["switch"].egress_ports[output].packets_dropped
+    done = [server.receivers[i].arrivals[i][-1] * 1000 for i in range(2)]
+    print(f"Room for {buffer_size}: {dropped} dropped,", end=" ")
+    print(f"done at {done[0]:.0f} and {done[1]:.0f} ms")
 
 
 for buffer_size in (10, 100, 1000):

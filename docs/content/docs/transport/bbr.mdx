@@ -41,7 +41,10 @@ def acknowledge(ack):
     a.put(ack)
     if rules.state != state:
         state = rules.state
-        print(f"{env.now * 1e3:4.0f} ms {state:8} {rules.max_bw} B/s, {rules.inflight} in flight")
+        print(
+            f"{env.now * 1e3:4.0f} ms {state:8} {rules.max_bw} B/s, "
+            f"{rules.inflight} in flight"
+        )
 
 
 back.out = Tap(acknowledge)

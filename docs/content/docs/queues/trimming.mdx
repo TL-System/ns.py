@@ -29,13 +29,19 @@ for node in graph:
 
 for trim in (None, Trim(capacity=10_000)):
     env = simpy.Environment()
-    net = Network(env, graph, rate=8e9, delay=1e-6, waiting_limit=4, trim=trim)
+    net = Network(
+        env, graph, rate=8e9, delay=1e-6, waiting_limit=4, trim=trim
+    )
     senders = []
     for src in ("a", "b"):
         net.route(src, [src, "switch", "c"])
-        sink = SelectiveRoCESink(env, host=net.hosts["c"], size=20_000, mtu=1000)
+        sink = SelectiveRoCESink(
+            env, host=net.hosts["c"], size=20_000, mtu=1000
+        )
         flow = Flow(src, src, "c", size=20_000)
-        senders.append(SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3))
+        senders.append(
+            SelectiveRoCE(env, flow, host=net.hosts[src], sink=sink, rto=1e-3)
+        )
     env.run(until=env.all_of([sender.action for sender in senders]))
 
     dropped = net.ports["switch", "c"].packets_dropped

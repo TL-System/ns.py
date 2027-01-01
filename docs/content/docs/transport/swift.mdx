@@ -39,7 +39,14 @@ sender = SwiftRoCE(env, flow, host=a, mtu=1000, rto=100e-6, cc=cc, sink=sink)
 
 for us in (20, 50, 80, 100, 200, 300, 400):
     env.run(until=us * 1e-6)
-    print(us, "us,", cc.smoothed_delay_ns, "ns of fabric delay,", queue.total_packets(), "waiting")
+    print(
+        us,
+        "us,",
+        cc.smoothed_delay_ns,
+        "ns of fabric delay,",
+        queue.total_packets(),
+        "waiting",
+    )
 
 env.run()
 assert sender.snd_una == sink.bytes_delivered == 256_000

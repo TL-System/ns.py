@@ -38,7 +38,9 @@ for compute in COMPUTE:
         enter=[env.timeout(us * 1e-6) for us in compute],
         first_flow=flows,
     )
-    flows += run.plan.count  # Each message of each step needs a flow ID of its own.
+    flows += (
+        run.plan.count
+    )  # Each message of each step needs a flow ID of its own.
     env.run(until=run.done)
     steps.append((start, run))
 ```

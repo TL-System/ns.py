@@ -40,14 +40,20 @@ def data(packet):
     number = packet.packet_id // 1000
     lost = number == 5 and not packet.retransmission
     if lost or packet.retransmission:
-        print(f"{env.now * 1e6:5.2f} us: packet {number}", "is lost" if lost else "leaves again")
+        print(
+            f"{env.now * 1e6:5.2f} us: packet {number}",
+            "is lost" if lost else "leaves again",
+        )
     if not lost:
         there.put(packet)
 
 
 def replies(packet):
     a.put(packet)
-    print(f"{env.now * 1e6:5.2f} us: {packet.kind}, base {packet.ack // 1000}, bitmap {packet.bitmap:b}")
+    print(
+        f"{env.now * 1e6:5.2f} us: {packet.kind}, "
+        f"base {packet.ack // 1000}, bitmap {packet.bitmap:b}"
+    )
 
 
 a.out, back.out = Tap(data), Tap(replies)

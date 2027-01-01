@@ -32,16 +32,21 @@ def size():
 
 
 # Silent for at least 8 ms, then a packet of 1000 bytes every 1 ms.
-gaps = pareto_onoff_generator(on_min=4e-3, off_min=8e-3, on_rate=8e6, pktsize=1000)
+gaps = pareto_onoff_generator(
+    on_min=4e-3, off_min=8e-3, on_rate=8e6, pktsize=1000
+)
 
 # One packet per line: flow, packet, seconds, bytes.
 Path("trace.txt").write_text(
-    "0 0 0.010 1000\n0 1 0.012 400\n0 2 0.014 1000\n0 3 0.060 1000\n0 4 0.085 400\n"
+    "0 0 0.010 1000\n0 1 0.012 400\n0 2 0.014 1000\n"
+    "0 3 0.060 1000\n0 4 0.085 400\n"
 )
 
 sources = {
     "constant": DistPacketGenerator(env, "constant", lambda: 5e-3, size),
-    "random": DistPacketGenerator(env, "random", lambda: random.expovariate(200), size),
+    "random": DistPacketGenerator(
+        env, "random", lambda: random.expovariate(200), size
+    ),
     "bursts": DistPacketGenerator(env, "bursts", partial(next, gaps), size),
     "trace": TracePacketGenerator(env, "trace", "trace.txt"),
 }

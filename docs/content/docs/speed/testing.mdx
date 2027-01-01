@@ -22,7 +22,9 @@ def test_a_full_port_drops():
     env = simpy.Environment()
 
     # A finite source: 8 packets of 1000 bytes, one every 0.5 ms.
-    source = DistPacketGenerator(env, "source", lambda: 0.5e-3, lambda: 1000, size=8000)
+    source = DistPacketGenerator(
+        env, "source", lambda: 0.5e-3, lambda: 1000, size=8000
+    )
     port = Port(env, rate=8e6, qlimit=3)
     sink = PacketSink(env)
     source.out, port.out = port, sink
@@ -32,9 +34,20 @@ def test_a_full_port_drops():
 
     # Compare every counter and every arrival time, to the nanosecond.
     assert source.packets_sent == 8
-    assert (port.packets_received, port.packets_dropped, port.packet_count) == (8, 2, 0)
+    assert (
+        port.packets_received,
+        port.packets_dropped,
+        port.packet_count,
+    ) == (8, 2, 0)
     assert sink.bytes_received[0] == 6000
-    assert [to_ns(t) // 1000 for t in sink.arrivals[0]] == [1000, 2000, 3000, 4000, 5000, 6000]
+    assert [to_ns(t) // 1000 for t in sink.arrivals[0]] == [
+        1000,
+        2000,
+        3000,
+        4000,
+        5000,
+        6000,
+    ]
     assert [to_ns(t) % 1000 for t in sink.arrivals[0]] == [0] * 6
 
 

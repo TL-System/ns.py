@@ -37,7 +37,7 @@ from ns.port.port import Port
 for cc_class in (TCPReno, TCPCubic):
     env = simpy.Environment()
 
-    # a sends to b through a slower port with room for 20 packets. ACKs go straight back.
+    # a sends to b through a slow port for 20 packets. ACKs go back directly.
     a, b = Host(env, 8e9), Host(env, 8e9)
     port = Port(env, 1e9, qlimit=20)
     a.out, port.out, b.out = port, b, a
@@ -47,7 +47,10 @@ for cc_class in (TCPReno, TCPCubic):
     TCPPacketGenerator(env, Flow(0, "a", "b", size=100_000), cc, host=a)
 
     env.run()
-    print(f"{cc_class.__name__}: {sink.bytes_delivered} bytes, {port.packets_dropped} dropped")
+    print(
+        f"{cc_class.__name__}: {sink.bytes_delivered} bytes, "
+        f"{port.packets_dropped} dropped"
+    )
 ```
 
 ```text title="Output"

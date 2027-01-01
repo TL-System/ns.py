@@ -33,7 +33,10 @@ def run(control):
         fast.put(Packet(0, 1000, i))
     env.run()
 
-    print(f"Dropped {slow.packets_dropped}, delivered {sink.bytes_received[0]} bytes")
+    print(
+        f"Dropped {slow.packets_dropped}, "
+        f"delivered {sink.bytes_received[0]} bytes"
+    )
 
 
 run(PFC(xoff=2000, xon=1000, buffer_capacity=5000, reverse_delay=36e-9))

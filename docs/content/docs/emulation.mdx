@@ -60,8 +60,12 @@ Two proxies and the network between them make a program:
 
 ```python
 env = simpy.Environment()
-client = ProxyPacketGenerator(env, "client side", listen_port=5000, protocol="tcp")
-server = ProxySink(env, "server side", destination=("localhost", 10000), protocol="tcp")
+client = ProxyPacketGenerator(
+    env, "client side", listen_port=5000, protocol="tcp"
+)
+server = ProxySink(
+    env, "server side", destination=("localhost", 10000), protocol="tcp"
+)
 
 # Requests go one way, replies the other.
 client.out, server.out = Wire(env, lambda: 0.1), Wire(env, lambda: 0.1)

@@ -26,7 +26,7 @@ port.out = sink = PacketSink(env)
 
 
 def send(name, packet_id):
-    """Offer a packet of 1000 bytes to the port. put() returns None for a drop."""
+    """Give the port a packet of 1000 bytes. put() returns None for a drop."""
     accepted = port.put(Packet(env.now, 1000, packet_id)) is not None
     print(f"{name}: {'accepted' if accepted else 'dropped'}")
 

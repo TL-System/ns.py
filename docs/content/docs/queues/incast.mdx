@@ -34,7 +34,9 @@ These senders never slow down. A [congestion control](../transport/index.mdx) wo
 WAYS = {
     "dropping": {"waiting_limit": 16},
     "PFC": {
-        "pfc": PFC(24_000, 12_000, 64_000, reverse_delay=1e-6, host_links=True)
+        "pfc": PFC(
+            24_000, 12_000, 64_000, reverse_delay=1e-6, host_links=True
+        )
     },
     "credits": {"credit": Credit(6, 4096, reverse_delay=1e-6)},
     "trimming": {"waiting_limit": 16, "trim": Trim(capacity=64_000)},

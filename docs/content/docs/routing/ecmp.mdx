@@ -50,7 +50,7 @@ for _, _, edge in graph.edges(data=True):
         edge["rate"] = 16e9
 net = Network(env, graph, rate=8e9, delay=100e-9)
 
-# Hosts 4 and 6 are on different leaves. Flow 0 takes the path that its hash picks.
+# Hosts 4 and 6 are on different leaves. A hash picks the path of flow 0.
 paths = all_shortest_paths(graph, 4, 6)
 net.route(0, ecmp(paths, 0))
 net.hosts[6].receivers[0] = sink = PacketSink(env)
