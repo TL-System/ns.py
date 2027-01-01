@@ -40,7 +40,7 @@ TO_DARK = dict(zip(T.values(), DARK_T.values(), strict=True))
 for _role in ROLE:
     TO_DARK.update(zip(ROLE[_role], DARK_ROLE[_role], strict=True))
 TO_DARK.update(CURVES.values())
-INK, MUTED = T["ink"], T["ink3"]
+INK, MUTED = T["ink"], T["quiet"]
 CURVE = {name: light for name, (light, _) in CURVES.items()}
 
 
@@ -87,9 +87,9 @@ def known(E, cx, cy, kind):
     label = {"proved": "proved", "part": "proved in parts", "tested": "tested"}[kind]
     w = width(label) + 20
     line, fill, ink = {
-        "proved": (T["p"], T["p"], T["bg"]),
-        "part": (T["p"], "transparent", T["p"]),
-        "tested": (T["so"], "transparent", T["ink3"]),
+        "proved": (CURVE["proved"], CURVE["proved"], T["bg"]),
+        "part": (CURVE["proved"], "transparent", CURVE["proved"]),
+        "tested": (MUTED, "transparent", MUTED),
     }[kind]
     style = "dashed" if kind == "tested" else "solid"
     r = xl.box(E, cx - w / 2, cy - 14, w, 28, label, SIZE, fill, style, line)

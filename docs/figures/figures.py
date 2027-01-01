@@ -577,7 +577,7 @@ def emulation(E):
     ys = [44]
     for size in (h, small, small):
         ys.append(ys[-1] + size + gap)
-    tile(E, zone, 0, WIDTH - zone, ys[3] + h + 24, "nspy")
+    tile(E, zone, 0, WIDTH - zone, ys[3] + h + 24, "plain")
     text(E, centre, 22, "ns.py, simulated time")
     text(E, left / 2, 22, "real time")
     names = ("ProxyPacketGenerator", "switch", "switch", "ProxySink")
