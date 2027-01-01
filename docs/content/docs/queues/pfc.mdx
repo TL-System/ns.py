@@ -62,6 +62,8 @@ A pause stops one priority, and the packets of the others pass. [`PFC`](../../..
 - If several receivers have paused a priority, the sender waits until all of them have resumed it.
 - The packet that is being sent is always finished. A link with nothing that may go has no event in SimPy's queue until that changes.
 
+With [adaptive routing](../routing/adaptive.mdx), several outputs of one switch can ask the same sender to pause the same priority. The switch sends one PAUSE when the first output asks and one RESUME when the last lets go. Each output still needs the full headroom.
+
 ## Which senders can pause
 
 <Callout type="warn">

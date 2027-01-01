@@ -84,7 +84,9 @@ A `Port`, a `Host` or a scheduler books ahead if its `out` is a `Wire` with its 
 - the link has [credits](../queues/credits.mdx), because the next choice must see the credits of its own moment;
 - a `Port` still has a packet ahead of this one that was not booked.
 
-PFC and telemetry do not prevent it. A port with the rate 0 has no event to save.
+A switch with [adaptive routing](../routing/adaptive.mdx) and [PFC](../queues/pfc.mdx) keeps the departure event. When an output starts sending, it takes two numbers in a row, one for the departure and one for the arrival. If another output then sends a RESUME and both reach the next switch in the same nanosecond, the packet arrives first.
+
+PFC on its own and telemetry still allow booking ahead. A port with the rate 0 has no event to save.
 
 ### What you see of a booked packet
 

@@ -3,10 +3,10 @@
 Each `<name>.toml` describes a small scenario of Days. The folder `<name>/` holds its packet records
 in the same format as the [Days recordings](../days/). ns.py wrote these files, and **Days writes the
 same three files** (`departures.csv`, `arrivals.csv` and `packets.csv`) from the same TOML, byte for
-byte, for all 31 scenarios.
+byte, for all 33 scenarios.
 
-All 31 run on Days `dc31b5bd6`. The 30 without `adaptive_pfc` also run on `f5a4c4fc3`.
-`selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
+All 33 run on Days `dc31b5bd6`. The 30 that do not combine adaptive routing with PFC also run on
+`f5a4c4fc3`. `selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
 runs a scenario of Days without a new protocol through the same code, and compares that with the
@@ -67,6 +67,8 @@ uv run --locked python -m tests.reference.scenarios.replay
 | `adaptive_fat_tree` | the same | Six flows start together and choose on two levels of a fat tree. TCP and RoCE replies share the queues. |
 | `adaptive_classes` | the same | Two DRR classes and ECN: the load counts both classes. |
 | `adaptive_pfc` | `policy = "Adaptive"` and `[link.pfc]` | Two outputs of the last leaf ask the same spine to pause. A RESUME wakes link 39 at 8,166 ns. |
+| `l1_all_classes_tcp` | Adaptive routing, PFC, DRR and TCP with SACK | PFC covers all eight priorities. At 21,737 ns switch 29 finishes packet 1633 on link 70 before packet 2139 on link 69. |
+| `l1_all_classes_roce` | Adaptive routing, PFC, DRR and selective RoCE | At 19,899 ns switch 27 finishes packet 2919 on link 62 before packet 1522 on link 61. |
 | `selective_backoff` | `recovery = "selective"` in `[flow.traffic.roce]` | The first ACK takes 240,978 ns. The sender repeats its one frame at 30, 90 and 210 µs. |
 | `trim_incast` | `[switch.trim]` | Four senders, one queue of three packets at the last switch, and little room for headers, so timeouts repair the rest. One tail of 40 bytes keeps its size. |
 | `trim_spray` | the same | Feedback spraying over slow uplinks with marks: trims at the first switch block entropy values. |

@@ -400,7 +400,7 @@ files, and for the same scenario all bytes of them are equal:
 
 This holds for the queues and schedulers, ECN, PFC and link credits, TCP, RoCE and
 its congestion controls, Falcon, routing and spraying, trimming, and the collectives. The
-tests compare ns.py with the records of Days in 64 scenarios, on every change. You can do the same
+tests compare ns.py with the records of Days in 67 scenarios, on every change. You can do the same
 without installing Days:
 
 ```shell

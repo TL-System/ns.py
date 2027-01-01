@@ -3,7 +3,7 @@ title: What the comparison covers
 description: Which parts of ns.py are compared with Days, in which tests, and with how many runs.
 ---
 
-ns.py and Days share [41 protocols](../protocols.mdx). How do we know that they agree on all of them? The tests repeat 64 recorded runs of Days and compare every byte, and thousands of random scenarios have been run in both. An ordinary run of `pytest` reads the recorded runs, so it needs neither Rust nor Days. The [test suite](../../../../tests) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
+ns.py and Days share [41 protocols](../protocols.mdx). How do we know that they agree on all of them? The tests repeat 67 recorded runs of Days and compare every byte, and thousands of random scenarios have been run in both. An ordinary run of `pytest` reads the recorded runs, so it needs neither Rust nor Days. The [test suite](../../../../tests) groups its checks by component. The [reference instructions](../../../../tests/reference/README.md) describe how to regenerate them.
 
 ## The 34 recorded scenarios
 
@@ -19,7 +19,7 @@ Of these scenarios, 33 also ran on Days `f5a4c4fc3` with no change to the packet
 
 The two stored spraying runs carry only data. The selective recovery run has one timeout and no NACKs. The [fresh comparisons](#fresh-random-comparisons) cover replies and repeated timeouts.
 
-Another [30 scenarios](../../../../tests/reference/scenarios/README.md) cover TCP with SACK, BBR, NSCC, Falcon, PLB, packet trimming, marks at departure, adaptive routing and clear-to-send, and repeated losses. Their records are those of Days `f5a4c4fc3`, byte for byte, and the tests compare them on every change.
+Another [33 scenarios](../../../../tests/reference/scenarios/README.md) cover TCP with SACK, BBR, NSCC, Falcon, PLB, packet trimming, marks at departure, adaptive routing and clear-to-send, and repeated losses. Three combine adaptive routing with PFC. The tests compare all 33 with the records of Days `dc31b5bd6` on every change. The other 30 give the same records on `f5a4c4fc3` too.
 
 New runs support explicit flows on custom graphs, including delays and rates per edge. With the shortest path policy, `shortest_path` breaks ties by switch ID as Days does, for both flows and collectives. The [random collective check](scenarios.mdx) also exercises ECMP. Each link rounds serialization up to whole nanoseconds. A queued packet has a descriptor in the records, and a packet still in flight can have a departure without a matching arrival.
 
