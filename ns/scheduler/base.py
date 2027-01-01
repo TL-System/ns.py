@@ -866,6 +866,9 @@ class Scheduler:
             # A RESUME can wake a sibling output at this same instant. All
             # arrivals must draw their service keys before a completion does.
             call_at(self.env, end, self._on_departure, (end, out), TIMER, self.origin.draw())
+            # Reserve the arrival now, before a sibling can send a later
+            # RESUME that reaches the neighbour in the same nanosecond.
+            self.origin.arrival_key = self.origin.draw()
         elif not separate and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
             # Book the arrival now. `_retire` will free the link at `end`.
             self._end_ns = end

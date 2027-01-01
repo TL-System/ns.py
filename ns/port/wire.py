@@ -222,6 +222,12 @@ class Wire:
         if self._carried_ns is not None and now <= self._carried_ns:
             raise ValueError(_ONE_SENDER)
 
+        # A switch with shared PFC reserved this arrival at service start.
+        # Take its key even if the packet is lost at entry.
+        key = self.origin.arrival_key
+        if key is not None:
+            self.origin.arrival_key = None
+
         # Count the packet before the loss test, which may read the counter.
         self._received += 1
         packet.current_time = self.env.now
@@ -240,7 +246,7 @@ class Wire:
                 print(f"Dropped on wire #{self.wire_id} at {self.env.now:.3f}: {packet}")
             return None
 
-        self._book(packet, now)
+        self._book(packet, now, key)
         return self._accepted
 
     def carry(self, packet: Packet, start_ns: int) -> None:
@@ -269,7 +275,7 @@ class Wire:
         self._carried_ns = start_ns
         self._book(packet, start_ns)
 
-    def _book(self, packet: Packet, start_ns: int) -> None:
+    def _book(self, packet: Packet, start_ns: int, key: int | None = None) -> None:
         """Schedule the arrival of a packet that enters at `start_ns`."""
 
         # Delays overlap. Each packet starts its own trip at the near end.
@@ -282,9 +288,11 @@ class Wire:
         if self._booked and delivery < self._booked[-1][1]:
             delivery = self._booked[-1][1]
 
-        # The origin orders tied arrivals in the order they were booked.
+        # Ordinary senders draw the arrival key here.
         self._booked.append((start_ns, delivery, packet))
-        call_at(self.env, delivery, self._delivery, packet, key=self.origin.draw())
+        if key is None:
+            key = self.origin.draw()
+        call_at(self.env, delivery, self._delivery, packet, key=key)
 
     def _deliver(self, packet: Packet) -> None:
         """Take a packet off the wire and hand it to `out`."""
