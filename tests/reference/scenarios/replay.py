@@ -40,6 +40,7 @@ from ns.packet.roce_generator import SelectiveRoCE
 from ns.packet.roce_sink import SelectiveRoCESink, SwiftSink
 from ns.packet.swift import SwiftRoCE
 from ns.packet.tcp_sack import SackSink, SackTCP
+from ns.scheduler.base import Scheduler
 from ns.scheduler.ecn import ECNRamp
 from ns.scheduler.trim import Trim
 from ns.topos import rail
@@ -78,8 +79,11 @@ class Trace:
         self.departures: dict[tuple[int, int], list[int]] = {}
         self.arrivals: list[list[Any]] = []
 
-        # In an adaptive network: when each transmission of a switch started, and the arrival that
-        # came first at an output in each nanosecond. See `_ranks`.
+        # With shared PFC the scheduler already orders completions after all arrivals.
+        # Use that order directly. An arrival on a paused output need not wake it.
+        self.rank_starts = net.adaptive and not any(
+            isinstance(port, Scheduler) and port.pfc is not None for port in net.ports.values()
+        )
         self.starts: dict[tuple[int, int], int] = {}
         self.first: dict[tuple[int, int], int] = {}
 
@@ -169,7 +173,7 @@ class Trace:
                 self.rec.packets[packet.uid] = self._record(packet, link, far_end)
             now = to_ns(self.env.now)
             self.departures[packet.uid, link] = [packet.uid, now, link, sender.origin.number, -1]
-            if self.net.adaptive and not source_is_host:
+            if self.rank_starts and not source_is_host:
                 self.starts[packet.uid, link] = now - serialization_ns(packet.size, sender.rate)
             return wire.put(packet)
 
@@ -214,7 +218,8 @@ class Trace:
             if len(record.route) == record.hop:
                 record.route.append(link)
             assert record.route[record.hop] == link
-            self.first.setdefault((link, row[1]), len(self.arrivals))
+            if self.rank_starts:
+                self.first.setdefault((link, row[1]), len(self.arrivals))
             return out.put(packet)
 
         return put
@@ -253,7 +258,7 @@ class Trace:
                 self.rec.packets[packet.uid] = self._record(packet, link, far_end)
 
         # Go by time, by sender, and by the starts at one adaptive switch.
-        if self.net.adaptive:
+        if self.rank_starts:
             ranks = self._ranks()
 
             def place(uid: int, time: int, link: int) -> tuple[int, int, int]:
@@ -370,7 +375,7 @@ def route_flow(
 def selective_pair(
     stream: Flow, src: Host, dst: Host, key: FlowKey, nscc: Table | None
 ) -> tuple[SelectiveRoCE, SelectiveRoCESink]:
-    """Connect a RoCE pair with selective recovery, with NSCC if it has the table."""
+    """Connect a selective RoCE pair with the configured congestion controller."""
     pair = key.roce
     assert pair is not None and pair.reorder_packets and stream.size is not None
     sink = SelectiveRoCESink(
@@ -380,6 +385,7 @@ def selective_pair(
         mtu=key.packet_size,
         reorder_packets=pair.reorder_packets,
     )
+    dcqcn = key.dcqcn.cc if key.dcqcn else None
     sender = SelectiveRoCE(
         src.env,
         stream,
@@ -388,7 +394,7 @@ def selective_pair(
         rto=seconds(pair.retransmit_timeout_ns),
         priority=key.priority,
         retry_limit=pair.retry_limit,
-        cc=None if nscc is None else NSCC(**nscc),
+        cc=dcqcn if nscc is None else NSCC(**nscc),
     )
     return sender, sink
 

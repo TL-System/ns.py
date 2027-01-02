@@ -8,7 +8,8 @@ that stopping one kind of traffic lets the others pass.
 Each egress queue counts the waiting bytes that came in over each link, per
 priority. When a count reaches XOFF ("transmit off"), the queue sends PAUSE to
 the sender on that link. When it has fallen to XON ("transmit on"), the queue
-sends RESUME:
+sends RESUME. When adaptive routing puts several outputs under one controller,
+only the first request sends PAUSE and the last release sends RESUME:
 
     waiting bytes
       capacity  -----------------------------  an arrival beyond this is dropped
@@ -25,7 +26,9 @@ RESUME: a frame is sent only when the state changes. There is no pause
 duration, periodic refresh or expiry timer.
 """
 
+from collections import Counter
 from collections.abc import Callable, Hashable
+from copy import copy
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,6 +83,18 @@ class PFC:
         self.reverse_delay = reverse_delay
         self.priority = priority
         self.host_links = host_links
+        self._requests: Counter[tuple[Any, Hashable]] | None = None
+
+    def for_adaptive_switch(self) -> PFC:
+        """Give the outputs of one switch a common count of requests per link and priority."""
+        policy = copy(self)
+        policy._requests = Counter()
+        return policy
+
+    @property
+    def shared(self) -> bool:
+        """Whether the outputs of one adaptive switch hold a pause together."""
+        return self._requests is not None
 
     def monitor(self, upstream: Any, priority: Hashable) -> PFCMonitor | None:
         """Start a separate counter for a link that can be paused.
@@ -115,7 +130,7 @@ class PFC:
 
         # A PAUSE or RESUME is 64 bytes, serialized at the link's bit rate.
         latency = serialization_ns(64, upstream.rate) + propagation
-        return PFCMonitor(upstream, priority, high, low, capacity, latency)
+        return PFCMonitor(upstream, priority, high, low, capacity, latency, requests=self._requests)
 
 
 @dataclass
@@ -124,7 +139,7 @@ class PFCMonitor:
 
     `xoff`, `xon`, `capacity` and `waiting` are in bytes. `latency` is the
     nanoseconds from the decision until the sender acts on it. `paused` records
-    the last frame sent: True after PAUSE.
+    whether this output asks for a pause.
     """
 
     upstream: Any
@@ -135,13 +150,13 @@ class PFCMonitor:
     latency: int
     waiting: int = 0
     paused: bool = False
+    requests: Counter[tuple[Any, Hashable]] | None = None
 
     def change(self, amount: int, now: int, origin: Origin) -> None:
         """Add on admission, subtract at service and signal only transitions."""
         self.waiting += amount
 
-        # Act only when a threshold is crossed for the first time since the
-        # opposite frame.
+        # Each output has its own thresholds and remembers its own request.
         if not self.paused and self.waiting >= self.xoff:
             self.paused = True
             receive = self.upstream.pause
@@ -150,6 +165,14 @@ class PFCMonitor:
             receive = self.upstream.resume
         else:
             return
+
+        # No frame or event number while another output holds the pause.
+        if self.requests is not None:
+            key = self.upstream, self.priority
+            before = self.requests[key]
+            self.requests[key] += 1 if self.paused else -1
+            if before and self.requests[key]:
+                return
 
         # As in Days, the control descriptor and event share one origin number.
         call_at(

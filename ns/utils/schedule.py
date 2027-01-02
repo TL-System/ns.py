@@ -105,6 +105,10 @@ class Origin:
     # Numbers for the origins that are created without one.
     _numbers = count()
 
+    # Each output can have one transmission in progress. Sibling outputs
+    # share the sequence but keep their own place for the wire's arrival.
+    arrival_key: int | None = None
+
     def __init__(self, number: int | None = None) -> None:
         self.number = next(self._numbers) if number is None else number
 

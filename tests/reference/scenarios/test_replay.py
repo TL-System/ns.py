@@ -2,13 +2,17 @@
 
 import json
 import tomllib
+from collections.abc import Hashable
+from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from ns.scheduler.base import Scheduler
 from ns.topos import rail
 from ns.topos.routing import all_shortest_paths, fat_tree_ecmp
+from ns.utils.schedule import to_ns
 from ns.utils.splitmix import mix
 from scripts.compare_days import first_difference
 from tests.exact.random_collective import exchanges, position, stage_hash
@@ -26,6 +30,63 @@ from tests.reference.scenarios.replay import (
 def test_the_recorded_packets_come_out_again(name: str, tmp_path: Path) -> None:
     simulate(load(name), tmp_path, flow_seeds(name))
     assert first_difference(FOLDER / name, tmp_path) is None
+
+
+def test_adaptive_pfc_sends_only_the_first_pause_and_last_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The packet files alone cannot distinguish two overlapping holds from one.
+    pauses, resumes = [], []
+    pause, resume = Scheduler.pause, Scheduler.resume
+
+    def stop(port: Scheduler, cls: Hashable) -> None:
+        pauses.append(to_ns(port.env.now))
+        pause(port, cls)
+
+    def wake(port: Scheduler, cls: Hashable) -> None:
+        resumes.append(to_ns(port.env.now))
+        resume(port, cls)
+
+    monkeypatch.setattr(Scheduler, "pause", stop)
+    monkeypatch.setattr(Scheduler, "resume", wake)
+    simulate(load("adaptive_pfc"), tmp_path)
+    assert pauses == [5166, 5167, 5246, 5247, 6666, 6667, 9332, 9333]
+    assert resumes == [5166, 5167, 8166, 8167, 8672, 8673, 11166, 11167]
+
+
+def test_a_paused_arrival_does_not_wake_its_output(tmp_path: Path) -> None:
+    config = load("adaptive_pfc")
+    config["seed"] = 1991169742
+    config["link"]["pfc"]["host_links"] = True
+    config["topology"]["spectrum_x"]["link_delay_ns"] = 215
+    config["flow"] = [deepcopy(config["flow"][0]) for _ in range(8)]
+    for i, flow in enumerate(config["flow"]):
+        flow["priority"] = i % 2
+        flow["graph"] = [[i, 8 if i == 3 else 9]]
+    trace = simulate(config, tmp_path)
+    # At 3215 ns packet 60 reaches paused link 25. Packet 61 wakes link 24
+    # before packet 65 of the open priority wakes link 25. Both end at 3295.
+    assert [(uid, link) for uid, t, link, _, _ in trace.rec.departures if t == 3295] == [
+        (61, 24),
+        (65, 25),
+    ]
+
+
+def test_selective_roce_uses_its_dcqcn_pacing_rate(tmp_path: Path) -> None:
+    config = load("adaptive_pfc")
+    config["flow"] = config["flow"][:1]
+    traffic = config["flow"][0]["traffic"]
+    traffic["roce"]["congestion_control"] = "dcqcn"
+    traffic["dcqcn"] = {"max_rate_gbps": 4}
+    trace = simulate(config, tmp_path)
+    # The 8 Gb/s card takes 1 µs to send each packet, but starts one only every 2 µs.
+    assert [t for _, t, link, _, _ in trace.rec.departures if link == 0] == [
+        1000,
+        3000,
+        5000,
+        7000,
+        9000,
+    ]
 
 
 # One flow of two hosts at a switch. A packet of 1,000 bytes takes 1,000 ns, and the run ends sooner.

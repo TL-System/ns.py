@@ -339,6 +339,8 @@ class Network:
             if credit is not None:
                 pools = [None if v in self.hosts else credit for v in neighbors]
 
+            switch_pfc = pfc.for_adaptive_switch() if adaptive and pfc is not None else pfc
+
             # A FIFO switch can use plain ports. The other disciplines need a
             # scheduler at each output.
             if server == "FIFO":
@@ -350,7 +352,7 @@ class Network:
                     element_id=str(u),
                     flow_classes=flow_classes,
                     ecn=ecn,
-                    pfc=pfc,
+                    pfc=switch_pfc,
                     credit=pools,
                     telemetry=telemetry,
                     trim=trim is not None,
@@ -366,7 +368,7 @@ class Network:
                     flow_classes,
                     element_id=str(u),
                     ecn=ecn,
-                    pfc=pfc,
+                    pfc=switch_pfc,
                     credit=pools,
                     telemetry=telemetry,
                 )

@@ -91,6 +91,7 @@ from ns.utils.occupancy import Occupancy
 from ns.utils.retained_store import FORGOTTEN_FLAG, RetainedStore, remove_packet
 from ns.utils.schedule import (
     SERVICE,
+    TIMER,
     Origin,
     ScheduledEvent,
     call_at,
@@ -861,7 +862,14 @@ class Scheduler:
 
         # The short way also needs a plain wire that has our origin, so that we
         # are its only sender, and a fixed delay (see `ns.port.wire`).
-        if not separate and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
+        if self.pfc is not None and self.pfc.shared:
+            # A RESUME can wake a sibling output at this same instant. All
+            # arrivals must draw their service keys before a completion does.
+            call_at(self.env, end, self._on_departure, (end, out), TIMER, self.origin.draw())
+            # Reserve the arrival now, before a sibling can send a later
+            # RESUME that reaches the neighbour in the same nanosecond.
+            self.origin.arrival_key = self.origin.draw()
+        elif not separate and type(out) is Wire and out.origin is self.origin and out.fixed_ns:
             # Book the arrival now. `_retire` will free the link at `end`.
             self._end_ns = end
             out.carry(packet, end)

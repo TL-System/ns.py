@@ -65,6 +65,8 @@ The load of an output is the bytes that wait there, of all classes, and the whol
 
 The switch chooses before the queue accepts the packet. If the chosen queue is full, the packet is lost, even if another one has room.
 
+The choice looks only at the queues. With [PFC](../queues/pfc.mdx), the switch can therefore choose an output that is paused, and the packet waits there until the RESUME.
+
 `net.drills[switch].decisions` counts the choices of a switch, and `net.drills[switch].memory` is the port number of the last one.
 
 ## Replies
