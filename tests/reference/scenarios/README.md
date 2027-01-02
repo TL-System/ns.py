@@ -5,7 +5,7 @@ in the same format as the [Days recordings](../days/). ns.py wrote these files, 
 same three files** (`departures.csv`, `arrivals.csv` and `packets.csv`) from the same TOML, byte for
 byte, for all 33 scenarios.
 
-All 33 run on Days `dc31b5bd6`. The 30 that do not combine adaptive routing with PFC also run on
+All 33 run on Days `8224be43c`. The 30 that do not combine adaptive routing with PFC also run on
 `f5a4c4fc3`. `selective_backoff` and `tcp_lost_again` also run on the older `c2ea0aa7f`.
 
 [`test_replay.py`](test_replay.py) runs every scenario and compares it with its records. It also
